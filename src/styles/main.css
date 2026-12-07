@@ -86,7 +86,8 @@ button:disabled { opacity: 0.6; cursor: default; }
   overflow: hidden;
 }
 .cal-cell.empty { background: transparent; cursor: default; }
-.cal-cell.holiday { background: rgba(139, 144, 154, 0.16); border-style: dashed; border-color: var(--border); }
+.cal-cell.holiday { background: rgba(197, 201, 211, 0.14); border: 2px solid #c5c9d3; }
+.cal-cell.holiday.selected { border-color: #e6e9f0; }
 .cal-cell.has-exam { border-left: 4px solid #ff5a5f; }
 .cal-cell.today { outline: 2px solid var(--accent); }
 .cal-cell.selected { background: var(--accent); color: #fff; }
@@ -157,7 +158,21 @@ button:disabled { opacity: 0.6; cursor: default; }
 }
 
 .home-bottom { display: flex; justify-content: space-between; align-items: center; }
-.home-bottom a, .back { color: var(--muted); text-decoration: none; }
+.home-bottom a { color: var(--muted); text-decoration: none; }
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 7px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--text);
+  font-weight: 600;
+  font-size: 0.92rem;
+  text-decoration: none;
+}
+.back:hover { border-color: var(--accent); }
 .ghost { background: transparent; color: var(--muted); border: 1px solid var(--border); padding: 8px 12px; }
 
 @media (max-width: 520px) {
