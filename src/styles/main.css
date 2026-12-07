@@ -44,3 +44,45 @@ button:disabled { opacity: 0.6; cursor: default; }
 
 .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; }
 .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px; }
+
+/* Home */
+.home { max-width: 760px; }
+.home-top { display: grid; grid-template-columns: 1fr 2fr; gap: 12px; margin-bottom: 12px; }
+.pill {
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: 12px; padding: 12px 14px; font-weight: 600;
+}
+.stats { display: flex; justify-content: space-around; gap: 8px; font-weight: 400; font-size: 0.85rem; }
+.stats span { display: flex; flex-direction: column; align-items: center; }
+.stats strong { font-size: 1.1rem; }
+.year { margin: 0 0 12px 4px; }
+
+/* Calendario */
+.cal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.icon-btn { background: transparent; color: var(--text); padding: 4px 12px; font-size: 1.4rem; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.cal-dow { text-align: center; font-size: 0.75rem; color: var(--muted); padding: 4px 0; }
+.cal-cell {
+  aspect-ratio: 1.25; border-radius: 10px; border: 0;
+  background: #2c2c32; color: var(--text); font-weight: 500; padding: 0;
+}
+.cal-cell.empty { background: transparent; }
+.cal-cell.today { outline: 2px solid var(--accent); }
+.cal-cell.selected { background: var(--accent); color: #fff; }
+
+/* Riquadri sezioni */
+.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 16px 0; }
+.tile {
+  display: flex; align-items: center; justify-content: center;
+  min-height: 72px; border-radius: 14px; color: #111;
+  font-weight: 700; text-decoration: none; text-align: center;
+}
+
+.home-bottom { display: flex; justify-content: space-between; align-items: center; }
+.home-bottom a, .back { color: var(--muted); text-decoration: none; }
+.ghost { background: transparent; color: var(--muted); border: 1px solid var(--border); padding: 8px 12px; }
+
+@media (max-width: 520px) {
+  .home-top { grid-template-columns: 1fr; }
+  .tiles { grid-template-columns: repeat(2, 1fr); }
+}
