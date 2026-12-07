@@ -356,6 +356,7 @@ export async function exportAllData() {
     'review_selections',
     'reviews',
     'annotations',
+    'calendar_events',
     'settings',
   ]
   const result = {}
@@ -383,6 +384,7 @@ export async function importBackupData(backup) {
     ['review_selections', 'id'],
     ['reviews', 'id'],
     ['annotations', 'id'],
+    ['calendar_events', 'id'],
     ['settings', 'user_id'],
   ]
   const restored = {}
@@ -568,4 +570,33 @@ export async function updateAnnotation(id, patch) {
 
 export async function deleteAnnotation(id) {
   check(await supabase.from('annotations').delete().eq('id', id))
+}
+
+/* --- Eventi calendario e vacanze --- */
+
+export async function listCalendarEvents() {
+  return check(
+    await supabase
+      .from('calendar_events')
+      .select('id,title,kind,start_date,end_date,subject_id,notes,created_at,subjects(id,name,color)')
+      .order('start_date')
+  )
+}
+
+export async function addCalendarEvent(event) {
+  return check(await supabase.from('calendar_events').insert(event).select().single())
+}
+
+export async function deleteCalendarEvent(id) {
+  check(await supabase.from('calendar_events').delete().eq('id', id))
+}
+
+export async function listAllTimetableBlocks() {
+  return check(
+    await supabase
+      .from('timetable_blocks')
+      .select('id,semester_id,subject_id,day_of_week,start_minutes,end_minutes,title,color,recurrence')
+      .order('day_of_week')
+      .order('start_minutes')
+  )
 }
