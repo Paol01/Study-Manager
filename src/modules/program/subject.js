@@ -1,4 +1,14 @@
-import { getSubject, listItems, addItem, updateItem, deleteItem } from '../../services/database.js'
+import {
+  getSubject,
+  listItems,
+  addItem,
+  updateItem,
+  deleteItem,
+  listReviewSelections,
+  upsertReviewSelection,
+  deleteReviewSelectionByItem,
+  maybeGenerateFirstReview,
+} from '../../services/database.js'
 import { buildTree, nodeProgress, subjectProgress, leafPct, pctColor, STATUSES, KINDS } from '../../utils/calculations.js'
 import { esc } from '../../utils/html.js'
 
@@ -45,7 +55,7 @@ function saveCollapsed(subjectId, set) {
   } catch {}
 }
 
-function rowHTML(n, collapsed) {
+function rowHTML(n, collapsed, selectedReviewIds) {
   const isGroup = n.children.length > 0
   const pct = isGroup ? nodeProgress(n) : leafPct(n)
   const autoPct = STATUSES.find((s) => s.id === n.status)?.pct ?? 0
@@ -65,6 +75,8 @@ function rowHTML(n, collapsed) {
     ? `<button class="ghost toggle" data-toggle="${n.id}" aria-label="Apri o chiudi">▾</button>`
     : `<span class="toggle-spacer"></span>`
 
+  const isRev = selectedReviewIds.has(n.id)
+
   return `
     <li class="${isGroup && collapsed.has(n.id) ? 'collapsed' : ''}">
       <div class="node-row" draggable="true" data-id="${n.id}">
@@ -74,19 +86,25 @@ function rowHTML(n, collapsed) {
         <span class="node-title">${esc(n.title)}</span>
         <select data-kind="${n.id}" aria-label="Tipo">${kindOptions(n.kind)}</select>
         ${control}
+        <button type="button" class="ghost rev-toggle${isRev ? ' active' : ''}" data-rev-toggle="${n.id}" title="${isRev ? 'Rimuovi dai ripassi' : 'Includi nei ripassi'}" aria-pressed="${isRev}">↻</button>
         <button class="ghost" data-add="${n.id}" title="Aggiungi sotto-elemento">+</button>
         <button class="ghost" data-del="${n.id}" title="Elimina">✕</button>
       </div>
       ${
         n.children.length
-          ? `<ul class="tree">${n.children.map((c) => rowHTML(c, collapsed)).join('')}</ul>`
+          ? `<ul class="tree">${n.children.map((c) => rowHTML(c, collapsed, selectedReviewIds)).join('')}</ul>`
           : ''
       }
     </li>`
 }
 
 async function draw(root, body, subjectId) {
-  const roots = buildTree(await listItems(subjectId))
+  const [items, selections] = await Promise.all([
+    listItems(subjectId),
+    listReviewSelections().catch(() => []),
+  ])
+  const roots = buildTree(items)
+  const selectedReviewIds = new Set(selections.map((s) => s.program_item_id))
   const collapsed = loadCollapsed(subjectId)
 
   // Indici utili per spostamenti e controlli
@@ -108,7 +126,7 @@ async function draw(root, body, subjectId) {
     <section class="card">
       ${
         roots.length
-          ? `<ul class="tree root">${roots.map((n) => rowHTML(n, collapsed)).join('')}</ul>`
+          ? `<ul class="tree root">${roots.map((n) => rowHTML(n, collapsed, selectedReviewIds)).join('')}</ul>`
           : '<p class="muted">Il programma è vuoto. Aggiungi il primo argomento.</p>'
       }
     </section>
@@ -198,6 +216,20 @@ async function draw(root, body, subjectId) {
       cancel.closest('form').remove()
       return
     }
+    const rev = e.target.closest('[data-rev-toggle]')
+    if (rev) {
+      const id = rev.dataset.revToggle
+      const node = byId.get(id)
+      run(async () => {
+        if (selectedReviewIds.has(id)) {
+          await deleteReviewSelectionByItem(id)
+        } else {
+          await upsertReviewSelection(id, 'theory')
+          if (node) await maybeGenerateFirstReview(id, node.status).catch(() => null)
+        }
+      })
+      return
+    }
     const del = e.target.closest('[data-del]')
     if (del && confirm('Eliminare questo elemento e tutti i suoi sotto-elementi?')) {
       run(() => deleteItem(del.dataset.del))
@@ -207,8 +239,13 @@ async function draw(root, body, subjectId) {
     body.onchange = (e) => {
     const status = e.target.closest('[data-status]')
     if (status) {
-      // Cambiare lo stato riporta la percentuale in automatico
-      return run(() => updateItem(status.dataset.status, { status: status.value, completion_pct: null }))
+      // Cambiare lo stato riporta la percentuale in automatico e controlla la soglia ripassi
+      const id = status.dataset.status
+      const newStatus = status.value
+      return run(async () => {
+        await updateItem(id, { status: newStatus, completion_pct: null })
+        await maybeGenerateFirstReview(id, newStatus).catch(() => null)
+      })
     }
     const pct = e.target.closest('[data-pct]')
     if (pct) {

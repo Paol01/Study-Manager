@@ -6,6 +6,9 @@ import {
   addStudySession,
   updateStudySession,
   deleteStudySession,
+  listTasks,
+  updateTask,
+  updateTaskSubitem,
 } from '../../services/database.js'
 import { MESI, toISO } from '../../utils/dates.js'
 import { esc } from '../../utils/html.js'
@@ -177,6 +180,7 @@ export async function renderSessions(root) {
       items: [],
       exams: [],
       sessions: [],
+      tasks: [],
       dismissed: new Set(),
       active: loadActiveTimer(),
       guidedSubjectId: '',
@@ -193,16 +197,18 @@ export async function renderSessions(root) {
 }
 
 async function reloadData(state) {
-  const [subjects, items, exams, sessions] = await Promise.all([
+  const [subjects, items, exams, sessions, tasks] = await Promise.all([
     listAllSubjects(),
     listAllProgramItems(),
     listExams(),
     listStudySessions(),
+    listTasks().catch(() => []),
   ])
   state.subjects = subjects
   state.items = items
   state.exams = exams
   state.sessions = sessions
+  state.tasks = tasks
   if (!state.guidedSubjectId && subjects.length) state.guidedSubjectId = subjects[0].id
   if (!state.plannedSubjectId && subjects.length) state.plannedSubjectId = subjects[0].id
 }
@@ -389,6 +395,32 @@ function renderActiveSectionHTML(state) {
             ).join('')}
           </div>
         </div>
+
+        ${
+          (() => {
+            const openTasks = (state.tasks || []).filter(
+              (t) => !t.is_done && (!subjId || !t.subject_id || t.subject_id === subjId)
+            )
+            if (!openTasks.length) return ''
+            return `
+              <div class="ses-checklist">
+                <span class="muted">Segna come completate (Cose da fare):</span>
+                <div class="ses-chips">
+                  ${openTasks
+                    .map(
+                      (t) => `
+                    <label class="ses-chip">
+                      <input type="checkbox" name="done_task_id" value="${t.id}" />
+                      <span>${esc(t.title)}</span>
+                    </label>
+                  `
+                    )
+                    .join('')}
+                </div>
+              </div>
+            `
+          })()
+        }
 
         <input type="text" name="difficulties" placeholder="Difficoltà incontrate (facoltativo)" />
         <input type="text" name="to_review" placeholder="Concetti da rivedere (facoltativo)" />
@@ -684,6 +716,14 @@ function draw(status, body, state) {
         await updateStudySession(state.active.plannedId, patch, itemIds)
       } else {
         await addStudySession(patch, itemIds)
+      }
+      const doneTaskIds = [...f.querySelectorAll('[name="done_task_id"]:checked')].map((x) => x.value)
+      for (const taskId of doneTaskIds) {
+        await updateTask(taskId, { is_done: true })
+        const task = (state.tasks || []).find((t) => t.id === taskId)
+        for (const sub of task?.task_subitems || []) {
+          if (!sub.is_done) await updateTaskSubitem(sub.id, { is_done: true })
+        }
       }
       state.active = null
       saveActiveTimer(null)

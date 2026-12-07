@@ -6,7 +6,10 @@ const SECTIONS = [
   { id: 'orario', label: 'Orario', color: '#a8c8f0' },
   { id: 'programma', label: 'Programma', color: '#e0a0dc' },
   { id: 'sessioni', label: 'Sessioni', color: '#b4b4b4' },
+  { id: 'cose-da-fare', label: 'Cose da fare', color: '#9fe3b4' },
+  { id: 'ripassi', label: 'Ripassi', color: '#f7a6a6' },
   { id: 'esami', label: 'Esami', color: '#f4c6aa' },
+  { id: 'annotazioni', label: 'Annotazioni', color: '#b8d8f8' },
   { id: 'statistiche', label: 'Statistiche', color: '#fbfb9c' },
 ]
 

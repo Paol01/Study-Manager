@@ -351,6 +351,11 @@ export async function exportAllData() {
     'exam_appointments',
     'study_sessions',
     'session_items',
+    'tasks',
+    'task_subitems',
+    'review_selections',
+    'reviews',
+    'annotations',
     'settings',
   ]
   const result = {}
@@ -373,6 +378,11 @@ export async function importBackupData(backup) {
     ['exam_appointments', 'id'],
     ['study_sessions', 'id'],
     ['session_items', 'id'],
+    ['tasks', 'id'],
+    ['task_subitems', 'id'],
+    ['review_selections', 'id'],
+    ['reviews', 'id'],
+    ['annotations', 'id'],
     ['settings', 'user_id'],
   ]
   const restored = {}
@@ -402,4 +412,160 @@ export async function importBackupData(backup) {
     restored[table] = rows.length
   }
   return restored
+}
+
+/* --- Cose da fare --- */
+
+export async function listTasks() {
+  return check(
+    await supabase
+      .from('tasks')
+      .select(
+        'id,subject_id,program_item_id,title,priority,due_date,estimated_hours,is_done,created_at,subjects(id,name,color),program_items(id,title),task_subitems(id,task_id,title,is_done,position,created_at)'
+      )
+      .order('created_at')
+  )
+}
+
+export async function addTask(task) {
+  return check(await supabase.from('tasks').insert(task).select().single())
+}
+
+export async function updateTask(id, patch) {
+  return check(await supabase.from('tasks').update(patch).eq('id', id).select().single())
+}
+
+export async function deleteTask(id) {
+  check(await supabase.from('tasks').delete().eq('id', id))
+}
+
+export async function addTaskSubitem(taskId, subitem) {
+  return check(
+    await supabase
+      .from('task_subitems')
+      .insert({ task_id: taskId, ...subitem })
+      .select()
+      .single()
+  )
+}
+
+export async function updateTaskSubitem(id, patch) {
+  return check(await supabase.from('task_subitems').update(patch).eq('id', id).select().single())
+}
+
+export async function deleteTaskSubitem(id) {
+  check(await supabase.from('task_subitems').delete().eq('id', id))
+}
+
+/* --- Ripassi adattivi --- */
+
+export const REVIEW_ELIGIBLE_STATUSES = new Set(['studied', 'to_consolidate', 'mastered'])
+
+function addDaysISO(days) {
+  const d = new Date()
+  d.setDate(d.getDate() + days)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+export async function listReviewSelections() {
+  return check(
+    await supabase
+      .from('review_selections')
+      .select('id,program_item_id,review_type,first_review_generated,created_at,program_items(id,subject_id,title,status,subjects(id,name,color))')
+      .order('created_at')
+  )
+}
+
+export async function upsertReviewSelection(programItemId, reviewType = 'theory') {
+  return check(
+    await supabase
+      .from('review_selections')
+      .upsert(
+        { program_item_id: programItemId, review_type: reviewType },
+        { onConflict: 'program_item_id' }
+      )
+      .select()
+      .single()
+  )
+}
+
+export async function updateReviewSelection(id, patch) {
+  return check(
+    await supabase.from('review_selections').update(patch).eq('id', id).select().single()
+  )
+}
+
+export async function deleteReviewSelectionByItem(programItemId) {
+  check(await supabase.from('review_selections').delete().eq('program_item_id', programItemId))
+}
+
+export async function listReviews() {
+  return check(
+    await supabase
+      .from('reviews')
+      .select(
+        'id,selection_id,program_item_id,review_type,due_date,status,rating,notes,completed_at,created_at,program_items(id,subject_id,title,status,subjects(id,name,color))'
+      )
+      .order('due_date')
+  )
+}
+
+export async function addReview(review) {
+  return check(await supabase.from('reviews').insert(review).select().single())
+}
+
+export async function updateReview(id, patch) {
+  return check(await supabase.from('reviews').update(patch).eq('id', id).select().single())
+}
+
+export async function deleteReview(id) {
+  check(await supabase.from('reviews').delete().eq('id', id))
+}
+
+// Genera il primo ripasso se l'argomento è selezionato, ha raggiunto la soglia e non lo ha ancora generato
+export async function maybeGenerateFirstReview(programItemId, itemStatus, lowIntervalDays = 1) {
+  if (!REVIEW_ELIGIBLE_STATUSES.has(itemStatus)) return null
+  const sel = check(
+    await supabase
+      .from('review_selections')
+      .select('id,program_item_id,review_type,first_review_generated')
+      .eq('program_item_id', programItemId)
+      .maybeSingle()
+  )
+  if (!sel || sel.first_review_generated) return null
+  const created = await addReview({
+    selection_id: sel.id,
+    program_item_id: sel.program_item_id,
+    review_type: sel.review_type,
+    due_date: addDaysISO(lowIntervalDays),
+    status: 'pending',
+  })
+  await updateReviewSelection(sel.id, { first_review_generated: true })
+  return created
+}
+
+/* --- Annotazioni --- */
+
+export async function listAnnotations() {
+  return check(
+    await supabase
+      .from('annotations')
+      .select(
+        'id,note_date,subject_id,program_item_id,kind,content,is_resolved,created_at,subjects(id,name,color),program_items(id,title)'
+      )
+      .order('note_date', { ascending: false })
+      .order('created_at', { ascending: false })
+  )
+}
+
+export async function addAnnotation(annotation) {
+  return check(await supabase.from('annotations').insert(annotation).select().single())
+}
+
+export async function updateAnnotation(id, patch) {
+  return check(await supabase.from('annotations').update(patch).eq('id', id).select().single())
+}
+
+export async function deleteAnnotation(id) {
+  check(await supabase.from('annotations').delete().eq('id', id))
 }

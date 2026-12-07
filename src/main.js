@@ -9,6 +9,9 @@ import { renderTimetable } from './modules/timetable/timetable.js'
 import { renderExams } from './modules/exams/exams.js'
 import { renderSessions } from './modules/sessions/sessions.js'
 import { renderSettings } from './modules/settings/settings.js'
+import { renderTodos } from './modules/todos/todos.js'
+import { renderReviews } from './modules/reviews/reviews.js'
+import { renderAnnotations } from './modules/annotations/annotations.js'
 
 const app = document.getElementById('app')
 
@@ -26,6 +29,9 @@ function route() {
   if (page === 'orario') renderTimetable(app)
   else if (page === 'esami') renderExams(app)
   else if (page === 'sessioni') renderSessions(app)
+  else if (page === 'cose-da-fare') renderTodos(app)
+  else if (page === 'ripassi') renderReviews(app)
+  else if (page === 'annotazioni') renderAnnotations(app)
   else if (page === 'impostazioni') renderSettings(app, session)
   else if (page === 'programma' && id) renderSubject(app, id)
   else if (page === 'programma') renderProgram(app)
