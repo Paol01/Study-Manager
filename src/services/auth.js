@@ -18,3 +18,7 @@ export function signOut() {
 export function onAuthChange(callback) {
   return supabase.auth.onAuthStateChange((_event, session) => callback(session))
 }
+
+export function signInWithPassword(email, password) {
+  return supabase.auth.signInWithPassword({ email, password })
+}

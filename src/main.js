@@ -4,16 +4,17 @@ import { renderLogin } from './modules/auth/login.js'
 import { renderHome } from './modules/home/home.js'
 import { renderPlaceholder } from './modules/shared/placeholder.js'
 import { renderProgram } from './modules/program/program.js'
+import { renderSubject } from './modules/program/subject.js'
+import { renderTimetable } from './modules/timetable/timetable.js'
+import { renderExams } from './modules/exams/exams.js'
+import { renderSessions } from './modules/sessions/sessions.js'
+import { renderSettings } from './modules/settings/settings.js'
 
 const app = document.getElementById('app')
 
 const TITLES = {
-  orario: 'Orario',
   programma: 'Programma',
-  sessioni: 'Sessioni',
-  esami: 'Esami',
   statistiche: 'Statistiche',
-  impostazioni: 'Impostazioni',
 }
 
 let session = null
@@ -21,8 +22,13 @@ let rendered = false
 
 function route() {
   if (!session) return renderLogin(app)
-  const page = location.hash.replace('#', '')
-  if (page === 'programma') renderProgram(app)
+  const [page, id] = location.hash.replace('#', '').split('/')
+  if (page === 'orario') renderTimetable(app)
+  else if (page === 'esami') renderExams(app)
+  else if (page === 'sessioni') renderSessions(app)
+  else if (page === 'impostazioni') renderSettings(app, session)
+  else if (page === 'programma' && id) renderSubject(app, id)
+  else if (page === 'programma') renderProgram(app)
   else if (TITLES[page]) renderPlaceholder(app, TITLES[page])
   else renderHome(app, session)
 }

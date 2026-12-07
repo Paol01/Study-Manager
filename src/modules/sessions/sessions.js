@@ -1,0 +1,810 @@
+import {
+  listAllSubjects,
+  listAllProgramItems,
+  listExams,
+  listStudySessions,
+  addStudySession,
+  updateStudySession,
+  deleteStudySession,
+} from '../../services/database.js'
+import { MESI, toISO } from '../../utils/dates.js'
+import { esc } from '../../utils/html.js'
+
+const TIMER_KEY = 'sm-active-session'
+
+const ACTIVITY_TYPES = [
+  'Studio teorico',
+  'Riscrittura appunti',
+  'Revisione',
+  'Esercizi',
+  'Dimostrazioni',
+  'Comprensione',
+  'Riproduzione',
+  'Ripasso programmato',
+]
+
+function loadActiveTimer() {
+  try {
+    const raw = localStorage.getItem(TIMER_KEY)
+    return raw ? JSON.parse(raw) : null
+  } catch {
+    return null
+  }
+}
+
+function saveActiveTimer(active) {
+  try {
+    if (active) localStorage.setItem(TIMER_KEY, JSON.stringify(active))
+    else localStorage.removeItem(TIMER_KEY)
+  } catch {}
+}
+
+function elapsedMs(active) {
+  if (!active || !Array.isArray(active.segments)) return 0
+  const now = Date.now()
+  return active.segments.reduce((sum, s) => sum + Math.max(0, (s.end ?? now) - s.start), 0)
+}
+
+function formatHMS(ms) {
+  const totalSec = Math.floor(ms / 1000)
+  const h = Math.floor(totalSec / 3600)
+  const m = Math.floor((totalSec % 3600) / 60)
+  const s = totalSec % 60
+  return [h, m, s].map((n) => String(n).padStart(2, '0')).join(':')
+}
+
+function formatDuration(mins) {
+  if (!mins) return '0 min'
+  const h = Math.floor(mins / 60)
+  const m = mins % 60
+  if (!h) return `${m} min`
+  return m ? `${h}h ${m}m` : `${h}h`
+}
+
+function formatDateIT(isoOrTs) {
+  if (!isoOrTs) return ''
+  const datePart = String(isoOrTs).slice(0, 10)
+  const [y, m, d] = datePart.split('-').map(Number)
+  if (!y || !m || !d) return datePart
+  return `${d} ${MESI[m - 1].slice(0, 3).toLowerCase()} ${y}`
+}
+
+function todayISO() {
+  const d = new Date()
+  return toISO(d.getFullYear(), d.getMonth(), d.getDate())
+}
+
+function buildSuggestions(subjects, items, exams, sessions, dismissed) {
+  const list = []
+  const now = new Date()
+  const todayMid = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12, 0, 0)
+  const subjectById = new Map(subjects.map((s) => [s.id, s]))
+
+  // 1. Esami imminenti entro 21 giorni
+  for (const ex of exams) {
+    if (ex.status === 'passed') continue
+    const next = [...(ex.exam_appointments || [])]
+      .filter((a) => a.outcome === 'scheduled')
+      .sort((a, b) => a.exam_date.localeCompare(b.exam_date))
+      .find((a) => new Date(a.exam_date + 'T12:00:00') >= todayMid)
+    if (!next) continue
+    const days = Math.round((new Date(next.exam_date + 'T12:00:00') - todayMid) / 86400000)
+    if (days > 21) continue
+    const key = `exam-${ex.id}`
+    if (dismissed.has(key)) continue
+    const subj = ex.subject_id ? subjectById.get(ex.subject_id) : null
+    const targetItems = ex.subject_id
+      ? items
+          .filter(
+            (i) =>
+              i.subject_id === ex.subject_id &&
+              (i.status === 'to_consolidate' || i.status === 'in_progress' || i.status === 'not_started')
+          )
+          .slice(0, 3)
+      : []
+    list.push({
+      key,
+      title: `Prepara esame: ${ex.title}`,
+      reason: days === 0 ? 'Appello oggi' : days === 1 ? 'Appello domani' : `Appello tra ${days} giorni`,
+      subjectId: subj?.id || null,
+      color: subj?.color || '#4f8cff',
+      itemIds: targetItems.map((i) => i.id),
+      itemLabels: targetItems.map((i) => i.title),
+    })
+  }
+
+  // 2. Materie con argomenti da consolidare o non iniziati senza sessioni recenti
+  const recentSubjects = new Set(
+    sessions
+      .filter((s) => s.status === 'completed')
+      .slice(0, 5)
+      .map((s) => s.subject_id)
+      .filter(Boolean)
+  )
+  for (const subj of subjects) {
+    const subjItems = items.filter((i) => i.subject_id === subj.id)
+    const toConsolidate = subjItems.filter((i) => i.status === 'to_consolidate')
+    const notStarted = subjItems.filter((i) => i.status === 'not_started')
+    const key = `subj-${subj.id}`
+    if (dismissed.has(key)) continue
+    if (toConsolidate.length) {
+      const picks = toConsolidate.slice(0, 3)
+      list.push({
+        key,
+        title: `Consolida ${subj.name}`,
+        reason: `${toConsolidate.length} argomenti da consolidare`,
+        subjectId: subj.id,
+        color: subj.color,
+        itemIds: picks.map((i) => i.id),
+        itemLabels: picks.map((i) => i.title),
+      })
+    } else if (notStarted.length && !recentSubjects.has(subj.id)) {
+      const picks = notStarted.slice(0, 2)
+      list.push({
+        key,
+        title: `Riprendi ${subj.name}`,
+        reason: `${notStarted.length} argomenti non ancora iniziati`,
+        subjectId: subj.id,
+        color: subj.color,
+        itemIds: picks.map((i) => i.id),
+        itemLabels: picks.map((i) => i.title),
+      })
+    }
+  }
+
+  return list.slice(0, 5)
+}
+
+export async function renderSessions(root) {
+  root.innerHTML = `
+    <main>
+      <header class="topbar">
+        <a href="#home" class="back">‹ Home</a>
+        <strong>Sessioni</strong>
+        <span></span>
+      </header>
+      <p id="ses-status" class="muted">Caricamento…</p>
+      <div id="ses-body"></div>
+    </main>
+  `
+
+  const status = root.querySelector('#ses-status')
+  const body = root.querySelector('#ses-body')
+
+  try {
+    const state = {
+      subjects: [],
+      items: [],
+      exams: [],
+      sessions: [],
+      dismissed: new Set(),
+      active: loadActiveTimer(),
+      guidedSubjectId: '',
+      plannedSubjectId: '',
+      error: '',
+      tickTimer: null,
+    }
+    await reloadData(state)
+    updateStatusLine(status, state)
+    draw(status, body, state)
+  } catch (err) {
+    status.textContent = 'Errore: ' + err.message
+  }
+}
+
+async function reloadData(state) {
+  const [subjects, items, exams, sessions] = await Promise.all([
+    listAllSubjects(),
+    listAllProgramItems(),
+    listExams(),
+    listStudySessions(),
+  ])
+  state.subjects = subjects
+  state.items = items
+  state.exams = exams
+  state.sessions = sessions
+  if (!state.guidedSubjectId && subjects.length) state.guidedSubjectId = subjects[0].id
+  if (!state.plannedSubjectId && subjects.length) state.plannedSubjectId = subjects[0].id
+}
+
+function updateStatusLine(status, state) {
+  const completed = state.sessions.filter((s) => s.status === 'completed')
+  const totalMins = completed.reduce((sum, s) => sum + (s.duration_minutes || 0), 0)
+  const plannedCount = state.sessions.filter((s) => s.status === 'planned').length
+  status.textContent = `${completed.length} svolte (${formatDuration(totalMins)}) · ${plannedCount} programmate`
+}
+
+function startTimerState({ plannedId = null, mode = 'guided', subjectId = null, itemIds = [], activityTypes = [], notes = '' }) {
+  const now = Date.now()
+  const active = {
+    plannedId,
+    mode,
+    subjectId,
+    itemIds,
+    activityTypes,
+    notes,
+    startedAt: now,
+    segments: [{ start: now, end: null }],
+    status: 'running',
+  }
+  saveActiveTimer(active)
+  return active
+}
+
+function renderActiveSectionHTML(state) {
+  const active = state.active
+  if (!active) {
+    const subjOptions = [
+      `<option value="">Nessuna materia (generica)</option>`,
+      ...state.subjects.map(
+        (s) =>
+          `<option value="${s.id}" ${s.id === state.guidedSubjectId ? 'selected' : ''}>${esc(s.name)}</option>`
+      ),
+    ].join('')
+    const subjItems = state.items.filter((i) => i.subject_id === state.guidedSubjectId)
+
+    return `
+      <section class="card">
+        <div class="ses-start-head">
+          <h2>Nuova sessione</h2>
+          <button type="button" class="ghost" id="ses-start-free">Avvio rapido (sessione libera)</button>
+        </div>
+        <form id="ses-guided-form" class="stack">
+          <select name="subject_id" id="ses-guided-subject" aria-label="Materia">${subjOptions}</select>
+          ${
+            subjItems.length
+              ? `<div class="ses-checklist">
+                   <span class="muted">Argomenti da trattare (facoltativo):</span>
+                   <div class="ses-chips">
+                     ${subjItems
+                       .map(
+                         (it) => `
+                       <label class="ses-chip">
+                         <input type="checkbox" name="item_id" value="${it.id}" />
+                         <span>${esc(it.title)}</span>
+                       </label>
+                     `
+                       )
+                       .join('')}
+                   </div>
+                 </div>`
+              : ''
+          }
+          <div class="ses-checklist">
+            <span class="muted">Attività previste (facoltativo):</span>
+            <div class="ses-chips">
+              ${ACTIVITY_TYPES.map(
+                (t) => `
+                <label class="ses-chip">
+                  <input type="checkbox" name="activity_type" value="${esc(t)}" />
+                  <span>${esc(t)}</span>
+                </label>
+              `
+              ).join('')}
+            </div>
+          </div>
+          <button type="submit">Avvia sessione guidata</button>
+        </form>
+      </section>
+    `
+  }
+
+  const subj = state.subjects.find((s) => s.id === active.subjectId)
+
+  if (active.status === 'running' || active.status === 'paused') {
+    const isRunning = active.status === 'running'
+    const selectedTitles = state.items
+      .filter((i) => (active.itemIds || []).includes(i.id))
+      .map((i) => i.title)
+
+    return `
+      <section class="card ses-timer-card">
+        <div class="ses-timer-top">
+          <span class="badge">${active.mode === 'free' ? 'Sessione libera' : 'Sessione guidata'}</span>
+          ${subj ? `<span class="ses-subj-pill"><span class="dot" style="background:${esc(subj.color)}"></span>${esc(subj.name)}</span>` : ''}
+        </div>
+        <div class="ses-clock" id="ses-clock">${formatHMS(elapsedMs(active))}</div>
+        ${
+          selectedTitles.length
+            ? `<p class="muted ses-active-topics">${selectedTitles.map((t) => esc(t)).join(' · ')}</p>`
+            : ''
+        }
+        <div class="row ses-timer-actions">
+          ${
+            isRunning
+              ? `<button type="button" id="ses-pause">Pausa</button>`
+              : `<button type="button" id="ses-resume">Riprendi</button>`
+          }
+          <button type="button" class="ghost" id="ses-finish">Termina</button>
+          <button type="button" class="ghost" id="ses-cancel">Annulla</button>
+        </div>
+      </section>
+    `
+  }
+
+  // active.status === 'summary'
+  const computedMins = Math.max(1, Math.round(elapsedMs(active) / 60000))
+  const subjId = active.subjectId || ''
+  const subjItems = state.items.filter((i) => i.subject_id === subjId)
+
+  return `
+    <section class="card ses-summary-card">
+      <h2>Riepilogo sessione</h2>
+      <form id="ses-summary-form" class="stack">
+        <div class="row">
+          <select name="subject_id" id="ses-sum-subject" aria-label="Materia">
+            <option value="">Nessuna materia</option>
+            ${state.subjects
+              .map(
+                (s) =>
+                  `<option value="${s.id}" ${s.id === subjId ? 'selected' : ''}>${esc(s.name)}</option>`
+              )
+              .join('')}
+          </select>
+          <label class="ses-inline-field">
+            <span class="muted">Durata (min)</span>
+            <input type="number" name="duration_minutes" min="1" value="${computedMins}" required />
+          </label>
+          <label class="ses-inline-field">
+            <span class="muted">Comprensione (1–5)</span>
+            <select name="comprehension_rating">
+              <option value="">—</option>
+              ${[1, 2, 3, 4, 5].map((n) => `<option value="${n}">${n} / 5</option>`).join('')}
+            </select>
+          </label>
+        </div>
+
+        <div id="ses-sum-items-wrap">
+          ${
+            subjItems.length
+              ? `<div class="ses-checklist">
+                   <span class="muted">Argomenti trattati:</span>
+                   <div class="ses-chips">
+                     ${subjItems
+                       .map(
+                         (it) => `
+                       <label class="ses-chip">
+                         <input type="checkbox" name="item_id" value="${it.id}" ${(active.itemIds || []).includes(it.id) ? 'checked' : ''} />
+                         <span>${esc(it.title)}</span>
+                       </label>
+                     `
+                       )
+                       .join('')}
+                   </div>
+                 </div>`
+              : ''
+          }
+        </div>
+
+        <div class="ses-checklist">
+          <span class="muted">Attività svolte:</span>
+          <div class="ses-chips">
+            ${ACTIVITY_TYPES.map(
+              (t) => `
+              <label class="ses-chip">
+                <input type="checkbox" name="activity_type" value="${esc(t)}" ${(active.activityTypes || []).includes(t) ? 'checked' : ''} />
+                <span>${esc(t)}</span>
+              </label>
+            `
+            ).join('')}
+          </div>
+        </div>
+
+        <input type="text" name="difficulties" placeholder="Difficoltà incontrate (facoltativo)" />
+        <input type="text" name="to_review" placeholder="Concetti da rivedere (facoltativo)" />
+        <textarea name="notes" rows="2" placeholder="Annotazioni sulla sessione (facoltativo)">${esc(active.notes || '')}</textarea>
+
+        <div class="row">
+          <button type="submit">Salva sessione</button>
+          <button type="button" class="ghost" id="ses-back-timer">Riprendi timer</button>
+          <button type="button" class="ghost" id="ses-discard">Scarta</button>
+        </div>
+      </form>
+    </section>
+  `
+}
+
+function renderSuggestionsHTML(state) {
+  const suggestions = buildSuggestions(
+    state.subjects,
+    state.items,
+    state.exams,
+    state.sessions,
+    state.dismissed
+  )
+  if (!suggestions.length) return ''
+
+  return `
+    <section class="card">
+      <h2>Sessioni suggerite</h2>
+      <div class="stack">
+        ${suggestions
+          .map(
+            (s) => `
+          <div class="ses-item" style="--c:${esc(s.color)}">
+            <div class="ses-item-main">
+              <strong>${esc(s.title)}</strong>
+              <span class="muted">${esc(s.reason)}${s.itemLabels.length ? ` · ${s.itemLabels.map(esc).join(', ')}` : ''}</span>
+            </div>
+            <div class="row">
+              <button type="button" data-sug-start="${s.key}">Avvia ora</button>
+              <button type="button" class="ghost" data-sug-plan="${s.key}">Programma</button>
+              <button type="button" class="ghost" data-sug-dismiss="${s.key}" aria-label="Ignora">✕</button>
+            </div>
+          </div>
+        `
+          )
+          .join('')}
+      </div>
+    </section>
+  `
+}
+
+function renderPlannedHTML(state) {
+  const planned = state.sessions
+    .filter((s) => s.status === 'planned')
+    .sort((a, b) => (a.planned_date || '9').localeCompare(b.planned_date || '9'))
+
+  const subjOptions = [
+    `<option value="">Materia (facoltativa)</option>`,
+    ...state.subjects.map(
+      (s) =>
+        `<option value="${s.id}" ${s.id === state.plannedSubjectId ? 'selected' : ''}>${esc(s.name)}</option>`
+    ),
+  ].join('')
+
+  return `
+    <section class="card">
+      <h2>Sessioni programmate (${planned.length})</h2>
+      ${
+        planned.length
+          ? `<div class="stack ses-list">
+              ${planned
+                .map((s) => {
+                  const color = s.subjects?.color || '#4f8cff'
+                  const topics = (s.session_items || [])
+                    .map((si) => si.program_items?.title)
+                    .filter(Boolean)
+                  const when = [
+                    s.planned_date ? formatDateIT(s.planned_date) : 'Da datare',
+                    s.planned_start ? s.planned_start.slice(0, 5) : '',
+                    s.planned_end ? `–${s.planned_end.slice(0, 5)}` : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ')
+                  return `
+                    <div class="ses-item" style="--c:${esc(color)}">
+                      <div class="ses-item-main">
+                        <strong>${esc(s.subjects?.name || 'Sessione di studio')}</strong>
+                        <span class="muted">${esc(when)}${topics.length ? ` · ${topics.map(esc).join(', ')}` : ''}</span>
+                        ${s.notes ? `<small class="muted">${esc(s.notes)}</small>` : ''}
+                      </div>
+                      <div class="row">
+                        <button type="button" data-plan-start="${s.id}" ${state.active ? 'disabled' : ''}>Avvia</button>
+                        <button type="button" class="ghost" data-plan-del="${s.id}" aria-label="Elimina">✕</button>
+                      </div>
+                    </div>
+                  `
+                })
+                .join('')}
+            </div>`
+          : '<p class="muted">Nessuna sessione programmata.</p>'
+      }
+
+      <form id="ses-plan-form" class="ses-plan-form">
+        <select name="subject_id" aria-label="Materia">${subjOptions}</select>
+        <input type="date" name="planned_date" value="${todayISO()}" aria-label="Data" />
+        <input type="time" name="planned_start" aria-label="Ora inizio" />
+        <input type="time" name="planned_end" aria-label="Ora fine" />
+        <input type="text" name="notes" placeholder="Obiettivo / nota (facoltativo)" />
+        <button type="submit">+ Programma</button>
+      </form>
+    </section>
+  `
+}
+
+function renderArchiveHTML(state) {
+  const completed = state.sessions.filter((s) => s.status === 'completed')
+
+  return `
+    <section class="card">
+      <h2>Storico sessioni (${completed.length})</h2>
+      ${
+        completed.length
+          ? `<div class="stack">
+              ${completed
+                .map((s) => {
+                  const color = s.subjects?.color || '#4f8cff'
+                  const topics = (s.session_items || [])
+                    .map((si) => si.program_items?.title)
+                    .filter(Boolean)
+                  const dateLabel = formatDateIT(s.ended_at || s.started_at || s.created_at)
+                  return `
+                    <details class="ses-arch" style="--c:${esc(color)}">
+                      <summary>
+                        <span class="dot" style="background:${esc(color)}"></span>
+                        <strong>${esc(s.subjects?.name || 'Sessione libera')}</strong>
+                        <span class="muted">${esc(dateLabel)}</span>
+                        <span class="badge">${formatDuration(s.duration_minutes)}</span>
+                        ${s.comprehension_rating ? `<span class="badge">${s.comprehension_rating}/5</span>` : ''}
+                      </summary>
+                      <div class="ses-arch-body">
+                        ${topics.length ? `<p><strong>Argomenti:</strong> ${topics.map(esc).join(', ')}</p>` : ''}
+                        ${s.activity_types?.length ? `<p><strong>Attività:</strong> ${s.activity_types.map(esc).join(', ')}</p>` : ''}
+                        ${s.difficulties ? `<p><strong>Difficoltà:</strong> ${esc(s.difficulties)}</p>` : ''}
+                        ${s.to_review ? `<p><strong>Da rivedere:</strong> ${esc(s.to_review)}</p>` : ''}
+                        ${s.notes ? `<p><strong>Note:</strong> ${esc(s.notes)}</p>` : ''}
+                        <button type="button" class="ghost" data-arch-del="${s.id}">Elimina dallo storico</button>
+                      </div>
+                    </details>
+                  `
+                })
+                .join('')}
+            </div>`
+          : '<p class="muted">Nessuna sessione completata registrata.</p>'
+      }
+    </section>
+  `
+}
+
+function draw(status, body, state) {
+  if (state.tickTimer) {
+    clearInterval(state.tickTimer)
+    state.tickTimer = null
+  }
+
+  body.innerHTML = `
+    ${state.error ? `<p class="muted tt-err">${esc(state.error)}</p>` : ''}
+    ${renderActiveSectionHTML(state)}
+    ${renderSuggestionsHTML(state)}
+    ${renderPlannedHTML(state)}
+    ${renderArchiveHTML(state)}
+  `
+
+  // Live clock tick when timer is running
+  if (state.active?.status === 'running') {
+    state.tickTimer = setInterval(() => {
+      if (!body.isConnected) {
+        clearInterval(state.tickTimer)
+        state.tickTimer = null
+        return
+      }
+      const clock = body.querySelector('#ses-clock')
+      if (clock) clock.textContent = formatHMS(elapsedMs(state.active))
+    }, 500)
+  }
+
+  // Start guided / free
+  const guidedSubject = body.querySelector('#ses-guided-subject')
+  if (guidedSubject) {
+    guidedSubject.addEventListener('change', () => {
+      state.guidedSubjectId = guidedSubject.value
+      draw(status, body, state)
+    })
+  }
+
+  body.querySelector('#ses-start-free')?.addEventListener('click', () => {
+    state.active = startTimerState({ mode: 'free', subjectId: null })
+    draw(status, body, state)
+  })
+
+  body.querySelector('#ses-guided-form')?.addEventListener('submit', (e) => {
+    e.preventDefault()
+    const f = e.target
+    const itemIds = [...f.querySelectorAll('[name="item_id"]:checked')].map((x) => x.value)
+    const activityTypes = [...f.querySelectorAll('[name="activity_type"]:checked')].map((x) => x.value)
+    state.active = startTimerState({
+      mode: 'guided',
+      subjectId: f.subject_id.value || null,
+      itemIds,
+      activityTypes,
+    })
+    draw(status, body, state)
+  })
+
+  // Running / paused controls
+  body.querySelector('#ses-pause')?.addEventListener('click', () => {
+    const segs = state.active.segments
+    const last = segs[segs.length - 1]
+    if (last && !last.end) last.end = Date.now()
+    state.active.status = 'paused'
+    saveActiveTimer(state.active)
+    draw(status, body, state)
+  })
+
+  body.querySelector('#ses-resume')?.addEventListener('click', () => {
+    state.active.segments.push({ start: Date.now(), end: null })
+    state.active.status = 'running'
+    saveActiveTimer(state.active)
+    draw(status, body, state)
+  })
+
+  body.querySelector('#ses-finish')?.addEventListener('click', () => {
+    const segs = state.active.segments
+    const last = segs[segs.length - 1]
+    if (last && !last.end) last.end = Date.now()
+    state.active.status = 'summary'
+    saveActiveTimer(state.active)
+    draw(status, body, state)
+  })
+
+  body.querySelector('#ses-cancel')?.addEventListener('click', () => {
+    if (!confirm('Annullare la sessione in corso?')) return
+    state.active = null
+    saveActiveTimer(null)
+    draw(status, body, state)
+  })
+
+  // Summary form
+  const sumSubject = body.querySelector('#ses-sum-subject')
+  if (sumSubject) {
+    sumSubject.addEventListener('change', () => {
+      state.active.subjectId = sumSubject.value || null
+      state.active.itemIds = []
+      saveActiveTimer(state.active)
+      draw(status, body, state)
+    })
+  }
+
+  body.querySelector('#ses-back-timer')?.addEventListener('click', () => {
+    state.active.segments.push({ start: Date.now(), end: null })
+    state.active.status = 'running'
+    saveActiveTimer(state.active)
+    draw(status, body, state)
+  })
+
+  body.querySelector('#ses-discard')?.addEventListener('click', () => {
+    if (!confirm('Scartare la sessione senza salvarla?')) return
+    state.active = null
+    saveActiveTimer(null)
+    draw(status, body, state)
+  })
+
+  body.querySelector('#ses-summary-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault()
+    const f = e.target
+    const itemIds = [...f.querySelectorAll('[name="item_id"]:checked')].map((x) => x.value)
+    const activityTypes = [...f.querySelectorAll('[name="activity_type"]:checked')].map((x) => x.value)
+    const ratingVal = f.comprehension_rating.value ? Number(f.comprehension_rating.value) : null
+    const patch = {
+      subject_id: f.subject_id.value || null,
+      mode: state.active.mode,
+      status: 'completed',
+      started_at: new Date(state.active.startedAt).toISOString(),
+      ended_at: new Date().toISOString(),
+      duration_minutes: Number(f.duration_minutes.value) || 1,
+      activity_types: activityTypes,
+      comprehension_rating: ratingVal,
+      difficulties: f.difficulties.value.trim() || null,
+      to_review: f.to_review.value.trim() || null,
+      notes: f.notes.value.trim() || null,
+    }
+    try {
+      if (state.active.plannedId) {
+        await updateStudySession(state.active.plannedId, patch, itemIds)
+      } else {
+        await addStudySession(patch, itemIds)
+      }
+      state.active = null
+      saveActiveTimer(null)
+      state.error = ''
+      await reloadData(state)
+      updateStatusLine(status, state)
+      draw(status, body, state)
+    } catch (err) {
+      state.error = 'Errore salvataggio: ' + err.message
+      draw(status, body, state)
+    }
+  })
+
+  // Suggestions
+  const suggestions = buildSuggestions(
+    state.subjects,
+    state.items,
+    state.exams,
+    state.sessions,
+    state.dismissed
+  )
+  const sugByKey = new Map(suggestions.map((s) => [s.key, s]))
+
+  body.querySelectorAll('[data-sug-start]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const s = sugByKey.get(btn.dataset.sugStart)
+      if (!s) return
+      state.active = startTimerState({
+        mode: 'guided',
+        subjectId: s.subjectId,
+        itemIds: s.itemIds,
+        notes: s.title,
+      })
+      draw(status, body, state)
+    })
+  )
+
+  body.querySelectorAll('[data-sug-plan]').forEach((btn) =>
+    btn.addEventListener('click', async () => {
+      const s = sugByKey.get(btn.dataset.sugPlan)
+      if (!s) return
+      try {
+        await addStudySession(
+          {
+            subject_id: s.subjectId,
+            mode: 'guided',
+            status: 'planned',
+            planned_date: todayISO(),
+            notes: s.title,
+          },
+          s.itemIds
+        )
+        state.dismissed.add(s.key)
+        await reloadData(state)
+        updateStatusLine(status, state)
+        draw(status, body, state)
+      } catch (err) {
+        state.error = 'Errore: ' + err.message
+        draw(status, body, state)
+      }
+    })
+  )
+
+  body.querySelectorAll('[data-sug-dismiss]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      state.dismissed.add(btn.dataset.sugDismiss)
+      draw(status, body, state)
+    })
+  )
+
+  // Planned sessions
+  body.querySelector('#ses-plan-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault()
+    const f = e.target
+    try {
+      await addStudySession({
+        subject_id: f.subject_id.value || null,
+        mode: 'guided',
+        status: 'planned',
+        planned_date: f.planned_date.value || null,
+        planned_start: f.planned_start.value || null,
+        planned_end: f.planned_end.value || null,
+        notes: f.notes.value.trim() || null,
+      })
+      await reloadData(state)
+      updateStatusLine(status, state)
+      draw(status, body, state)
+    } catch (err) {
+      state.error = 'Errore: ' + err.message
+      draw(status, body, state)
+    }
+  })
+
+  body.querySelectorAll('[data-plan-start]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const s = state.sessions.find((x) => x.id === btn.dataset.planStart)
+      if (!s) return
+      state.active = startTimerState({
+        plannedId: s.id,
+        mode: s.mode || 'guided',
+        subjectId: s.subject_id,
+        itemIds: (s.session_items || []).map((si) => si.program_item_id),
+        notes: s.notes || '',
+      })
+      draw(status, body, state)
+    })
+  )
+
+  body.querySelectorAll('[data-plan-del], [data-arch-del]').forEach((btn) =>
+    btn.addEventListener('click', async () => {
+      const id = btn.dataset.planDel || btn.dataset.archDel
+      if (!confirm('Eliminare questa sessione?')) return
+      try {
+        await deleteStudySession(id)
+        await reloadData(state)
+        updateStatusLine(status, state)
+        draw(status, body, state)
+      } catch (err) {
+        state.error = 'Errore: ' + err.message
+        draw(status, body, state)
+      }
+    })
+  )
+}
