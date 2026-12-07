@@ -3,6 +3,7 @@ import { onAuthChange } from './services/auth.js'
 import { renderLogin } from './modules/auth/login.js'
 import { renderHome } from './modules/home/home.js'
 import { renderPlaceholder } from './modules/shared/placeholder.js'
+import { renderProgram } from './modules/program/program.js'
 
 const app = document.getElementById('app')
 
@@ -21,7 +22,8 @@ let rendered = false
 function route() {
   if (!session) return renderLogin(app)
   const page = location.hash.replace('#', '')
-  if (TITLES[page]) renderPlaceholder(app, TITLES[page])
+  if (page === 'programma') renderProgram(app)
+  else if (TITLES[page]) renderPlaceholder(app, TITLES[page])
   else renderHome(app, session)
 }
 
