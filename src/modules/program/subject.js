@@ -80,6 +80,11 @@ function kindLabel(id) {
   return KINDS.find((k) => k.id === id)?.label || ''
 }
 
+function collectLeafDescendants(node) {
+  if (!node.children?.length) return [node]
+  return node.children.flatMap(collectLeafDescendants)
+}
+
 function ciambellinaSVG(pct) {
   const val = Math.max(0, Math.min(100, pct ?? 0))
   const color = pctColor(val)
@@ -138,7 +143,7 @@ function splitItemAnnotations(anns) {
   return { personalNote, listItems, extraNotes }
 }
 
-function rowHTML(n, collapsed, selectedReviewIds, annotationsByItem, editMode) {
+function rowHTML(n, collapsed, selectedReviewIds, annotationsByItem, state) {
   const isGroup = n.children.length > 0
   const pct = isGroup ? nodeProgress(n) : leafPct(n)
   const toggle = isGroup
@@ -149,6 +154,7 @@ function rowHTML(n, collapsed, selectedReviewIds, annotationsByItem, editMode) {
   const itemAnns = annotationsByItem.get(n.id) || []
   const { personalNote, listItems, extraNotes } = splitItemAnnotations(itemAnns)
   const noteCount = (personalNote ? 1 : 0) + listItems.length + extraNotes.length
+  const editMode = state.editMode
 
   return `
     <li class="${isGroup && collapsed.has(n.id) ? 'collapsed' : ''}">
@@ -158,30 +164,41 @@ function rowHTML(n, collapsed, selectedReviewIds, annotationsByItem, editMode) {
         <span class="node-title">${esc(n.title)}</span>
         ${n.kind !== 'topic' ? `<span class="badge sub-kind-badge">${esc(kindLabel(n.kind))}</span>` : ''}
         ${isRev ? '<span class="badge sub-rev-badge" title="Incluso nei ripassi">↻</span>' : ''}
-        ${
-          noteCount
-            ? `<button type="button" class="ghost sub-note-btn has-notes" data-open-notes="${n.id}" title="Note ed elenco (${noteCount})">📝 ${noteCount}</button>`
-            : editMode
-              ? ''
-              : `<button type="button" class="ghost sub-note-btn" data-open-notes="${n.id}" title="Aggiungi note o elenco">📝</button>`
-        }
-        ${
-          editMode
-            ? `
-              <button type="button" class="ghost sub-row-btn" data-open-settings="${n.id}" title="Modifica argomento">✎</button>
-              <button type="button" class="ghost sub-row-btn" data-add="${n.id}" title="Aggiungi sotto-elemento">+</button>
-              <button type="button" class="ghost sub-row-btn" data-del="${n.id}" title="Elimina">✕</button>
-            `
-            : ''
-        }
-        <button type="button" class="sub-donut-btn" data-open-settings="${n.id}" title="${pct}% · Clicca per modificare stato o dettagli">
-          ${ciambellinaSVG(pct)}
-        </button>
+        <div class="sub-row-right">
+          ${
+            noteCount
+              ? `<button type="button" class="ghost sub-note-btn has-notes" data-open-notes="${n.id}" title="Note ed elenco (${noteCount})">📝 ${noteCount}</button>`
+              : editMode
+                ? ''
+                : `<button type="button" class="ghost sub-note-btn" data-open-notes="${n.id}" title="Aggiungi note o elenco">📝</button>`
+          }
+          ${
+            !isGroup
+              ? `<select class="sub-status-select" data-status="${n.id}" style="--sc:${pctColor(pct)}" aria-label="Stato">
+                  ${STATUSES.map(
+                    (s) => `<option value="${s.id}" ${s.id === n.status ? 'selected' : ''}>${s.label}</option>`
+                  ).join('')}
+                </select>`
+              : ''
+          }
+          ${
+            editMode
+              ? `
+                <button type="button" class="ghost sub-row-btn" data-open-settings="${n.id}" title="Modifica argomento">✎</button>
+                <button type="button" class="ghost sub-row-btn" data-add="${n.id}" title="Aggiungi sotto-elemento">+</button>
+                <button type="button" class="ghost sub-row-btn" data-del="${n.id}" title="Elimina">✕</button>
+              `
+              : ''
+          }
+          <button type="button" class="sub-donut-btn" data-open-settings="${n.id}" title="${pct}% · Apri dettagli">
+            ${ciambellinaSVG(pct)}
+          </button>
+        </div>
       </div>
       ${
         n.children.length
           ? `<ul class="tree">${n.children
-              .map((c) => rowHTML(c, collapsed, selectedReviewIds, annotationsByItem, editMode))
+              .map((c) => rowHTML(c, collapsed, selectedReviewIds, annotationsByItem, state))
               .join('')}</ul>`
           : ''
       }
@@ -305,7 +322,15 @@ function modalHTML(node, state, selectedReviewIds, annotationsByItem) {
 
                 ${
                   isGroup
-                    ? `<p class="muted">Questo elemento contiene sotto-argomenti: l’avanzamento (${pct}%) è calcolato automaticamente dalla media dei sotto-elementi.</p>`
+                    ? `<div class="sub-list-box">
+                        <span class="sub-field-lbl">Avanzamento gruppo (${pct}% dalla media dei sotto-argomenti)</span>
+                        <div class="sub-quick-pills">
+                          ${STATUSES.map(
+                            (s) =>
+                              `<button type="button" class="ghost sub-qpill" data-bulk-status="${node.id}" data-val="${s.id}" style="--qc:${pctColor(s.pct)}">Segna tutti: ${esc(s.label)}</button>`
+                          ).join('')}
+                        </div>
+                      </div>`
                     : `<div class="sub-status-grid">
                         <label class="sub-field-col">
                           <span class="sub-field-lbl">Stato</span>
@@ -430,7 +455,7 @@ async function draw(root, body, subjectId, state) {
       ${
         roots.length
           ? `<ul class="tree root">${roots
-              .map((n) => rowHTML(n, collapsed, selectedReviewIds, annotationsByItem, state.editMode))
+              .map((n) => rowHTML(n, collapsed, selectedReviewIds, annotationsByItem, state))
               .join('')}</ul>`
           : '<p class="muted">Il programma è vuoto. Premi <strong>+</strong> in alto per aggiungere il primo argomento.</p>'
       }
@@ -572,6 +597,22 @@ async function draw(root, body, subjectId, state) {
       tog.closest('li').classList.toggle('collapsed', collapsed.has(id))
       saveCollapsed(subjectId, collapsed)
       return
+    }
+
+    const bulkStatusBtn = e.target.closest('[data-bulk-status]')
+    if (bulkStatusBtn) {
+      const node = byId.get(bulkStatusBtn.dataset.bulkStatus)
+      const newStatus = bulkStatusBtn.dataset.val
+      if (!node) return
+      const leaves = collectLeafDescendants(node)
+      return run(async () => {
+        await Promise.all(
+          leaves.map(async (leaf) => {
+            await updateItem(leaf.id, { status: newStatus, completion_pct: null })
+            await maybeGenerateFirstReview(leaf.id, newStatus).catch(() => null)
+          })
+        )
+      })
     }
 
     const openNotes = e.target.closest('[data-open-notes]')

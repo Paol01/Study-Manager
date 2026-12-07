@@ -8,7 +8,8 @@ const LEGEND = [
   { cls: 'task', label: 'Scadenze', color: '#ffa545' },
   { cls: 'lesson', label: 'Lezioni', color: '#7fd6a0' },
   { cls: 'note', label: 'Annotazioni', color: '#ffd23f' },
-  { cls: 'holiday', label: 'Vacanza', color: '#8b909a' },
+  { cls: 'period', label: 'Impegni / Periodi', color: '#5fd0d0' },
+  { cls: 'holiday', label: 'Vacanza', color: '#c5c9d3' },
 ]
 
 function formatShortIT(iso) {
@@ -16,112 +17,19 @@ function formatShortIT(iso) {
   return `${d} ${MESI[m - 1].slice(0, 3).toLowerCase()} ${y}`
 }
 
-function roundedLoopPath(corners, radius = 10) {
-  if (corners.length < 3) return ''
-  const n = corners.length
-  const parts = []
-  for (let i = 0; i < n; i++) {
-    const p0 = corners[(i - 1 + n) % n]
-    const p1 = corners[i]
-    const p2 = corners[(i + 1) % n]
-    const v1x = p1.x - p0.x
-    const v1y = p1.y - p0.y
-    const v2x = p2.x - p1.x
-    const v2y = p2.y - p1.y
-    const l1 = Math.hypot(v1x, v1y)
-    const l2 = Math.hypot(v2x, v2y)
-    if (!l1 || !l2) continue
-    const r = Math.min(radius, l1 / 2, l2 / 2)
-    const ax = p1.x - (v1x / l1) * r
-    const ay = p1.y - (v1y / l1) * r
-    const bx = p1.x + (v2x / l2) * r
-    const by = p1.y + (v2y / l2) * r
-    parts.push(i === 0 ? `M ${ax.toFixed(1)} ${ay.toFixed(1)}` : `L ${ax.toFixed(1)} ${ay.toFixed(1)}`)
-    parts.push(`Q ${p1.x.toFixed(1)} ${p1.y.toFixed(1)} ${bx.toFixed(1)} ${by.toFixed(1)}`)
-  }
-  parts.push('Z')
-  return parts.join(' ')
-}
-
-function buildContoursPath(dayEls, X, Y, R, predicate) {
-  const H = Array.from({ length: R }, (_, r) =>
-    Array.from({ length: 7 }, (_, c) => Boolean(dayEls[r * 7 + c] && predicate(dayEls[r * 7 + c])))
-  )
-
-  const edges = []
-  for (let r = 0; r < R; r++) {
-    for (let c = 0; c < 7; c++) {
-      if (!H[r][c]) continue
-      if (r === 0 || !H[r - 1][c]) edges.push({ x1: c, y1: r, x2: c + 1, y2: r, dx: 1, dy: 0 })
-      if (c === 6 || !H[r][c + 1]) edges.push({ x1: c + 1, y1: r, x2: c + 1, y2: r + 1, dx: 0, dy: 1 })
-      if (r === R - 1 || !H[r + 1][c]) edges.push({ x1: c + 1, y1: r + 1, x2: c, y2: r + 1, dx: -1, dy: 0 })
-      if (c === 0 || !H[r][c - 1]) edges.push({ x1: c, y1: r + 1, x2: c, y2: r, dx: 0, dy: -1 })
-    }
-  }
-  if (!edges.length) return ''
-
-  const byStart = new Map()
-  edges.forEach((e, idx) => {
-    const k = `${e.x1},${e.y1}`
-    if (!byStart.has(k)) byStart.set(k, [])
-    byStart.get(k).push(idx)
-  })
-
-  const used = new Set()
-  const paths = []
-
-  for (let i = 0; i < edges.length; i++) {
-    if (used.has(i)) continue
-    const pts = []
-    let curIdx = i
-    while (!used.has(curIdx)) {
-      used.add(curIdx)
-      const e = edges[curIdx]
-      pts.push({ gx: e.x1, gy: e.y1 })
-      const candidates = (byStart.get(`${e.x2},${e.y2}`) || []).filter((idx) => !used.has(idx))
-      if (!candidates.length) break
-      if (candidates.length === 1) {
-        curIdx = candidates[0]
-      } else {
-        const pref = [
-          [-e.dy, e.dx],
-          [e.dx, e.dy],
-          [e.dy, -e.dx],
-        ]
-        curIdx = candidates[0]
-        for (const [pdx, pdy] of pref) {
-          const found = candidates.find((idx) => edges[idx].dx === pdx && edges[idx].dy === pdy)
-          if (found != null) {
-            curIdx = found
-            break
-          }
-        }
-      }
-    }
-
-    const corners = []
-    for (let k = 0; k < pts.length; k++) {
-      const prev = pts[(k - 1 + pts.length) % pts.length]
-      const curr = pts[k]
-      const next = pts[(k + 1) % pts.length]
-      const dx1 = curr.gx - prev.gx
-      const dy1 = curr.gy - prev.gy
-      const dx2 = next.gx - curr.gx
-      const dy2 = next.gy - curr.gy
-      if (dx1 !== dx2 || dy1 !== dy2) {
-        corners.push({ x: X[curr.gx], y: Y[curr.gy] })
-      }
-    }
-    const d = roundedLoopPath(corners, 10)
-    if (d) paths.push(d)
-  }
-
-  return paths.join(' ')
+function hexToRgba(hex, alpha) {
+  const m = String(hex || '').trim().match(/^#([0-9a-f]{6})$/i)
+  if (!m) return `rgba(197, 201, 211, ${alpha})`
+  const n = parseInt(m[1], 16)
+  const r = (n >> 16) & 255
+  const g = (n >> 8) & 255
+  const b = n & 255
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`
 }
 
 export function renderCalendar(
   container,
-  { initialDate, getDayMeta, onSelect, onHolidayRange } = {}
+  { initialDate, getDayMeta, onSelect, onManagePeriods, onPeriodRange } = {}
 ) {
   const now = new Date()
   const todayISO = toISO(now.getFullYear(), now.getMonth(), now.getDate())
@@ -131,11 +39,13 @@ export function renderCalendar(
   let month = (initM || now.getMonth() + 1) - 1
 
   let rangeMode = false
+  let rangeDraft = null
   let rangeStart = null
   let hoverISO = null
   let resizeObs = null
+  let cellPeriods = new Map()
 
-  function paintHolidayContours() {
+  function paintPeriodBars() {
     const daysWrap = container.querySelector('.cal-days')
     const svg = container.querySelector('.cal-holiday-svg')
     if (!daysWrap || !svg) return
@@ -144,39 +54,102 @@ export function renderCalendar(
     const R = Math.floor(dayEls.length / 7)
     if (!R || !dayEls[0] || dayEls[0].offsetWidth === 0) return
 
-    const colLeft = Array.from({ length: 7 }, (_, c) => dayEls[c].offsetLeft)
-    const colRight = Array.from({ length: 7 }, (_, c) => dayEls[c].offsetLeft + dayEls[c].offsetWidth)
-    const rowTop = Array.from({ length: R }, (_, r) => dayEls[r * 7].offsetTop)
-    const rowBottom = Array.from({ length: R }, (_, r) => dayEls[r * 7].offsetTop + dayEls[r * 7].offsetHeight)
-
-    const padOut = 3
-    const X = [colLeft[0] - padOut]
-    for (let c = 1; c < 7; c++) X.push((colRight[c - 1] + colLeft[c]) / 2)
-    X.push(colRight[6] + padOut)
-
-    const Y = [rowTop[0] - padOut]
-    for (let r = 1; r < R; r++) Y.push((rowBottom[r - 1] + rowTop[r]) / 2)
-    Y.push(rowBottom[R - 1] + padOut)
-
     const w = daysWrap.clientWidth
     const h = daysWrap.clientHeight
     svg.setAttribute('viewBox', `0 0 ${w} ${h}`)
 
-    const holidayPath = buildContoursPath(dayEls, X, Y, R, (el) => el.classList.contains('holiday'))
-    const previewPath = buildContoursPath(dayEls, X, Y, R, (el) => el.classList.contains('holiday-preview'))
+    const rects = []
 
-    svg.innerHTML = `
-      ${
-        holidayPath
-          ? `<path d="${holidayPath}" fill="rgba(197, 201, 211, 0.14)" stroke="#c5c9d3" stroke-width="2" stroke-linejoin="round" fill-rule="evenodd" />`
-          : ''
+    // Per ogni settimana (riga r) disegna un rettangolo orizzontale per ogni periodo contiguo
+    for (let r = 0; r < R; r++) {
+      const rowRuns = []
+      const rowPeriods = new Map()
+      for (let c = 0; c < 7; c++) {
+        const el = dayEls[r * 7 + c]
+        const iso = el?.dataset?.date
+        if (!iso) continue
+        for (const p of cellPeriods.get(iso) || []) {
+          if (!rowPeriods.has(p.id)) rowPeriods.set(p.id, p)
+        }
       }
-      ${
-        previewPath
-          ? `<path d="${previewPath}" fill="rgba(197, 201, 211, 0.1)" stroke="#e6e9f0" stroke-width="2" stroke-dasharray="5 4" stroke-linejoin="round" fill-rule="evenodd" />`
-          : ''
+
+      for (const p of rowPeriods.values()) {
+        let c = 0
+        while (c < 7) {
+          const iso = dayEls[r * 7 + c]?.dataset?.date
+          const hasP = Boolean(iso && (cellPeriods.get(iso) || []).some((x) => x.id === p.id))
+          if (!hasP) {
+            c++
+            continue
+          }
+          const cStart = c
+          while (c + 1 < 7) {
+            const nextIso = dayEls[r * 7 + c + 1]?.dataset?.date
+            const nextHas = Boolean(
+              nextIso && (cellPeriods.get(nextIso) || []).some((x) => x.id === p.id)
+            )
+            if (!nextHas) break
+            c++
+          }
+          const cEnd = c
+          c++
+
+          // Calcola l'inset solo se questo tratto si sovrappone ad altri periodi già posizionati nella stessa riga
+          let overlapLevel = 0
+          for (const prev of rowRuns) {
+            if (cStart <= prev.cEnd && cEnd >= prev.cStart && prev.level === overlapLevel) {
+              overlapLevel++
+            }
+          }
+          rowRuns.push({ p, cStart, cEnd, level: overlapLevel })
+        }
       }
-    `
+
+      for (const { p, cStart, cEnd, level } of rowRuns) {
+        const firstEl = dayEls[r * 7 + cStart]
+        const lastEl = dayEls[r * 7 + cEnd]
+        const inset = Math.min(level, 2) * 2.5
+        const pad = 2
+        const rx = Math.max(6, 11 - inset)
+        const x = firstEl.offsetLeft - pad + inset
+        const y = firstEl.offsetTop - pad + inset
+        const rw = lastEl.offsetLeft + lastEl.offsetWidth - firstEl.offsetLeft + pad * 2 - inset * 2
+        const rh = firstEl.offsetHeight + pad * 2 - inset * 2
+
+        const color = p.color || (p.kind === 'holiday' ? '#c5c9d3' : '#5fd0d0')
+        rects.push(
+          `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${rw.toFixed(1)}" height="${rh.toFixed(1)}" rx="${rx}" fill="none" stroke="${esc(color)}" stroke-width="2" />`
+        )
+      }
+
+      // Anteprima selezione intervallo per singola settimana
+      let c = 0
+      while (c < 7) {
+        if (!dayEls[r * 7 + c]?.classList.contains('holiday-preview')) {
+          c++
+          continue
+        }
+        const cStart = c
+        while (c + 1 < 7 && dayEls[r * 7 + c + 1]?.classList.contains('holiday-preview')) c++
+        const cEnd = c
+        c++
+
+        const firstEl = dayEls[r * 7 + cStart]
+        const lastEl = dayEls[r * 7 + cEnd]
+        const pad = 2
+        const x = firstEl.offsetLeft - pad
+        const y = firstEl.offsetTop - pad
+        const rw = lastEl.offsetLeft + lastEl.offsetWidth - firstEl.offsetLeft + pad * 2
+        const rh = firstEl.offsetHeight + pad * 2
+        const pColor = rangeDraft?.color || '#e6e9f0'
+
+        rects.push(
+          `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${rw.toFixed(1)}" height="${rh.toFixed(1)}" rx="11" fill="${hexToRgba(pColor, 0.08)}" stroke="${esc(pColor)}" stroke-width="2" stroke-dasharray="5 4" />`
+        )
+      }
+    }
+
+    svg.innerHTML = rects.join('')
   }
 
   function updatePreviewCells() {
@@ -191,7 +164,7 @@ export function renderCalendar(
       el.classList.toggle('holiday-preview', inPreview)
       el.classList.toggle('holiday-anchor', Boolean(rangeMode && rangeStart && iso === rangeStart))
     })
-    paintHolidayContours()
+    paintPeriodBars()
   }
 
   function draw() {
@@ -199,6 +172,7 @@ export function renderCalendar(
     const isCurrentMonth = year === now.getFullYear() && month === now.getMonth()
     const pStart = rangeMode && rangeStart ? (hoverISO && hoverISO < rangeStart ? hoverISO : rangeStart) : null
     const pEnd = rangeMode && rangeStart ? (hoverISO && hoverISO > rangeStart ? hoverISO : rangeStart) : null
+    cellPeriods = new Map()
 
     container.innerHTML = `
       <div class="cal-head">
@@ -206,25 +180,28 @@ export function renderCalendar(
         <div class="cal-title-wrap">
           <strong>${MESI[month]} ${year}</strong>
           ${!isCurrentMonth ? '<button type="button" class="ghost cal-today-btn" data-today>Oggi</button>' : ''}
+        </div>
+        <div class="cal-head-right">
           ${
-            onHolidayRange
-              ? `<button type="button" class="ghost cal-today-btn cal-hol-btn${rangeMode ? ' active' : ''}" data-hol-mode>${
-                  rangeMode ? 'Annulla vacanza' : '+ Vacanza'
-                }</button>`
+            onManagePeriods
+              ? '<button type="button" class="ghost cal-periods-btn" data-periods-btn title="Gestisci periodi e impegni">⚙</button>'
               : ''
           }
+          <button type="button" class="icon-btn" data-nav="1" aria-label="Mese successivo">›</button>
         </div>
-        <button type="button" class="icon-btn" data-nav="1" aria-label="Mese successivo">›</button>
       </div>
       ${
         rangeMode
-          ? `<p class="cal-range-hint">
-              ${
-                rangeStart
-                  ? `Inizio vacanza: <strong>${formatShortIT(rangeStart)}</strong> — clicca il giorno di fine (anche su un altro mese)`
-                  : 'Clicca il primo giorno di vacanza sul calendario'
-              }
-            </p>`
+          ? `<div class="cal-range-hint">
+              <span>
+                ${
+                  rangeStart
+                    ? `Inizio <strong>${esc(rangeDraft?.title || 'Periodo')}</strong>: ${formatShortIT(rangeStart)} — clicca la data di fine`
+                    : `Clicca la data di inizio per <strong>${esc(rangeDraft?.title || 'Periodo')}</strong>`
+                }
+              </span>
+              <button type="button" class="ghost day-mini-btn" data-cancel-range>Annulla</button>
+            </div>`
           : ''
       }
       <div class="cal-dow-row">
@@ -237,9 +214,13 @@ export function renderCalendar(
             if (d === null) return '<div class="cal-cell empty"></div>'
             const iso = toISO(year, month, d)
             const meta = getDayMeta ? getDayMeta(iso) : {}
+            const periods = meta.periods || []
+            if (periods.length) cellPeriods.set(iso, periods)
+
             const cls = ['cal-cell']
             if (iso === todayISO) cls.push('today')
             if (iso === selected) cls.push('selected')
+            if (periods.length) cls.push('has-period')
             if (meta.isHoliday) cls.push('holiday')
             if (pStart && pEnd && iso >= pStart && iso <= pEnd) cls.push('holiday-preview')
             if (rangeMode && rangeStart && iso === rangeStart) cls.push('holiday-anchor')
@@ -255,14 +236,15 @@ export function renderCalendar(
             if (meta.tasks?.length) dots.push({ color: '#ffa545', title: 'Scadenza attività' })
             if (meta.lessons?.length && !meta.isHoliday) dots.push({ color: '#7fd6a0', title: 'Lezioni' })
             if (meta.annotations?.length) dots.push({ color: '#ffd23f', title: 'Annotazione' })
-            if (meta.events?.length) dots.push({ color: '#5fd0d0', title: 'Impegno' })
 
             const examPill = meta.exams?.length
               ? `<span class="cal-exam-pill">${esc(meta.exams[0].examTitle)}</span>`
               : ''
 
+            const periodTip = periods.length ? periods.map((p) => p.title).join(', ') : ''
+
             return `
-              <button type="button" class="${cls.join(' ')}" data-date="${iso}">
+              <button type="button" class="${cls.join(' ')}" data-date="${iso}"${periodTip ? ` title="${esc(periodTip)}"` : ''}>
                 <span class="cal-num">${d}</span>
                 ${examPill}
                 ${
@@ -287,10 +269,10 @@ export function renderCalendar(
     if (resizeObs) resizeObs.disconnect()
     const daysWrap = container.querySelector('.cal-days')
     if (daysWrap && typeof ResizeObserver !== 'undefined') {
-      resizeObs = new ResizeObserver(() => paintHolidayContours())
+      resizeObs = new ResizeObserver(() => paintPeriodBars())
       resizeObs.observe(daysWrap)
     }
-    requestAnimationFrame(paintHolidayContours)
+    requestAnimationFrame(paintPeriodBars)
   }
 
   container.onmouseover = (e) => {
@@ -310,9 +292,15 @@ export function renderCalendar(
   }
 
   container.onclick = (e) => {
-    const holBtn = e.target.closest('[data-hol-mode]')
-    if (holBtn) {
-      rangeMode = !rangeMode
+    const periodsBtn = e.target.closest('[data-periods-btn]')
+    if (periodsBtn) {
+      onManagePeriods?.()
+      return
+    }
+    const cancelRange = e.target.closest('[data-cancel-range]')
+    if (cancelRange) {
+      rangeMode = false
+      rangeDraft = null
       rangeStart = null
       hoverISO = null
       draw()
@@ -352,12 +340,14 @@ export function renderCalendar(
         } else {
           const start = rangeStart <= iso ? rangeStart : iso
           const end = rangeStart <= iso ? iso : rangeStart
+          const draft = rangeDraft
           rangeMode = false
+          rangeDraft = null
           rangeStart = null
           hoverISO = null
           selected = start
           draw()
-          onHolidayRange?.(start, end)
+          onPeriodRange?.(start, end, draft)
         }
         return
       }
@@ -371,8 +361,9 @@ export function renderCalendar(
   return {
     refresh: draw,
     getSelected: () => selected,
-    startHolidayRange: (startISO = null) => {
+    startPeriodRange: (draft = null, startISO = null) => {
       rangeMode = true
+      rangeDraft = draft
       rangeStart = startISO
       hoverISO = startISO
       draw()

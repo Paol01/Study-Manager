@@ -14,6 +14,7 @@ import {
   listAnnotations,
   addAnnotation,
   updateAnnotation,
+  deleteAnnotation,
   listCalendarEvents,
   addCalendarEvent,
   updateCalendarEvent,
@@ -37,7 +38,15 @@ const SECTIONS = [
   { id: 'statistiche', label: 'Statistiche', color: '#fbfb9c' },
 ]
 
+const PERIOD_PALETTE = ['#c5c9d3', '#5fd0d0', '#4f8cff', '#e0a0dc', '#ffa545', '#7fd6a0', '#ff7b7b', '#ffd23f']
+
 const WEEKDAYS_IT = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato']
+
+const ANN_KINDS = {
+  lesson: 'Lezione',
+  deepen: 'Da approfondire',
+  general: 'Nota',
+}
 
 function todayISO() {
   const d = new Date()
@@ -50,6 +59,13 @@ function formatDateLong(iso) {
   return `${WEEKDAYS_IT[dt.getDay()]} ${d} ${MESI[m - 1].toLowerCase()} ${y}`
 }
 
+function formatDateShort(iso) {
+  if (!iso) return ''
+  const [y, m, d] = iso.slice(0, 10).split('-').map(Number)
+  if (!y || !m || !d) return iso
+  return `${d} ${MESI[m - 1].slice(0, 3).toLowerCase()}`
+}
+
 function fromMinutes(total) {
   return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`
 }
@@ -58,6 +74,146 @@ function formatHours(mins) {
   if (!mins) return '0 h'
   const h = mins / 60
   return h >= 10 ? `${Math.round(h)} h` : `${h.toFixed(1).replace(/\.0$/, '')} h`
+}
+
+function defaultEventColor(kind) {
+  return kind === 'holiday' ? '#c5c9d3' : '#5fd0d0'
+}
+
+function parseEventMeta(ev) {
+  const raw = ev.notes || ''
+  const m = raw.match(/^\[color:(#[0-9a-f]{6})\]\s*(.*)$/is)
+  if (m) {
+    return {
+      ...ev,
+      color: m[1].toLowerCase(),
+      noteText: m[2].trim(),
+    }
+  }
+  return {
+    ...ev,
+    color: defaultEventColor(ev.kind),
+    noteText: raw.trim(),
+  }
+}
+
+function encodeEventNotes(color, noteText) {
+  const cleanColor = /^#[0-9a-f]{6}$/i.test(color || '') ? color.toLowerCase() : '#5fd0d0'
+  const cleanNote = String(noteText || '').trim()
+  return cleanNote ? `[color:${cleanColor}] ${cleanNote}` : `[color:${cleanColor}]`
+}
+
+function shiftISO(iso, deltaDays) {
+  const [y, m, d] = iso.split('-').map(Number)
+  const dt = new Date(y, m - 1, d + deltaDays, 12, 0, 0)
+  return toISO(dt.getFullYear(), dt.getMonth(), dt.getDate())
+}
+
+function samePeriodGroup(a, b) {
+  return (
+    a.kind === b.kind &&
+    (a.title || '').trim().toLowerCase() === (b.title || '').trim().toLowerCase() &&
+    (a.color || '').toLowerCase() === (b.color || '').toLowerCase()
+  )
+}
+
+function periodsTouchOrOverlap(aStart, aEnd, bStart, bEnd) {
+  return aStart <= shiftISO(bEnd, 1) && aEnd >= shiftISO(bStart, -1)
+}
+
+function hasMergeablePeriods(events) {
+  for (let i = 0; i < events.length; i++) {
+    for (let j = i + 1; j < events.length; j++) {
+      if (
+        samePeriodGroup(events[i], events[j]) &&
+        periodsTouchOrOverlap(
+          events[i].start_date,
+          events[i].end_date,
+          events[j].start_date,
+          events[j].end_date
+        )
+      ) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+async function saveOrMergePeriod(state, { id = null, title, kind, start_date, end_date, color, noteText = '' }) {
+  const cleanTitle = (title || '').trim() || (kind === 'holiday' ? 'Vacanza' : 'Periodo')
+  const candidate = { id, title: cleanTitle, kind, start_date, end_date, color, noteText }
+
+  // Assorbe eventuali periodi adiacenti/sovrapposti dello stesso gruppo (stesso nome, tipo e colore)
+  let mergedStart = start_date
+  let mergedEnd = end_date
+  let mergedNote = (noteText || '').trim()
+  const absorbed = []
+
+  let changed = true
+  while (changed) {
+    changed = false
+    for (const ev of state.events) {
+      if (ev.id === id || absorbed.some((a) => a.id === ev.id)) continue
+      if (
+        samePeriodGroup(candidate, ev) &&
+        periodsTouchOrOverlap(mergedStart, mergedEnd, ev.start_date, ev.end_date)
+      ) {
+        if (ev.start_date < mergedStart) mergedStart = ev.start_date
+        if (ev.end_date > mergedEnd) mergedEnd = ev.end_date
+        if (!mergedNote && ev.noteText) mergedNote = ev.noteText
+        absorbed.push(ev)
+        changed = true
+      }
+    }
+  }
+
+  const payload = {
+    title: cleanTitle,
+    kind,
+    start_date: mergedStart,
+    end_date: mergedEnd,
+    notes: encodeEventNotes(color, mergedNote),
+  }
+
+  if (id) {
+    await updateCalendarEvent(id, payload)
+    for (const o of absorbed) await deleteCalendarEvent(o.id)
+  } else if (absorbed.length) {
+    const keeper = absorbed[0]
+    await updateCalendarEvent(keeper.id, payload)
+    for (const o of absorbed.slice(1)) await deleteCalendarEvent(o.id)
+  } else {
+    await addCalendarEvent(payload)
+  }
+}
+
+async function mergeAllAdjacentPeriods(events) {
+  const sorted = [...events].sort((a, b) => a.start_date.localeCompare(b.start_date))
+  const groups = []
+  for (const ev of sorted) {
+    const target = groups.find(
+      (g) => samePeriodGroup(g, ev) && periodsTouchOrOverlap(g.start_date, g.end_date, ev.start_date, ev.end_date)
+    )
+    if (target) {
+      if (ev.start_date < target.start_date) target.start_date = ev.start_date
+      if (ev.end_date > target.end_date) target.end_date = ev.end_date
+      if (!target.noteText && ev.noteText) target.noteText = ev.noteText
+      target.absorbed.push(ev)
+    } else {
+      groups.push({ ...ev, absorbed: [] })
+    }
+  }
+
+  for (const g of groups) {
+    if (!g.absorbed.length) continue
+    await updateCalendarEvent(g.id, {
+      start_date: g.start_date,
+      end_date: g.end_date,
+      notes: encodeEventNotes(g.color, g.noteText),
+    })
+    for (const o of g.absorbed) await deleteCalendarEvent(o.id)
+  }
 }
 
 export async function renderHome(root, session) {
@@ -87,6 +243,8 @@ export async function renderHome(root, session) {
 
       <section class="card home-upcoming" id="home-upcoming"></section>
 
+      <section class="card home-ann-card" id="home-annotations"></section>
+
       <nav class="tiles">
         ${SECTIONS.map(
           (s) => `<a class="tile" href="#${s.id}" style="background:${s.color}">${s.label}</a>`
@@ -97,6 +255,8 @@ export async function renderHome(root, session) {
         <a href="#impostazioni" class="muted">Impostazioni</a>
         <button id="logout" class="ghost">Esci</button>
       </footer>
+
+      <div id="periods-modal-root"></div>
     </main>
   `
 
@@ -107,6 +267,8 @@ export async function renderHome(root, session) {
     session,
     selectedDate: today,
     selectedSemesterId: 'all',
+    periodsModalOpen: false,
+    dayNoteSubjectId: '',
     year: null,
     semesters: [],
     subjects: [],
@@ -120,6 +282,18 @@ export async function renderHome(root, session) {
     timetable: [],
     calCtrl: null,
   }
+
+  const onEsc = (e) => {
+    if (!root.isConnected) {
+      window.removeEventListener('keydown', onEsc)
+      return
+    }
+    if (e.key === 'Escape' && state.periodsModalOpen) {
+      state.periodsModalOpen = false
+      renderPeriodsModal(root, state)
+    }
+  }
+  window.addEventListener('keydown', onEsc)
 
   await loadAll(root, state)
 }
@@ -167,7 +341,7 @@ async function loadAll(root, state) {
   state.tasks = tasks
   state.reviews = reviews
   state.annotations = annotations
-  state.events = events
+  state.events = events.map(parseEventMeta)
   state.timetable = timetable
 
   if (state.selectedSemesterId === 'all' && state.semesters.length === 1) {
@@ -177,6 +351,7 @@ async function loadAll(root, state) {
   renderYearHeader(root, state)
   renderStatsBar(root, state)
   renderUpcomingOverview(root, state)
+  renderHomeAnnotations(root, state)
 
   state.calCtrl = renderCalendar(root.querySelector('#calendar'), {
     initialDate: state.selectedDate,
@@ -185,13 +360,22 @@ async function loadAll(root, state) {
       state.selectedDate = iso
       renderDayDetail(root, state)
     },
-    onHolidayRange: async (start, end) => {
+    onManagePeriods: () => {
+      state.periodsModalOpen = true
+      renderPeriodsModal(root, state)
+    },
+    onPeriodRange: async (start, end, draft) => {
       try {
-        await addCalendarEvent({
-          title: 'Vacanza',
-          kind: 'holiday',
+        const kind = draft?.kind || 'event'
+        const color = draft?.color || defaultEventColor(kind)
+        await saveOrMergePeriod(state, {
+          id: draft?.eventId || null,
+          title: draft?.title,
+          kind,
           start_date: start,
           end_date: end,
+          color,
+          noteText: draft?.noteText || '',
         })
         state.selectedDate = start
         await loadAll(root, state)
@@ -202,14 +386,15 @@ async function loadAll(root, state) {
   })
 
   renderDayDetail(root, state)
+  renderPeriodsModal(root, state)
 }
 
 function getDayMeta(iso, state) {
   const dow = (new Date(iso + 'T12:00:00').getDay() + 6) % 7
 
-  const dayEventsAll = state.events.filter((ev) => ev.start_date <= iso && ev.end_date >= iso)
-  const holidays = dayEventsAll.filter((ev) => ev.kind === 'holiday')
-  const events = dayEventsAll.filter((ev) => ev.kind !== 'holiday')
+  const periods = state.events.filter((ev) => ev.start_date <= iso && ev.end_date >= iso)
+  const holidays = periods.filter((ev) => ev.kind === 'holiday')
+  const events = periods.filter((ev) => ev.kind !== 'holiday')
 
   const exams = []
   for (const ex of state.exams) {
@@ -245,6 +430,7 @@ function getDayMeta(iso, state) {
 
   return {
     isHoliday: holidays.length > 0,
+    periods,
     holidays,
     events,
     exams,
@@ -361,7 +547,13 @@ function renderUpcomingOverview(root, state) {
     for (const appt of ex.exam_appointments || []) {
       if (appt.outcome === 'scheduled' && appt.exam_date >= today) {
         const days = Math.round((new Date(appt.exam_date + 'T12:00:00') - todayMid) / 86400000)
-        upcomingExams.push({ title: ex.title, label: appt.label, date: appt.exam_date, days })
+        upcomingExams.push({
+          title: ex.title,
+          label: appt.label,
+          date: appt.exam_date,
+          days,
+          color: ex.subjects?.color || '#ff5a5f',
+        })
       }
     }
   }
@@ -379,54 +571,387 @@ function renderUpcomingOverview(root, state) {
 
   el.innerHTML = `
     <div class="home-ov-grid">
-      <div>
-        <h3>Prossimi esami</h3>
+      <div class="home-ov-col">
+        <div class="home-ov-head">
+          <h3>Prossimi esami</h3>
+          <a href="#esami" class="home-ov-link">Apri ›</a>
+        </div>
         ${
           upcomingExams.length
-            ? `<ul class="home-mini-list">
+            ? `<div class="home-ov-list">
                 ${upcomingExams
                   .slice(0, 3)
                   .map(
-                    (x) =>
-                      `<li><strong>${esc(x.title)}</strong> · <span class="muted">${esc(x.label)} (${x.days === 0 ? 'oggi' : x.days === 1 ? 'domani' : `tra ${x.days} g`})</span></li>`
+                    (x) => `
+                  <div class="home-ov-item">
+                    <span class="dot" style="background:${esc(x.color)}"></span>
+                    <div class="home-ov-main">
+                      <strong>${esc(x.title)}</strong>
+                      <small class="muted">${esc(x.label)} · ${formatDateShort(x.date)}</small>
+                    </div>
+                    <span class="badge home-ov-badge">${x.days === 0 ? 'oggi' : x.days === 1 ? 'domani' : `tra ${x.days} g`}</span>
+                  </div>`
                   )
                   .join('')}
-              </ul>`
-            : '<p class="muted">Nessun appello imminente.</p>'
+              </div>`
+            : '<p class="muted home-ov-empty">Nessun appello imminente.</p>'
         }
       </div>
-      <div>
-        <h3>Sessioni programmate</h3>
+
+      <div class="home-ov-col">
+        <div class="home-ov-head">
+          <h3>Prossime sessioni</h3>
+          <a href="#sessioni" class="home-ov-link">Apri ›</a>
+        </div>
         ${
           nextPlanned.length
-            ? `<ul class="home-mini-list">
+            ? `<div class="home-ov-list">
                 ${nextPlanned
                   .map(
-                    (s) =>
-                      `<li><strong>${esc(s.subjects?.name || 'Sessione')}</strong> · <span class="muted">${s.planned_date || 'Da datare'}</span></li>`
+                    (s) => `
+                  <div class="home-ov-item">
+                    <span class="dot" style="background:${esc(s.subjects?.color || '#4f8cff')}"></span>
+                    <div class="home-ov-main">
+                      <strong>${esc(s.subjects?.name || 'Sessione')}</strong>
+                      ${s.notes ? `<small class="muted">${esc(s.notes)}</small>` : ''}
+                    </div>
+                    <span class="badge home-ov-badge">${s.planned_date ? formatDateShort(s.planned_date) : 'Da datare'}</span>
+                  </div>`
                   )
                   .join('')}
-              </ul>`
-            : '<p class="muted">Nessuna sessione programmata.</p>'
+              </div>`
+            : '<p class="muted home-ov-empty">Nessuna sessione programmata.</p>'
         }
       </div>
-      <div>
-        <h3>Attività prioritarie</h3>
+
+      <div class="home-ov-col">
+        <div class="home-ov-head">
+          <h3>Attività prioritarie</h3>
+          <a href="#cose-da-fare" class="home-ov-link">Apri ›</a>
+        </div>
         ${
           openTasks.length
-            ? `<ul class="home-mini-list">
+            ? `<div class="home-ov-list">
                 ${openTasks
                   .map(
-                    (t) =>
-                      `<li><strong>${esc(t.title)}</strong>${t.due_date ? ` <span class="muted">· ${t.due_date}</span>` : ''}</li>`
+                    (t) => `
+                  <div class="home-ov-item">
+                    <span class="dot" style="background:${esc(t.subjects?.color || '#ffa545')}"></span>
+                    <div class="home-ov-main">
+                      <strong>${esc(t.title)}</strong>
+                      ${t.subjects ? `<small class="muted">${esc(t.subjects.name)}</small>` : ''}
+                    </div>
+                    ${t.due_date ? `<span class="badge home-ov-badge">${formatDateShort(t.due_date)}</span>` : ''}
+                  </div>`
                   )
                   .join('')}
-              </ul>`
-            : '<p class="muted">Nessuna attività aperta.</p>'
+              </div>`
+            : '<p class="muted home-ov-empty">Nessuna attività aperta.</p>'
         }
       </div>
     </div>
   `
+}
+
+function renderHomeAnnotations(root, state) {
+  const el = root.querySelector('#home-annotations')
+  if (!el) return
+
+  const visible = state.annotations.filter(
+    (a) => !(a.program_item_id && a.content?.startsWith('• '))
+  )
+  const openDeepen = visible.filter((a) => a.kind === 'deepen' && !a.is_resolved)
+  const recent = visible.filter((a) => !(a.kind === 'deepen' && !a.is_resolved)).slice(0, 5)
+
+  el.innerHTML = `
+    <div class="home-ov-head home-ann-head">
+      <h3>Annotazioni e approfondimenti</h3>
+      <a href="#annotazioni" class="home-ov-link">Tutte (${state.annotations.length}) ›</a>
+    </div>
+
+    <div class="home-ann-cols">
+      <div class="home-ann-col">
+        <h4>Da approfondire (${openDeepen.length})</h4>
+        ${
+          openDeepen.length
+            ? `<div class="home-ann-list">
+                ${openDeepen
+                  .slice(0, 5)
+                  .map(
+                    (a) => `
+                  <div class="home-ann-item" style="--c:${esc(a.subjects?.color || '#ffd23f')}">
+                    <div class="home-ann-meta">
+                      <span class="dot" style="background:${esc(a.subjects?.color || '#ffd23f')}"></span>
+                      <strong>${esc(a.subjects?.name || 'Generale')}</strong>
+                      ${a.program_items?.title ? `<span class="badge">${esc(a.program_items.title)}</span>` : ''}
+                      <span class="muted">${formatDateShort(a.note_date)}</span>
+                      <span class="set-spacer"></span>
+                      <button type="button" class="ghost day-mini-btn" data-home-resolve="${a.id}">Risolvi</button>
+                    </div>
+                    <p class="home-ann-text">${esc(a.content)}</p>
+                  </div>`
+                  )
+                  .join('')}
+              </div>`
+            : '<p class="muted home-ov-empty">Nessun punto aperto da approfondire.</p>'
+        }
+      </div>
+
+      <div class="home-ann-col">
+        <h4>Ultime annotazioni</h4>
+        ${
+          recent.length
+            ? `<div class="home-ann-list">
+                ${recent
+                  .map(
+                    (a) => `
+                  <div class="home-ann-item${a.is_resolved ? ' resolved' : ''}" style="--c:${esc(a.subjects?.color || '#4f8cff')}">
+                    <div class="home-ann-meta">
+                      <span class="dot" style="background:${esc(a.subjects?.color || '#4f8cff')}"></span>
+                      <strong>${esc(a.subjects?.name || 'Generale')}</strong>
+                      <span class="badge">${esc(ANN_KINDS[a.kind] || 'Nota')}</span>
+                      ${a.program_items?.title ? `<span class="badge">${esc(a.program_items.title)}</span>` : ''}
+                      <span class="muted">${formatDateShort(a.note_date)}</span>
+                    </div>
+                    <p class="home-ann-text">${esc(a.content)}</p>
+                  </div>`
+                  )
+                  .join('')}
+              </div>`
+            : '<p class="muted home-ov-empty">Ancora nessuna annotazione salvata.</p>'
+        }
+      </div>
+    </div>
+  `
+
+  el.querySelectorAll('[data-home-resolve]').forEach((btn) =>
+    btn.addEventListener('click', async () => {
+      try {
+        await updateAnnotation(btn.dataset.homeResolve, { is_resolved: true })
+        await loadAll(root, state)
+      } catch (err) {
+        alert('Errore: ' + err.message)
+      }
+    })
+  )
+}
+
+function renderPeriodsModal(root, state) {
+  const modalRoot = root.querySelector('#periods-modal-root')
+  if (!modalRoot) return
+  if (!state.periodsModalOpen) {
+    modalRoot.innerHTML = ''
+    return
+  }
+
+  const iso = state.selectedDate || todayISO()
+  const showMergeAll = hasMergeablePeriods(state.events)
+
+  modalRoot.innerHTML = `
+    <div class="sub-modal-backdrop" data-per-backdrop>
+      <div class="sub-modal card per-modal" role="dialog" aria-modal="true" aria-labelledby="per-modal-title">
+        <div class="sub-modal-head">
+          <div class="sub-modal-title-wrap">
+            <h2 id="per-modal-title">Periodi e impegni</h2>
+          </div>
+          <button type="button" class="ghost sub-row-btn" data-per-close aria-label="Chiudi">✕</button>
+        </div>
+
+        <div class="sub-modal-body stack">
+          <form id="per-add-form" class="per-box stack">
+            <span class="sub-field-lbl">Nuovo periodo</span>
+            <div class="per-row">
+              <input type="color" name="color" value="#5fd0d0" aria-label="Colore riquadro" title="Colore riquadro" />
+              <input type="text" name="title" placeholder="Nome (es. Vacanza, Sessione)" required />
+              <select name="kind" aria-label="Tipo">
+                <option value="event">Periodo / Impegno</option>
+                <option value="holiday">Vacanza (sospende lezioni)</option>
+              </select>
+            </div>
+            <div class="per-swatches">
+              ${PERIOD_PALETTE.map(
+                (c) =>
+                  `<button type="button" class="per-swatch" style="background:${c}" data-pick-color="${c}" aria-label="Colore ${c}"></button>`
+              ).join('')}
+            </div>
+            <div class="per-date-line">
+              <span class="sub-field-lbl">Dal</span>
+              <input type="date" name="start_date" value="${iso}" required aria-label="Data inizio" />
+              <span class="muted">→</span>
+              <span class="sub-field-lbl">Al</span>
+              <input type="date" name="end_date" value="${iso}" required aria-label="Data fine" />
+            </div>
+            <div class="per-row">
+              <input type="text" name="note_text" placeholder="Note (facoltative)" />
+              <button type="submit" class="per-btn-sm">Aggiungi</button>
+              <button type="button" class="ghost per-btn-sm" id="per-pick-calendar" title="Scegli inizio e fine cliccando sul calendario">Sul calendario</button>
+            </div>
+          </form>
+
+          <div class="stack">
+            <div class="per-list-head">
+              <span class="sub-field-lbl">Gruppi salvati (${state.events.length})</span>
+              ${
+                showMergeAll
+                  ? '<button type="button" class="ghost day-mini-btn" id="per-merge-all">Unisci adiacenti</button>'
+                  : ''
+              }
+            </div>
+            ${
+              state.events.length
+                ? state.events
+                    .map(
+                      (ev) => `
+                  <form class="per-edit-card" data-per-edit="${ev.id}" style="border-left: 4px solid ${esc(ev.color)}">
+                    <div class="per-row">
+                      <input type="color" name="color" value="${esc(ev.color)}" aria-label="Colore" />
+                      <input type="text" name="title" value="${esc(ev.title)}" required aria-label="Nome periodo" />
+                      <select name="kind" aria-label="Tipo">
+                        <option value="event" ${ev.kind === 'event' ? 'selected' : ''}>Periodo</option>
+                        <option value="holiday" ${ev.kind === 'holiday' ? 'selected' : ''}>Vacanza</option>
+                      </select>
+                    </div>
+                    <div class="per-date-line">
+                      <input type="date" name="start_date" value="${ev.start_date}" required aria-label="Dal" />
+                      <span class="muted">→</span>
+                      <input type="date" name="end_date" value="${ev.end_date}" required aria-label="Al" />
+                      <button type="button" class="ghost day-mini-btn" data-per-pick="${ev.id}" title="Estendi o ridimensiona cliccando sul calendario">📅</button>
+                    </div>
+                    <div class="per-row">
+                      <input type="text" name="note_text" value="${esc(ev.noteText)}" placeholder="Note" aria-label="Note" />
+                      <button type="submit" class="ghost day-mini-btn">Salva</button>
+                      <button type="button" class="ghost day-mini-btn sub-danger-btn" data-per-del="${ev.id}" aria-label="Elimina">✕</button>
+                    </div>
+                  </form>`
+                    )
+                    .join('')
+                : '<p class="muted">Nessun periodo salvato.</p>'
+            }
+          </div>
+        </div>
+      </div>
+    </div>
+  `
+
+  const close = () => {
+    state.periodsModalOpen = false
+    renderPeriodsModal(root, state)
+  }
+
+  modalRoot.querySelector('[data-per-backdrop]').addEventListener('click', (e) => {
+    if (e.target.matches('[data-per-backdrop]') || e.target.closest('[data-per-close]')) {
+      close()
+    }
+  })
+
+  const addForm = modalRoot.querySelector('#per-add-form')
+  addForm.querySelector('select[name="kind"]').addEventListener('change', (e) => {
+    addForm.elements.color.value = defaultEventColor(e.target.value)
+  })
+  addForm.querySelectorAll('[data-pick-color]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      addForm.elements.color.value = btn.dataset.pickColor
+    })
+  )
+
+  modalRoot.querySelector('#per-pick-calendar').addEventListener('click', () => {
+    const draft = {
+      title: addForm.elements.title.value.trim() || (addForm.elements.kind.value === 'holiday' ? 'Vacanza' : 'Periodo'),
+      kind: addForm.elements.kind.value,
+      color: addForm.elements.color.value,
+      noteText: addForm.elements.note_text.value.trim(),
+    }
+    close()
+    state.calCtrl?.startPeriodRange(draft)
+    root.querySelector('#calendar')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  })
+
+  modalRoot.querySelectorAll('[data-per-pick]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const form = btn.closest('form')
+      const id = btn.dataset.perPick
+      const draft = {
+        eventId: id,
+        title: form.elements.title.value.trim(),
+        kind: form.elements.kind.value,
+        color: form.elements.color.value,
+        noteText: form.elements.note_text.value.trim(),
+      }
+      close()
+      state.calCtrl?.startPeriodRange(draft)
+      root.querySelector('#calendar')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    })
+  )
+
+  modalRoot.querySelector('#per-merge-all')?.addEventListener('click', async () => {
+    try {
+      await mergeAllAdjacentPeriods(state.events)
+      await loadAll(root, state)
+    } catch (err) {
+      alert('Errore: ' + err.message)
+    }
+  })
+
+  addForm.addEventListener('submit', async (e) => {
+    e.preventDefault()
+    const start = addForm.elements.start_date.value || iso
+    const end =
+      addForm.elements.end_date.value && addForm.elements.end_date.value >= start
+        ? addForm.elements.end_date.value
+        : start
+    try {
+      await saveOrMergePeriod(state, {
+        title: addForm.elements.title.value.trim(),
+        kind: addForm.elements.kind.value,
+        start_date: start,
+        end_date: end,
+        color: addForm.elements.color.value,
+        noteText: addForm.elements.note_text.value,
+      })
+      state.selectedDate = start
+      await loadAll(root, state)
+    } catch (err) {
+      alert('Errore: ' + err.message)
+    }
+  })
+
+  modalRoot.querySelectorAll('[data-per-edit]').forEach((form) =>
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault()
+      const id = form.dataset.perEdit
+      const start = form.elements.start_date.value
+      const end =
+        form.elements.end_date.value && form.elements.end_date.value >= start
+          ? form.elements.end_date.value
+          : start
+      try {
+        await saveOrMergePeriod(state, {
+          id,
+          title: form.elements.title.value.trim(),
+          kind: form.elements.kind.value,
+          start_date: start,
+          end_date: end,
+          color: form.elements.color.value,
+          noteText: form.elements.note_text.value,
+        })
+        await loadAll(root, state)
+      } catch (err) {
+        alert('Errore: ' + err.message)
+      }
+    })
+  )
+
+  modalRoot.querySelectorAll('[data-per-del]').forEach((btn) =>
+    btn.addEventListener('click', async () => {
+      if (!confirm('Eliminare questo periodo?')) return
+      try {
+        await deleteCalendarEvent(btn.dataset.perDel)
+        await loadAll(root, state)
+      } catch (err) {
+        alert('Errore: ' + err.message)
+      }
+    })
+  )
 }
 
 function renderDayDetail(root, state) {
@@ -436,22 +961,32 @@ function renderDayDetail(root, state) {
   const today = todayISO()
   const meta = getDayMeta(iso, state)
 
-  const lessonNotes = meta.annotations.filter(
-    (a) => a.kind !== 'deepen' && !(a.program_item_id && a.content?.startsWith('• '))
+  const dayAnnotations = meta.annotations.filter(
+    (a) => !(a.program_item_id && a.content?.startsWith('• '))
   )
-  const deepenNotes = meta.annotations.filter((a) => a.kind === 'deepen')
   const overdueReviewsForToday =
     iso === today ? state.reviews.filter((r) => r.status === 'pending' && r.due_date < today) : []
   const allDayReviews = [...overdueReviewsForToday, ...meta.reviews]
+  const formItems = state.dayNoteSubjectId
+    ? state.items.filter((i) => i.subject_id === state.dayNoteSubjectId)
+    : []
 
   el.innerHTML = `
     <div class="day-head">
-      <div>
+      <div class="day-head-info">
         <h3>${iso === today ? 'Oggi · ' : ''}${esc(formatDateLong(iso))}</h3>
-        ${meta.isHoliday ? '<span class="badge day-hol-badge">Periodo di vacanza</span>' : ''}
-      </div>
-      <div class="row">
-        <button type="button" class="ghost" id="day-toggle-holiday">${meta.isHoliday ? 'Rimuovi vacanza' : 'Segna vacanza'}</button>
+        ${
+          meta.periods.length
+            ? `<div class="day-period-badges">
+                ${meta.periods
+                  .map(
+                    (p) =>
+                      `<span class="badge" style="border-color:${esc(p.color)}; color:${esc(p.color)}">${esc(p.title)}</span>`
+                  )
+                  .join('')}
+              </div>`
+            : ''
+        }
       </div>
     </div>
 
@@ -459,7 +994,7 @@ function renderDayDetail(root, state) {
       <div class="day-block">
         <h4>1. Impegni ed esami</h4>
         ${
-          meta.exams.length || meta.events.length || meta.holidays.length
+          meta.exams.length || meta.periods.length
             ? `<ul class="day-list">
                 ${meta.exams
                   .map(
@@ -471,28 +1006,14 @@ function renderDayDetail(root, state) {
                 `
                   )
                   .join('')}
-                ${meta.holidays
+                ${meta.periods
                   .map(
-                    (h) => `
-                  <li class="day-hol-row">
-                    <strong>Vacanza:</strong> ${esc(h.title)}
-                    <div class="day-hol-dates">
-                      <input type="date" value="${h.start_date}" data-hol-start="${h.id}" aria-label="Inizio vacanza" />
-                      <span>→</span>
-                      <input type="date" value="${h.end_date}" data-hol-end="${h.id}" aria-label="Fine vacanza" />
-                      <button type="button" class="ghost day-mini-btn" data-save-hol="${h.id}">Salva</button>
-                      <button type="button" class="ghost day-mini-btn" data-del-event="${h.id}" aria-label="Elimina">✕</button>
-                    </div>
-                  </li>
-                `
-                  )
-                  .join('')}
-                ${meta.events
-                  .map(
-                    (ev) => `
+                    (p) => `
                   <li>
-                    <strong>${esc(ev.title)}</strong>${ev.notes ? ` <span class="muted">· ${esc(ev.notes)}</span>` : ''}
-                    <button type="button" class="ghost day-mini-btn" data-del-event="${ev.id}">✕</button>
+                    <span class="dot day-inline-dot" style="background:${esc(p.color)}"></span>
+                    <strong>${esc(p.title)}</strong>
+                    <span class="muted">(${formatDateShort(p.start_date)}${p.end_date !== p.start_date ? ` → ${formatDateShort(p.end_date)}` : ''})</span>
+                    ${p.noteText ? `<span class="muted">· ${esc(p.noteText)}</span>` : ''}
                   </li>
                 `
                   )
@@ -500,16 +1021,6 @@ function renderDayDetail(root, state) {
               </ul>`
             : '<p class="muted">Nessun impegno o esame.</p>'
         }
-        <form id="day-event-form" class="day-inline-form">
-          <select name="kind" aria-label="Tipo">
-            <option value="event">Impegno</option>
-            <option value="holiday">Vacanza (intervallo)</option>
-          </select>
-          <input type="text" name="title" placeholder="Titolo (es. Ricevimento / Vacanze)" required />
-          <input type="date" name="start_date" value="${iso}" aria-label="Dal" title="Data inizio" />
-          <input type="date" name="end_date" value="${iso}" aria-label="Al" title="Data fine" />
-          <button type="submit" class="ghost">+ Aggiungi</button>
-        </form>
       </div>
 
       <div class="day-block">
@@ -558,28 +1069,7 @@ function renderDayDetail(root, state) {
       </div>
 
       <div class="day-block">
-        <h4>4. Cose da approfondire</h4>
-        ${
-          deepenNotes.length
-            ? `<ul class="day-list">
-                ${deepenNotes
-                  .map(
-                    (n) => `
-                  <li class="${n.is_resolved ? 'done' : ''}">
-                    <span>${esc(n.content)}</span>
-                    ${n.subjects ? `<small class="muted">(${esc(n.subjects.name)})</small>` : ''}
-                    <button type="button" class="ghost day-mini-btn" data-day-resolve="${n.id}" data-resolved="${n.is_resolved ? '1' : '0'}">${n.is_resolved ? 'Risolto ✓' : 'Risolvi'}</button>
-                  </li>
-                `
-                  )
-                  .join('')}
-              </ul>`
-            : '<p class="muted">Nessun approfondimento per questa giornata.</p>'
-        }
-      </div>
-
-      <div class="day-block">
-        <h4>5. Ripassi previsti</h4>
+        <h4>4. Ripassi previsti</h4>
         ${
           allDayReviews.length
             ? `<ul class="day-list">
@@ -599,6 +1089,66 @@ function renderDayDetail(root, state) {
               </ul>`
             : '<p class="muted">Nessun ripasso previsto.</p>'
         }
+      </div>
+
+      <div class="day-block day-block-wide day-ann-block">
+        <div class="day-ann-head">
+          <h4>5. Annotazioni e cose da approfondire (${dayAnnotations.length})</h4>
+          <a href="#annotazioni" class="home-ov-link">Archivio completo ›</a>
+        </div>
+        ${
+          dayAnnotations.length
+            ? `<div class="day-ann-list">
+                ${dayAnnotations
+                  .map(
+                    (n) => `
+                  <div class="day-ann-item${n.is_resolved ? ' resolved' : ''}" style="--c:${esc(n.subjects?.color || '#4f8cff')}">
+                    <div class="day-ann-meta">
+                      <span class="dot" style="background:${esc(n.subjects?.color || '#4f8cff')}"></span>
+                      <strong>${esc(n.subjects?.name || 'Generale')}</strong>
+                      <span class="badge">${esc(ANN_KINDS[n.kind] || 'Nota')}</span>
+                      ${n.program_items?.title ? `<span class="badge">${esc(n.program_items.title)}</span>` : ''}
+                      <span class="set-spacer"></span>
+                      ${
+                        n.kind === 'deepen'
+                          ? `<button type="button" class="ghost day-mini-btn" data-day-resolve="${n.id}" data-resolved="${n.is_resolved ? '1' : '0'}">${n.is_resolved ? 'Risolto ✓' : 'Risolvi'}</button>`
+                          : ''
+                      }
+                      <button type="button" class="ghost day-mini-btn" data-day-del-ann="${n.id}" aria-label="Elimina">✕</button>
+                    </div>
+                    <p class="day-ann-text">${esc(n.content)}</p>
+                  </div>`
+                  )
+                  .join('')}
+              </div>`
+            : '<p class="muted">Nessuna annotazione per questa giornata.</p>'
+        }
+        <form id="day-note-form" class="day-note-form stack">
+          <div class="row">
+            <select name="kind" aria-label="Tipo annotazione">
+              <option value="lesson">Lezione</option>
+              <option value="deepen">Da approfondire</option>
+              <option value="general">Nota</option>
+            </select>
+            <select name="subject_id" id="day-note-subj" aria-label="Materia">
+              <option value="">Materia (facoltativa)</option>
+              ${state.subjects
+                .map(
+                  (s) =>
+                    `<option value="${s.id}" ${s.id === state.dayNoteSubjectId ? 'selected' : ''}>${esc(s.name)}</option>`
+                )
+                .join('')}
+            </select>
+            <select name="program_item_id" aria-label="Argomento">
+              <option value="">Argomento (facoltativo)</option>
+              ${formItems.map((i) => `<option value="${i.id}">${esc(i.title)}</option>`).join('')}
+            </select>
+          </div>
+          <textarea name="content" rows="2" placeholder="Scrivi un'annotazione della lezione, un dubbio da approfondire o una nota..." required></textarea>
+          <div class="row">
+            <button type="submit">Salva annotazione</button>
+          </div>
+        </form>
       </div>
 
       <div class="day-block">
@@ -623,39 +1173,7 @@ function renderDayDetail(root, state) {
       </div>
 
       <div class="day-block">
-        <h4>7. Annotazioni delle lezioni</h4>
-        ${
-          lessonNotes.length
-            ? `<ul class="day-list">
-                ${lessonNotes
-                  .map(
-                    (n) => `
-                  <li>
-                    ${n.subjects ? `<strong>${esc(n.subjects.name)}:</strong> ` : ''}${esc(n.content)}
-                  </li>
-                `
-                  )
-                  .join('')}
-              </ul>`
-            : '<p class="muted">Nessuna annotazione per questa giornata.</p>'
-        }
-        <form id="day-note-form" class="day-inline-form">
-          <select name="kind" aria-label="Tipo annotazione">
-            <option value="lesson">Lezione</option>
-            <option value="deepen">Da approfondire</option>
-            <option value="general">Nota</option>
-          </select>
-          <select name="subject_id" aria-label="Materia">
-            <option value="">Materia (facoltativa)</option>
-            ${state.subjects.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}
-          </select>
-          <input type="text" name="content" placeholder="Aggiungi annotazione rapida..." required />
-          <button type="submit" class="ghost">Salva</button>
-        </form>
-      </div>
-
-      <div class="day-block">
-        <h4>8. Orario giornaliero</h4>
+        <h4>7. Orario giornaliero</h4>
         ${
           meta.isHoliday
             ? '<p class="muted">Giorno di vacanza: lezioni ordinarie sospese.</p>'
@@ -676,65 +1194,6 @@ function renderDayDetail(root, state) {
       </div>
     </div>
   `
-
-  el.querySelector('#day-toggle-holiday').addEventListener('click', async () => {
-    try {
-      if (meta.holidays.length) {
-        for (const h of meta.holidays) await deleteCalendarEvent(h.id)
-        await loadAll(root, state)
-      } else {
-        state.calCtrl?.startHolidayRange(iso)
-        root.querySelector('#calendar')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-      }
-    } catch (err) {
-      alert('Errore: ' + err.message)
-    }
-  })
-
-  el.querySelectorAll('[data-save-hol]').forEach((btn) =>
-    btn.addEventListener('click', async () => {
-      const id = btn.dataset.saveHol
-      const sInp = el.querySelector(`[data-hol-start="${id}"]`)
-      const eInp = el.querySelector(`[data-hol-end="${id}"]`)
-      const startDate = sInp?.value || iso
-      const endDate = eInp?.value && eInp.value >= startDate ? eInp.value : startDate
-      try {
-        await updateCalendarEvent(id, { start_date: startDate, end_date: endDate })
-        await loadAll(root, state)
-      } catch (err) {
-        alert('Errore: ' + err.message)
-      }
-    })
-  )
-
-  el.querySelectorAll('[data-del-event]').forEach((btn) =>
-    btn.addEventListener('click', async () => {
-      try {
-        await deleteCalendarEvent(btn.dataset.delEvent)
-        await loadAll(root, state)
-      } catch (err) {
-        alert('Errore: ' + err.message)
-      }
-    })
-  )
-
-  el.querySelector('#day-event-form').addEventListener('submit', async (e) => {
-    e.preventDefault()
-    const f = e.target
-    const startDate = f.start_date.value || iso
-    const endDate = f.end_date.value && f.end_date.value >= startDate ? f.end_date.value : startDate
-    try {
-      await addCalendarEvent({
-        title: f.title.value.trim(),
-        kind: f.kind.value,
-        start_date: startDate,
-        end_date: endDate,
-      })
-      await loadAll(root, state)
-    } catch (err) {
-      alert('Errore: ' + err.message)
-    }
-  })
 
   el.querySelectorAll('[data-day-task]').forEach((cb) =>
     cb.addEventListener('change', async () => {
@@ -766,6 +1225,31 @@ function renderDayDetail(root, state) {
     })
   )
 
+  el.querySelectorAll('[data-day-del-ann]').forEach((btn) =>
+    btn.addEventListener('click', async () => {
+      if (!confirm('Eliminare questa annotazione?')) return
+      try {
+        await deleteAnnotation(btn.dataset.dayDelAnn)
+        await loadAll(root, state)
+      } catch (err) {
+        alert('Errore: ' + err.message)
+      }
+    })
+  )
+
+  el.querySelector('#day-note-subj').addEventListener('change', (e) => {
+    state.dayNoteSubjectId = e.target.value
+    const form = el.querySelector('#day-note-form')
+    const kindVal = form.elements.kind.value
+    const textVal = form.elements.content.value
+    renderDayDetail(root, state)
+    const nextForm = el.querySelector('#day-note-form')
+    if (nextForm) {
+      nextForm.elements.kind.value = kindVal
+      nextForm.elements.content.value = textVal
+    }
+  })
+
   el.querySelector('#day-note-form').addEventListener('submit', async (e) => {
     e.preventDefault()
     const f = e.target
@@ -774,6 +1258,7 @@ function renderDayDetail(root, state) {
         note_date: iso,
         kind: f.kind.value,
         subject_id: f.subject_id.value || null,
+        program_item_id: f.program_item_id.value || null,
         content: f.content.value.trim(),
       })
       await loadAll(root, state)
