@@ -560,6 +560,16 @@ export async function listAnnotations() {
   )
 }
 
+export async function listAnnotationsBySubject(subjectId) {
+  return check(
+    await supabase
+      .from('annotations')
+      .select('id,note_date,subject_id,program_item_id,kind,content,is_resolved,created_at')
+      .eq('subject_id', subjectId)
+      .order('created_at')
+  )
+}
+
 export async function addAnnotation(annotation) {
   return check(await supabase.from('annotations').insert(annotation).select().single())
 }
@@ -585,6 +595,10 @@ export async function listCalendarEvents() {
 
 export async function addCalendarEvent(event) {
   return check(await supabase.from('calendar_events').insert(event).select().single())
+}
+
+export async function updateCalendarEvent(id, patch) {
+  return check(await supabase.from('calendar_events').update(patch).eq('id', id).select().single())
 }
 
 export async function deleteCalendarEvent(id) {

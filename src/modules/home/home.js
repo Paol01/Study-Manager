@@ -16,6 +16,7 @@ import {
   updateAnnotation,
   listCalendarEvents,
   addCalendarEvent,
+  updateCalendarEvent,
   deleteCalendarEvent,
   listAllTimetableBlocks,
   getProfile,
@@ -183,6 +184,20 @@ async function loadAll(root, state) {
     onSelect: (iso) => {
       state.selectedDate = iso
       renderDayDetail(root, state)
+    },
+    onHolidayRange: async (start, end) => {
+      try {
+        await addCalendarEvent({
+          title: 'Vacanza',
+          kind: 'holiday',
+          start_date: start,
+          end_date: end,
+        })
+        state.selectedDate = start
+        await loadAll(root, state)
+      } catch (err) {
+        alert('Errore: ' + err.message)
+      }
     },
   })
 
@@ -421,7 +436,9 @@ function renderDayDetail(root, state) {
   const today = todayISO()
   const meta = getDayMeta(iso, state)
 
-  const lessonNotes = meta.annotations.filter((a) => a.kind !== 'deepen')
+  const lessonNotes = meta.annotations.filter(
+    (a) => a.kind !== 'deepen' && !(a.program_item_id && a.content?.startsWith('• '))
+  )
   const deepenNotes = meta.annotations.filter((a) => a.kind === 'deepen')
   const overdueReviewsForToday =
     iso === today ? state.reviews.filter((r) => r.status === 'pending' && r.due_date < today) : []
@@ -457,9 +474,15 @@ function renderDayDetail(root, state) {
                 ${meta.holidays
                   .map(
                     (h) => `
-                  <li>
-                    <strong>Vacanza:</strong> ${esc(h.title)} (${h.start_date} → ${h.end_date})
-                    <button type="button" class="ghost day-mini-btn" data-del-event="${h.id}">✕</button>
+                  <li class="day-hol-row">
+                    <strong>Vacanza:</strong> ${esc(h.title)}
+                    <div class="day-hol-dates">
+                      <input type="date" value="${h.start_date}" data-hol-start="${h.id}" aria-label="Inizio vacanza" />
+                      <span>→</span>
+                      <input type="date" value="${h.end_date}" data-hol-end="${h.id}" aria-label="Fine vacanza" />
+                      <button type="button" class="ghost day-mini-btn" data-save-hol="${h.id}">Salva</button>
+                      <button type="button" class="ghost day-mini-btn" data-del-event="${h.id}" aria-label="Elimina">✕</button>
+                    </div>
                   </li>
                 `
                   )
@@ -483,7 +506,8 @@ function renderDayDetail(root, state) {
             <option value="holiday">Vacanza (intervallo)</option>
           </select>
           <input type="text" name="title" placeholder="Titolo (es. Ricevimento / Vacanze)" required />
-          <input type="date" name="end_date" value="${iso}" aria-label="Fino al" title="Data fine" />
+          <input type="date" name="start_date" value="${iso}" aria-label="Dal" title="Data inizio" />
+          <input type="date" name="end_date" value="${iso}" aria-label="Al" title="Data fine" />
           <button type="submit" class="ghost">+ Aggiungi</button>
         </form>
       </div>
@@ -657,19 +681,31 @@ function renderDayDetail(root, state) {
     try {
       if (meta.holidays.length) {
         for (const h of meta.holidays) await deleteCalendarEvent(h.id)
+        await loadAll(root, state)
       } else {
-        await addCalendarEvent({
-          title: 'Vacanza',
-          kind: 'holiday',
-          start_date: iso,
-          end_date: iso,
-        })
+        state.calCtrl?.startHolidayRange(iso)
+        root.querySelector('#calendar')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
       }
-      await loadAll(root, state)
     } catch (err) {
       alert('Errore: ' + err.message)
     }
   })
+
+  el.querySelectorAll('[data-save-hol]').forEach((btn) =>
+    btn.addEventListener('click', async () => {
+      const id = btn.dataset.saveHol
+      const sInp = el.querySelector(`[data-hol-start="${id}"]`)
+      const eInp = el.querySelector(`[data-hol-end="${id}"]`)
+      const startDate = sInp?.value || iso
+      const endDate = eInp?.value && eInp.value >= startDate ? eInp.value : startDate
+      try {
+        await updateCalendarEvent(id, { start_date: startDate, end_date: endDate })
+        await loadAll(root, state)
+      } catch (err) {
+        alert('Errore: ' + err.message)
+      }
+    })
+  )
 
   el.querySelectorAll('[data-del-event]').forEach((btn) =>
     btn.addEventListener('click', async () => {
@@ -685,12 +721,13 @@ function renderDayDetail(root, state) {
   el.querySelector('#day-event-form').addEventListener('submit', async (e) => {
     e.preventDefault()
     const f = e.target
-    const endDate = f.end_date.value && f.end_date.value >= iso ? f.end_date.value : iso
+    const startDate = f.start_date.value || iso
+    const endDate = f.end_date.value && f.end_date.value >= startDate ? f.end_date.value : startDate
     try {
       await addCalendarEvent({
         title: f.title.value.trim(),
         kind: f.kind.value,
-        start_date: iso,
+        start_date: startDate,
         end_date: endDate,
       })
       await loadAll(root, state)

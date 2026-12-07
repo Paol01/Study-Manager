@@ -8,9 +8,16 @@ import {
   upsertReviewSelection,
   deleteReviewSelectionByItem,
   maybeGenerateFirstReview,
+  listAnnotationsBySubject,
+  addAnnotation,
+  updateAnnotation,
+  deleteAnnotation,
 } from '../../services/database.js'
-import { buildTree, nodeProgress, subjectProgress, leafPct, pctColor, STATUSES, KINDS } from '../../utils/calculations.js'
+import { buildTree, nodeProgress, leafPct, subjectProgress, pctColor, STATUSES, KINDS } from '../../utils/calculations.js'
+import { toISO } from '../../utils/dates.js'
 import { esc } from '../../utils/html.js'
+
+const LIST_PREFIX = '• '
 
 export async function renderSubject(root, subjectId) {
   root.innerHTML = `
@@ -18,25 +25,84 @@ export async function renderSubject(root, subjectId) {
       <header class="topbar">
         <a href="#programma" class="back">‹ Programma</a>
         <strong id="sub-title">…</strong>
-        <span id="sub-pct" class="pct"></span>
+        <div class="sub-top-actions">
+          <span id="sub-pct" class="pct"></span>
+          <button type="button" class="ghost sub-top-btn" id="sub-add-top" title="Nuovo argomento">+</button>
+          <button type="button" class="ghost sub-top-btn" id="sub-edit-toggle" title="Modifica ordine ed elementi">Modifica</button>
+        </div>
       </header>
       <div id="sub-body"></div>
     </main>
   `
   const body = root.querySelector('#sub-body')
+  const state = {
+    subject: null,
+    editMode: false,
+    showAddRoot: false,
+    modalItemId: null,
+    modalTab: 'notes',
+    error: '',
+  }
+
   try {
-    const subject = await getSubject(subjectId)
-    root.querySelector('#sub-title').textContent = subject.name
-    await draw(root, body, subjectId)
+    state.subject = await getSubject(subjectId)
+    root.querySelector('#sub-title').textContent = state.subject.name
+    await draw(root, body, subjectId, state)
+
+    const onEsc = (e) => {
+      if (!body.isConnected) {
+        window.removeEventListener('keydown', onEsc)
+        return
+      }
+      if (e.key === 'Escape' && state.modalItemId) {
+        state.modalItemId = null
+        draw(root, body, subjectId, state)
+      }
+    }
+    window.addEventListener('keydown', onEsc)
   } catch (err) {
     body.innerHTML = `<p class="muted">Errore: ${esc(err.message)}</p>`
   }
+}
+
+function todayISO() {
+  const d = new Date()
+  return toISO(d.getFullYear(), d.getMonth(), d.getDate())
 }
 
 function kindOptions(selected) {
   return KINDS.map(
     (k) => `<option value="${k.id}" ${k.id === selected ? 'selected' : ''}>${k.label}</option>`
   ).join('')
+}
+
+function kindLabel(id) {
+  return KINDS.find((k) => k.id === id)?.label || ''
+}
+
+function ciambellinaSVG(pct) {
+  const val = Math.max(0, Math.min(100, pct ?? 0))
+  const color = pctColor(val)
+  return `
+    <svg class="sub-donut" viewBox="0 0 36 36" role="img" aria-label="${val}%">
+      <circle cx="18" cy="18" r="14" fill="none" stroke="${color}" stroke-opacity="0.24" stroke-width="5" />
+      ${
+        val > 0
+          ? `<circle
+              cx="18" cy="18" r="14" fill="none"
+              stroke="${color}" stroke-width="5"
+              stroke-dasharray="${val} 100"
+              pathLength="100"
+              stroke-linecap="round"
+              transform="rotate(-90 18 18)"
+            />`
+          : ''
+      }
+      <text x="18" y="20.8" text-anchor="middle" font-size="9" font-weight="800" fill="var(--text)">
+        ${val}%
+      </text>
+    </svg>
+  `
 }
 
 const storeKey = (id) => `sm-collapsed-${id}`
@@ -55,62 +121,265 @@ function saveCollapsed(subjectId, set) {
   } catch {}
 }
 
-function rowHTML(n, collapsed, selectedReviewIds) {
+function splitItemAnnotations(anns) {
+  let personalNote = null
+  const listItems = []
+  const extraNotes = []
+
+  for (const a of anns) {
+    if (a.kind === 'general' && a.content?.startsWith(LIST_PREFIX)) {
+      listItems.push(a)
+    } else if (a.kind === 'general' && !personalNote) {
+      personalNote = a
+    } else {
+      extraNotes.push(a)
+    }
+  }
+  return { personalNote, listItems, extraNotes }
+}
+
+function rowHTML(n, collapsed, selectedReviewIds, annotationsByItem, editMode) {
   const isGroup = n.children.length > 0
   const pct = isGroup ? nodeProgress(n) : leafPct(n)
-  const autoPct = STATUSES.find((s) => s.id === n.status)?.pct ?? 0
-
-  const control = isGroup
-    ? `<span class="pct">${pct}%</span>`
-    : `<select data-status="${n.id}" aria-label="Stato">
-         ${STATUSES.map(
-           (s) => `<option value="${s.id}" ${s.id === n.status ? 'selected' : ''}>${s.label}</option>`
-         ).join('')}
-       </select>
-       <input class="pct-input" type="number" min="0" max="100" step="5"
-              data-pct="${n.id}" value="${n.completion_pct ?? ''}" placeholder="${autoPct}"
-              title="Percentuale manuale (vuoto = automatica)" aria-label="Percentuale" />`
-
   const toggle = isGroup
-    ? `<button class="ghost toggle" data-toggle="${n.id}" aria-label="Apri o chiudi">▾</button>`
+    ? `<button type="button" class="ghost toggle" data-toggle="${n.id}" aria-label="Apri o chiudi">▾</button>`
     : `<span class="toggle-spacer"></span>`
 
   const isRev = selectedReviewIds.has(n.id)
+  const itemAnns = annotationsByItem.get(n.id) || []
+  const { personalNote, listItems, extraNotes } = splitItemAnnotations(itemAnns)
+  const noteCount = (personalNote ? 1 : 0) + listItems.length + extraNotes.length
 
   return `
     <li class="${isGroup && collapsed.has(n.id) ? 'collapsed' : ''}">
-      <div class="node-row" draggable="true" data-id="${n.id}">
-        <span class="grip" title="Trascina per spostare">⠿</span>
+      <div class="node-row${editMode ? ' is-editing' : ''}" ${editMode ? 'draggable="true"' : ''} data-id="${n.id}">
+        ${editMode ? '<span class="grip" title="Trascina per spostare">⠿</span>' : ''}
         ${toggle}
-        <span class="pct-dot" style="background:${pctColor(pct)}" title="${pct}%"></span>
         <span class="node-title">${esc(n.title)}</span>
-        <select data-kind="${n.id}" aria-label="Tipo">${kindOptions(n.kind)}</select>
-        ${control}
-        <button type="button" class="ghost rev-toggle${isRev ? ' active' : ''}" data-rev-toggle="${n.id}" title="${isRev ? 'Rimuovi dai ripassi' : 'Includi nei ripassi'}" aria-pressed="${isRev}">↻</button>
-        <button class="ghost" data-add="${n.id}" title="Aggiungi sotto-elemento">+</button>
-        <button class="ghost" data-del="${n.id}" title="Elimina">✕</button>
+        ${n.kind !== 'topic' ? `<span class="badge sub-kind-badge">${esc(kindLabel(n.kind))}</span>` : ''}
+        ${isRev ? '<span class="badge sub-rev-badge" title="Incluso nei ripassi">↻</span>' : ''}
+        ${
+          noteCount
+            ? `<button type="button" class="ghost sub-note-btn has-notes" data-open-notes="${n.id}" title="Note ed elenco (${noteCount})">📝 ${noteCount}</button>`
+            : editMode
+              ? ''
+              : `<button type="button" class="ghost sub-note-btn" data-open-notes="${n.id}" title="Aggiungi note o elenco">📝</button>`
+        }
+        ${
+          editMode
+            ? `
+              <button type="button" class="ghost sub-row-btn" data-open-settings="${n.id}" title="Modifica argomento">✎</button>
+              <button type="button" class="ghost sub-row-btn" data-add="${n.id}" title="Aggiungi sotto-elemento">+</button>
+              <button type="button" class="ghost sub-row-btn" data-del="${n.id}" title="Elimina">✕</button>
+            `
+            : ''
+        }
+        <button type="button" class="sub-donut-btn" data-open-settings="${n.id}" title="${pct}% · Clicca per modificare stato o dettagli">
+          ${ciambellinaSVG(pct)}
+        </button>
       </div>
       ${
         n.children.length
-          ? `<ul class="tree">${n.children.map((c) => rowHTML(c, collapsed, selectedReviewIds)).join('')}</ul>`
+          ? `<ul class="tree">${n.children
+              .map((c) => rowHTML(c, collapsed, selectedReviewIds, annotationsByItem, editMode))
+              .join('')}</ul>`
           : ''
       }
     </li>`
 }
 
-async function draw(root, body, subjectId) {
-  const [items, selections] = await Promise.all([
+function modalHTML(node, state, selectedReviewIds, annotationsByItem) {
+  if (!node) return ''
+  const isGroup = node.children.length > 0
+  const pct = isGroup ? nodeProgress(node) : leafPct(node)
+  const autoPct = STATUSES.find((s) => s.id === node.status)?.pct ?? 0
+  const isRev = selectedReviewIds.has(node.id)
+  const { personalNote, listItems, extraNotes } = splitItemAnnotations(
+    annotationsByItem.get(node.id) || []
+  )
+
+  return `
+    <div class="sub-modal-backdrop" data-modal-backdrop>
+      <div class="sub-modal card" role="dialog" aria-modal="true" aria-labelledby="sub-modal-title" style="border-color:${esc(state.subject.color)}">
+        <div class="sub-modal-head">
+          <div class="sub-modal-title-wrap">
+            <h2 id="sub-modal-title">${esc(node.title)}</h2>
+            <span class="badge">${esc(kindLabel(node.kind))}</span>
+          </div>
+          <div class="sub-modal-head-right">
+            ${ciambellinaSVG(pct)}
+            <button type="button" class="ghost sub-row-btn" data-modal-close aria-label="Chiudi">✕</button>
+          </div>
+        </div>
+
+        <div class="sub-tabs" role="tablist">
+          <button type="button" class="ghost sub-tab${state.modalTab === 'notes' ? ' active' : ''}" data-tab="notes">
+            Note & Elenco
+          </button>
+          <button type="button" class="ghost sub-tab${state.modalTab === 'settings' ? ' active' : ''}" data-tab="settings">
+            Modifica & Stato
+          </button>
+        </div>
+
+        ${
+          state.modalTab === 'notes'
+            ? `
+              <div class="sub-modal-body stack">
+                <form id="sub-personal-note-form" class="stack" data-note-item="${node.id}" data-note-id="${personalNote?.id || ''}">
+                  <label class="sub-field-lbl" for="sub-personal-note-input">Nota personale</label>
+                  <textarea id="sub-personal-note-input" name="content" rows="4" placeholder="Scrivi qui le tue note personali per questo argomento...">${esc(personalNote?.content || '')}</textarea>
+                  <div class="row">
+                    <button type="submit">Salva nota</button>
+                    ${
+                      personalNote
+                        ? `<button type="button" class="ghost" data-del-ann="${personalNote.id}">Svuota nota</button>`
+                        : ''
+                    }
+                  </div>
+                </form>
+
+                <div class="sub-list-box">
+                  <span class="sub-field-lbl">Elenco</span>
+                  ${
+                    listItems.length
+                      ? `<ul class="sub-checklist">
+                          ${listItems
+                            .map((item) => {
+                              const label = item.content.slice(LIST_PREFIX.length)
+                              return `
+                                <li class="sub-check-item${item.is_resolved ? ' done' : ''}">
+                                  <label>
+                                    <input type="checkbox" data-toggle-ann="${item.id}" data-resolved="${item.is_resolved ? '1' : '0'}" ${item.is_resolved ? 'checked' : ''} />
+                                    <span>${esc(label)}</span>
+                                  </label>
+                                  <button type="button" class="ghost day-mini-btn" data-del-ann="${item.id}" aria-label="Elimina voce">✕</button>
+                                </li>
+                              `
+                            })
+                            .join('')}
+                        </ul>`
+                      : '<p class="muted sub-empty-note">Nessuna voce nell’elenco.</p>'
+                  }
+                  <form id="sub-list-add-form" class="row sub-list-form" data-list-item="${node.id}">
+                    <input type="text" name="item_text" placeholder="Aggiungi punto all’elenco..." required />
+                    <button type="submit" class="ghost">+ Aggiungi</button>
+                  </form>
+                </div>
+
+                ${
+                  extraNotes.length
+                    ? `<div class="sub-list-box">
+                        <span class="sub-field-lbl">Altre annotazioni collegate</span>
+                        <ul class="sub-checklist">
+                          ${extraNotes
+                            .map(
+                              (a) => `
+                            <li class="sub-check-item${a.is_resolved ? ' done' : ''}">
+                              <span class="sub-extra-text">
+                                <span class="badge">${a.kind === 'deepen' ? 'Da approfondire' : 'Lezione'}</span>
+                                ${esc(a.content)}
+                              </span>
+                              ${
+                                a.kind === 'deepen'
+                                  ? `<button type="button" class="ghost day-mini-btn" data-toggle-ann="${a.id}" data-resolved="${a.is_resolved ? '1' : '0'}">${a.is_resolved ? '✓' : 'Risolvi'}</button>`
+                                  : ''
+                              }
+                              <button type="button" class="ghost day-mini-btn" data-del-ann="${a.id}" aria-label="Elimina">✕</button>
+                            </li>
+                          `
+                            )
+                            .join('')}
+                        </ul>
+                      </div>`
+                    : ''
+                }
+              </div>
+            `
+            : `
+              <div class="sub-modal-body stack">
+                <form id="sub-rename-form" class="row" data-rename="${node.id}">
+                  <input type="text" name="title" value="${esc(node.title)}" placeholder="Titolo argomento" required />
+                  <select name="kind" aria-label="Tipo">${kindOptions(node.kind)}</select>
+                  <button type="submit">Salva</button>
+                </form>
+
+                ${
+                  isGroup
+                    ? `<p class="muted">Questo elemento contiene sotto-argomenti: l’avanzamento (${pct}%) è calcolato automaticamente dalla media dei sotto-elementi.</p>`
+                    : `<div class="sub-status-grid">
+                        <label class="sub-field-col">
+                          <span class="sub-field-lbl">Stato</span>
+                          <select data-status="${node.id}" aria-label="Stato">
+                            ${STATUSES.map(
+                              (s) => `<option value="${s.id}" ${s.id === node.status ? 'selected' : ''}>${s.label}</option>`
+                            ).join('')}
+                          </select>
+                        </label>
+                        <label class="sub-field-col">
+                          <span class="sub-field-lbl">Percentuale manuale (%)</span>
+                          <input class="pct-input" type="number" min="0" max="100" step="5"
+                                 data-pct="${node.id}" value="${node.completion_pct ?? ''}" placeholder="Auto (${autoPct}%)"
+                                 aria-label="Percentuale" />
+                        </label>
+                      </div>`
+                }
+
+                <div class="row sub-modal-actions">
+                  <button type="button" class="ghost rev-toggle${isRev ? ' active' : ''}" data-rev-toggle="${node.id}" aria-pressed="${isRev}">
+                    ↻ ${isRev ? 'Incluso nei ripassi' : 'Includi nei ripassi'}
+                  </button>
+                </div>
+
+                <div class="sub-list-box">
+                  <span class="sub-field-lbl">Aggiungi sotto-argomento</span>
+                  <form class="row sub-list-form" data-parent="${node.id}">
+                    <input name="title" placeholder="Titolo sotto-elemento" required />
+                    <select name="kind">${kindOptions('topic')}</select>
+                    <button type="submit" class="ghost">+ Aggiungi</button>
+                  </form>
+                </div>
+
+                <div class="sub-danger-row">
+                  <button type="button" class="ghost sub-danger-btn" data-del="${node.id}">Elimina argomento</button>
+                </div>
+              </div>
+            `
+        }
+      </div>
+    </div>
+  `
+}
+
+async function draw(root, body, subjectId, state) {
+  const [items, selections, annotations] = await Promise.all([
     listItems(subjectId),
     listReviewSelections().catch(() => []),
+    listAnnotationsBySubject(subjectId).catch(() => []),
   ])
+
   const roots = buildTree(items)
   const selectedReviewIds = new Set(selections.map((s) => s.program_item_id))
   const collapsed = loadCollapsed(subjectId)
 
-  // Indici utili per spostamenti e controlli
+  const annotationsByItem = new Map()
+  for (const a of annotations) {
+    if (!a.program_item_id) continue
+    if (!annotationsByItem.has(a.program_item_id)) annotationsByItem.set(a.program_item_id, [])
+    annotationsByItem.get(a.program_item_id).push(a)
+  }
+
   const byId = new Map()
-  const index = (nodes) => nodes.forEach((n) => { byId.set(n.id, n); index(n.children) })
+  const index = (nodes) =>
+    nodes.forEach((n) => {
+      byId.set(n.id, n)
+      index(n.children)
+    })
   index(roots)
+
+  if (state.modalItemId && !byId.has(state.modalItemId)) {
+    state.modalItemId = null
+  }
+
   const siblingsOf = (parentId) => (parentId ? byId.get(parentId).children : roots)
   const isInside = (nodeId, ancestorId) => {
     for (let cur = byId.get(nodeId); cur; cur = byId.get(cur.parent_id)) {
@@ -122,37 +391,81 @@ async function draw(root, body, subjectId) {
   const total = subjectProgress(roots)
   root.querySelector('#sub-pct').textContent = total == null ? '' : total + '%'
 
+  const editToggleBtn = root.querySelector('#sub-edit-toggle')
+  if (editToggleBtn) {
+    editToggleBtn.textContent = state.editMode ? 'Fine' : 'Modifica'
+    editToggleBtn.classList.toggle('active', state.editMode)
+  }
+  const addTopBtn = root.querySelector('#sub-add-top')
+  if (addTopBtn) {
+    addTopBtn.classList.toggle('active', state.showAddRoot)
+  }
+
+  const subjectColor = state.subject?.color || 'var(--accent)'
+
   body.innerHTML = `
-    <section class="card">
+    ${
+      state.showAddRoot || state.editMode
+        ? `<section class="card sub-add-card">
+            <div class="sub-add-head">
+              <h2>Nuovo argomento</h2>
+              ${
+                state.showAddRoot && !state.editMode
+                  ? '<button type="button" class="ghost day-mini-btn" id="sub-close-add-root">Chiudi</button>'
+                  : ''
+              }
+            </div>
+            <form class="row" data-parent="">
+              <input name="title" placeholder="Titolo (es. Limiti)" required />
+              <select name="kind">${kindOptions('topic')}</select>
+              <button type="submit">Aggiungi</button>
+            </form>
+          </section>`
+        : ''
+    }
+
+    ${state.error ? `<p class="muted tt-err">${esc(state.error)}</p>` : ''}
+
+    <section class="card sub-tree-card" style="--subj:${esc(subjectColor)}; border-color:${esc(subjectColor)}">
       ${
         roots.length
-          ? `<ul class="tree root">${roots.map((n) => rowHTML(n, collapsed, selectedReviewIds)).join('')}</ul>`
-          : '<p class="muted">Il programma è vuoto. Aggiungi il primo argomento.</p>'
+          ? `<ul class="tree root">${roots
+              .map((n) => rowHTML(n, collapsed, selectedReviewIds, annotationsByItem, state.editMode))
+              .join('')}</ul>`
+          : '<p class="muted">Il programma è vuoto. Premi <strong>+</strong> in alto per aggiungere il primo argomento.</p>'
       }
     </section>
 
-    <section class="card">
-      <h2>Nuovo elemento</h2>
-      <form class="row" data-parent="">
-        <input name="title" placeholder="Titolo (es. Limiti)" required />
-        <select name="kind">${kindOptions('topic')}</select>
-        <button type="submit">Aggiungi</button>
-      </form>
-      <p id="item-msg" class="muted"></p>
-    </section>
+    ${modalHTML(state.modalItemId ? byId.get(state.modalItemId) : null, state, selectedReviewIds, annotationsByItem)}
   `
 
-  const msg = body.querySelector('#item-msg')
   const run = async (fn) => {
+    state.error = ''
     try {
       await fn()
-      await draw(root, body, subjectId)
+      await draw(root, body, subjectId, state)
     } catch (err) {
-      msg.textContent = 'Errore: ' + err.message
+      state.error = 'Errore: ' + err.message
+      await draw(root, body, subjectId, state)
     }
   }
 
-  // Sposta un elemento: prima/dopo il bersaglio, oppure dentro come figlio
+  if (addTopBtn) {
+    addTopBtn.onclick = () => {
+      state.showAddRoot = !state.showAddRoot
+      draw(root, body, subjectId, state).then(() => {
+        if (state.showAddRoot) body.querySelector('.sub-add-card input[name="title"]')?.focus()
+      })
+    }
+  }
+
+  if (editToggleBtn) {
+    editToggleBtn.onclick = () => {
+      state.editMode = !state.editMode
+      draw(root, body, subjectId, state)
+    }
+  }
+
   async function move(dragId, targetId, zone) {
     const dragged = byId.get(dragId)
     const target = byId.get(targetId)
@@ -172,21 +485,86 @@ async function draw(root, body, subjectId) {
     )
   }
 
-  // Aggiunta (elemento principale o sotto-elemento)
   body.onsubmit = (e) => {
     e.preventDefault()
     const form = e.target
-    const parentId = form.dataset.parent || null
-    const title = form.elements.title.value.trim()
-    if (!title) return
-    run(() =>
-      addItem(subjectId, parentId, title, form.elements.kind.value, siblingsOf(parentId).length)
-    )
+
+    if (form.id === 'sub-personal-note-form') {
+      const itemId = form.dataset.noteItem
+      const noteId = form.dataset.noteId
+      const content = form.elements.content.value.trim()
+      return run(async () => {
+        if (!content) {
+          if (noteId) await deleteAnnotation(noteId)
+        } else if (noteId) {
+          await updateAnnotation(noteId, { content })
+        } else {
+          await addAnnotation({
+            note_date: todayISO(),
+            subject_id: subjectId,
+            program_item_id: itemId,
+            kind: 'general',
+            content,
+          })
+        }
+      })
+    }
+
+    if (form.id === 'sub-list-add-form') {
+      const itemId = form.dataset.listItem
+      const text = form.elements.item_text.value.trim()
+      if (!text) return
+      return run(() =>
+        addAnnotation({
+          note_date: todayISO(),
+          subject_id: subjectId,
+          program_item_id: itemId,
+          kind: 'general',
+          content: LIST_PREFIX + text,
+          is_resolved: false,
+        })
+      )
+    }
+
+    if (form.id === 'sub-rename-form') {
+      const id = form.dataset.rename
+      const title = form.elements.title.value.trim()
+      if (!title) return
+      return run(() => updateItem(id, { title, kind: form.elements.kind.value }))
+    }
+
+    if (form.dataset.parent !== undefined) {
+      const parentId = form.dataset.parent || null
+      const title = form.elements.title.value.trim()
+      if (!title) return
+      return run(async () => {
+        await addItem(subjectId, parentId, title, form.elements.kind.value, siblingsOf(parentId).length)
+        if (!parentId) state.showAddRoot = false
+      })
+    }
   }
 
   body.onclick = (e) => {
-    const add = e.target.closest('[data-add]')
-        const tog = e.target.closest('[data-toggle]')
+    if (e.target.closest('#sub-close-add-root')) {
+      state.showAddRoot = false
+      draw(root, body, subjectId, state)
+      return
+    }
+
+    if (e.target.matches('[data-modal-backdrop]') || e.target.closest('[data-modal-close]')) {
+      state.modalItemId = null
+      draw(root, body, subjectId, state)
+      return
+    }
+
+    const tabBtn = e.target.closest('[data-tab]')
+    if (tabBtn) {
+      state.modalTab = tabBtn.dataset.tab
+      draw(root, body, subjectId, state)
+      return
+    }
+
+    const tog = e.target.closest('[data-toggle]')
     if (tog) {
       const id = tog.dataset.toggle
       if (collapsed.has(id)) collapsed.delete(id)
@@ -195,6 +573,24 @@ async function draw(root, body, subjectId) {
       saveCollapsed(subjectId, collapsed)
       return
     }
+
+    const openNotes = e.target.closest('[data-open-notes]')
+    if (openNotes) {
+      state.modalItemId = openNotes.dataset.openNotes
+      state.modalTab = 'notes'
+      draw(root, body, subjectId, state)
+      return
+    }
+
+    const openSettings = e.target.closest('[data-open-settings]')
+    if (openSettings) {
+      state.modalItemId = openSettings.dataset.openSettings
+      state.modalTab = 'settings'
+      draw(root, body, subjectId, state)
+      return
+    }
+
+    const add = e.target.closest('[data-add]')
     if (add) {
       const li = add.closest('li')
       if (li.querySelector(':scope > .inline-add')) return
@@ -211,16 +607,18 @@ async function draw(root, body, subjectId) {
       form.elements.title.focus()
       return
     }
+
     const cancel = e.target.closest('[data-cancel]')
     if (cancel) {
       cancel.closest('form').remove()
       return
     }
+
     const rev = e.target.closest('[data-rev-toggle]')
     if (rev) {
       const id = rev.dataset.revToggle
       const node = byId.get(id)
-      run(async () => {
+      return run(async () => {
         if (selectedReviewIds.has(id)) {
           await deleteReviewSelectionByItem(id)
         } else {
@@ -228,18 +626,46 @@ async function draw(root, body, subjectId) {
           if (node) await maybeGenerateFirstReview(id, node.status).catch(() => null)
         }
       })
+    }
+
+    const delAnn = e.target.closest('[data-del-ann]')
+    if (delAnn) {
+      return run(() => deleteAnnotation(delAnn.dataset.delAnn))
+    }
+
+    const toggleAnnBtn = e.target.closest('button[data-toggle-ann]')
+    if (toggleAnnBtn) {
+      const next = toggleAnnBtn.dataset.resolved !== '1'
+      return run(() => updateAnnotation(toggleAnnBtn.dataset.toggleAnn, { is_resolved: next }))
+    }
+
+    const del = e.target.closest('[data-del]')
+    if (del) {
+      if (confirm('Eliminare questo elemento e tutti i suoi sotto-elementi?')) {
+        const id = del.dataset.del
+        if (state.modalItemId === id) state.modalItemId = null
+        return run(() => deleteItem(id))
+      }
       return
     }
-    const del = e.target.closest('[data-del]')
-    if (del && confirm('Eliminare questo elemento e tutti i suoi sotto-elementi?')) {
-      run(() => deleteItem(del.dataset.del))
+
+    // Cliccando la riga (al di fuori di bottoni, input e select) si apre la scheda Note & Elenco
+    const row = e.target.closest('.node-row')
+    if (row && !e.target.closest('button, input, select, .grip')) {
+      state.modalItemId = row.dataset.id
+      state.modalTab = 'notes'
+      draw(root, body, subjectId, state)
     }
   }
 
-    body.onchange = (e) => {
+  body.onchange = (e) => {
+    const toggleAnnCb = e.target.closest('input[data-toggle-ann]')
+    if (toggleAnnCb) {
+      return run(() => updateAnnotation(toggleAnnCb.dataset.toggleAnn, { is_resolved: toggleAnnCb.checked }))
+    }
+
     const status = e.target.closest('[data-status]')
     if (status) {
-      // Cambiare lo stato riporta la percentuale in automatico e controlla la soglia ripassi
       const id = status.dataset.status
       const newStatus = status.value
       return run(async () => {
@@ -247,17 +673,16 @@ async function draw(root, body, subjectId) {
         await maybeGenerateFirstReview(id, newStatus).catch(() => null)
       })
     }
+
     const pct = e.target.closest('[data-pct]')
     if (pct) {
       const raw = pct.value.trim()
       const value = raw === '' ? null : Math.min(100, Math.max(0, Math.round(Number(raw))))
       return run(() => updateItem(pct.dataset.pct, { completion_pct: value }))
     }
-    const kind = e.target.closest('[data-kind]')
-    if (kind) run(() => updateItem(kind.dataset.kind, { kind: kind.value }))
   }
 
-  // Trascinamento
+  // Trascinamento attivo in modalità Modifica
   let dragId = null
   const clearMarks = () =>
     body
@@ -271,6 +696,7 @@ async function draw(root, body, subjectId) {
   }
 
   body.ondragstart = (e) => {
+    if (!state.editMode) return
     const row = e.target.closest?.('.node-row')
     if (!row) return
     dragId = row.dataset.id
@@ -286,6 +712,7 @@ async function draw(root, body, subjectId) {
   }
 
   body.ondragover = (e) => {
+    if (!state.editMode) return
     const row = e.target.closest?.('.node-row')
     if (!row || !dragId || isInside(row.dataset.id, dragId)) return
     e.preventDefault()
@@ -294,6 +721,7 @@ async function draw(root, body, subjectId) {
   }
 
   body.ondrop = (e) => {
+    if (!state.editMode) return
     const row = e.target.closest?.('.node-row')
     if (!row || !dragId || isInside(row.dataset.id, dragId)) return
     e.preventDefault()

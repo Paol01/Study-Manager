@@ -1,4 +1,3 @@
-
 import { getCurrentYear, getOrCreateSemester, listSubjects, addSubject, deleteSubject, listItemsForSubjects } from '../../services/database.js'
 import { buildTree, subjectProgress, pctColor } from '../../utils/calculations.js'
 import { esc } from '../../utils/html.js'
@@ -11,7 +10,10 @@ export async function renderProgram(root) {
       <header class="topbar">
         <a href="#home" class="back">‹ Home</a>
         <strong>Programma</strong>
-        <span></span>
+        <div class="sub-top-actions">
+          <button type="button" class="ghost sub-top-btn" id="prog-add-toggle" title="Nuova materia">+</button>
+          <button type="button" class="ghost sub-top-btn" id="prog-edit-toggle" title="Modifica elenco materie">Modifica</button>
+        </div>
       </header>
       <p id="prog-status" class="muted">Caricamento…</p>
       <div id="prog-body"></div>
@@ -19,6 +21,7 @@ export async function renderProgram(root) {
   `
   const status = root.querySelector('#prog-status')
   const body = root.querySelector('#prog-body')
+  const state = { showAdd: false, editMode: false, error: '' }
 
   try {
     const year = await getCurrentYear()
@@ -28,13 +31,13 @@ export async function renderProgram(root) {
     }
     const semester = await getOrCreateSemester(year.id)
     status.textContent = `${semester.name} · Anno accademico ${year.label}`
-    await draw(body, semester.id)
+    await draw(root, body, semester.id, state)
   } catch (err) {
     status.textContent = 'Errore: ' + err.message
   }
 }
 
-async function draw(body, semesterId) {
+async function draw(root, body, semesterId, state) {
   const subjects = await listSubjects(semesterId)
   const allItems = await listItemsForSubjects(subjects.map((s) => s.id))
   const progress = {}
@@ -42,7 +45,44 @@ async function draw(body, semesterId) {
     progress[s.id] = subjectProgress(buildTree(allItems.filter((i) => i.subject_id === s.id)))
   }
 
+  const addBtn = root.querySelector('#prog-add-toggle')
+  const editBtn = root.querySelector('#prog-edit-toggle')
+  if (addBtn) addBtn.classList.toggle('active', state.showAdd)
+  if (editBtn) {
+    editBtn.textContent = state.editMode ? 'Fine' : 'Modifica'
+    editBtn.classList.toggle('active', state.editMode)
+  }
+
   body.innerHTML = `
+    ${
+      state.showAdd
+        ? `<section class="card sub-add-card">
+            <div class="sub-add-head">
+              <h2>Nuova materia</h2>
+              <button type="button" class="ghost day-mini-btn" id="prog-close-add">Chiudi</button>
+            </div>
+            <form id="subject-form" class="stack">
+              <input name="name" placeholder="Nome (es. Analisi Matematica 1)" required />
+              <div class="row">
+                <input name="cfu" type="number" step="0.5" min="0" placeholder="CFU" />
+                <input name="drive_url" type="url" placeholder="Link cartella Drive (facoltativo)" />
+              </div>
+              <div class="row swatches">
+                ${PALETTE.map(
+                  (c, i) => `
+                  <label class="swatch" style="background:${c}">
+                    <input type="radio" name="color" value="${c}" ${i === 0 ? 'checked' : ''} />
+                  </label>`
+                ).join('')}
+              </div>
+              <button type="submit">Aggiungi materia</button>
+            </form>
+          </section>`
+        : ''
+    }
+
+    ${state.error ? `<p class="muted tt-err">${esc(state.error)}</p>` : ''}
+
     <section class="card">
       <h2>Materie</h2>
       ${
@@ -50,9 +90,7 @@ async function draw(body, semesterId) {
           ? `<ul class="subjects">${subjects
               .map(
                 (s) => `
-            <li class="subject">
-              <span class="dot" style="background:${esc(s.color)}"></span>
-
+            <li class="subject" style="border: 1px solid color-mix(in srgb, ${esc(s.color)} 55%, var(--border)); border-left: 4px solid ${esc(s.color)}">
               <a class="subject-name" href="#programma/${s.id}">
                 ${esc(s.name)}
               </a>
@@ -61,9 +99,11 @@ async function draw(body, semesterId) {
                 ${progress[s.id] != null ? progress[s.id] + '%' : '—'}
               </span>
 
-              <span class="muted">
-                ${s.cfu ? esc(s.cfu) + ' CFU' : ''}
-              </span>
+              ${
+                s.cfu
+                  ? `<span class="muted">${esc(s.cfu)} CFU</span>`
+                  : ''
+              }
 
               ${
                 s.drive_url
@@ -71,13 +111,11 @@ async function draw(body, semesterId) {
                   : ''
               }
 
-              <button
-                class="ghost"
-                data-del="${s.id}"
-                aria-label="Elimina"
-              >
-                ✕
-              </button>
+              ${
+                state.editMode
+                  ? `<button class="ghost sub-row-btn" data-del="${s.id}" aria-label="Elimina">✕</button>`
+                  : ''
+              }
 
               <div class="bar">
                 <span
@@ -91,37 +129,36 @@ async function draw(body, semesterId) {
           `
               )
               .join('')}</ul>`
-          : '<p class="muted">Nessuna materia. Aggiungi la prima qui sotto.</p>'
+          : '<p class="muted">Nessuna materia. Premi <strong>+</strong> in alto per aggiungere la prima.</p>'
       }
-    </section>
-
-    <section class="card">
-      <h2>Nuova materia</h2>
-      <form id="subject-form" class="stack">
-        <input name="name" placeholder="Nome (es. Analisi Matematica 1)" required />
-        <div class="row">
-          <input name="cfu" type="number" step="0.5" min="0" placeholder="CFU" />
-          <input name="drive_url" type="url" placeholder="Link cartella Drive (facoltativo)" />
-        </div>
-        <div class="row swatches">
-          ${PALETTE.map(
-            (c, i) => `
-            <label class="swatch" style="background:${c}">
-              <input type="radio" name="color" value="${c}" ${i === 0 ? 'checked' : ''} />
-            </label>`
-          ).join('')}
-        </div>
-        <button type="submit">Aggiungi materia</button>
-        <p id="form-msg" class="muted"></p>
-      </form>
     </section>
   `
 
-  const msg = body.querySelector('#form-msg')
+  if (addBtn) {
+    addBtn.onclick = () => {
+      state.showAdd = !state.showAdd
+      draw(root, body, semesterId, state).then(() => {
+        if (state.showAdd) body.querySelector('#subject-form input[name="name"]')?.focus()
+      })
+    }
+  }
 
-  body.querySelector('#subject-form').addEventListener('submit', async (e) => {
+  if (editBtn) {
+    editBtn.onclick = () => {
+      state.editMode = !state.editMode
+      draw(root, body, semesterId, state)
+    }
+  }
+
+  body.querySelector('#prog-close-add')?.addEventListener('click', () => {
+    state.showAdd = false
+    draw(root, body, semesterId, state)
+  })
+
+  body.querySelector('#subject-form')?.addEventListener('submit', async (e) => {
     e.preventDefault()
     const f = e.target
+    state.error = ''
     try {
       await addSubject(semesterId, {
         name: f.name.value.trim(),
@@ -129,20 +166,24 @@ async function draw(body, semesterId) {
         cfu: f.cfu.value ? Number(f.cfu.value) : null,
         drive_url: f.drive_url.value.trim() || null,
       })
-      await draw(body, semesterId)
+      state.showAdd = false
+      await draw(root, body, semesterId, state)
     } catch (err) {
-      msg.textContent = 'Errore: ' + err.message
+      state.error = 'Errore: ' + err.message
+      await draw(root, body, semesterId, state)
     }
   })
 
   body.querySelectorAll('[data-del]').forEach((btn) =>
     btn.addEventListener('click', async () => {
       if (!confirm('Eliminare la materia? Verranno eliminati anche i dati collegati.')) return
+      state.error = ''
       try {
         await deleteSubject(btn.dataset.del)
-        await draw(body, semesterId)
+        await draw(root, body, semesterId, state)
       } catch (err) {
-        msg.textContent = 'Errore: ' + err.message
+        state.error = 'Errore: ' + err.message
+        await draw(root, body, semesterId, state)
       }
     })
   )
