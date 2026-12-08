@@ -143,8 +143,48 @@ function splitItemAnnotations(anns) {
   return { personalNote, listItems, extraNotes }
 }
 
-function rowHTML(n, collapsed, selectedReviewIds, annotationsByItem, state) {
+function inlineMetaHTML(n, personalNote, listItems, extraNotes, isSub) {
+  if (!personalNote && !listItems.length && !extraNotes.length) return ''
+  return `
+    <div class="sub-inline-meta${isSub ? ' is-sub' : ''}" data-inline-meta="${n.id}">
+      ${personalNote ? `<p class="sub-inline-note">${esc(personalNote.content)}</p>` : ''}
+      ${
+        listItems.length
+          ? `<ul class="sub-inline-list">
+              ${listItems
+                .map((item) => {
+                  const label = item.content.slice(LIST_PREFIX.length)
+                  return `
+                    <li class="sub-inline-li${item.is_resolved ? ' done' : ''}">
+                      <label>
+                        <input type="checkbox" data-toggle-ann="${item.id}" ${item.is_resolved ? 'checked' : ''} />
+                        <span>${esc(label)}</span>
+                      </label>
+                    </li>`
+                })
+                .join('')}
+            </ul>`
+          : ''
+      }
+      ${
+        extraNotes.length
+          ? `<div class="sub-inline-extras">
+              ${extraNotes
+                .map(
+                  (a) =>
+                    `<div class="sub-inline-extra${a.is_resolved ? ' done' : ''}"><span class="badge">${a.kind === 'deepen' ? 'Da approfondire' : 'Lezione'}</span> <span>${esc(a.content)}</span></div>`
+                )
+                .join('')}
+            </div>`
+          : ''
+      }
+    </div>
+  `
+}
+
+function rowHTML(n, collapsed, selectedReviewIds, annotationsByItem, state, depth = 0) {
   const isGroup = n.children.length > 0
+  const isSub = depth > 0
   const pct = isGroup ? nodeProgress(n) : leafPct(n)
   const toggle = isGroup
     ? `<button type="button" class="ghost toggle" data-toggle="${n.id}" aria-label="Apri o chiudi">▾</button>`
@@ -158,7 +198,7 @@ function rowHTML(n, collapsed, selectedReviewIds, annotationsByItem, state) {
 
   return `
     <li class="${isGroup && collapsed.has(n.id) ? 'collapsed' : ''}">
-      <div class="node-row${editMode ? ' is-editing' : ''}" ${editMode ? 'draggable="true"' : ''} data-id="${n.id}">
+      <div class="node-row${isSub ? ' is-sub' : ''}${editMode ? ' is-editing' : ''}" ${editMode ? 'draggable="true"' : ''} data-id="${n.id}">
         ${editMode ? '<span class="grip" title="Trascina per spostare">⠿</span>' : ''}
         ${toggle}
         <span class="node-title">${esc(n.title)}</span>
@@ -167,7 +207,7 @@ function rowHTML(n, collapsed, selectedReviewIds, annotationsByItem, state) {
         <div class="sub-row-right">
           ${
             noteCount
-              ? `<button type="button" class="ghost sub-note-btn has-notes" data-open-notes="${n.id}" title="Note ed elenco (${noteCount})">📝 ${noteCount}</button>`
+              ? `<button type="button" class="ghost sub-note-btn has-notes" data-open-notes="${n.id}" title="Modifica note ed elenco (${noteCount})">📝 ${noteCount}</button>`
               : editMode
                 ? ''
                 : `<button type="button" class="ghost sub-note-btn" data-open-notes="${n.id}" title="Aggiungi note o elenco">📝</button>`
@@ -195,10 +235,11 @@ function rowHTML(n, collapsed, selectedReviewIds, annotationsByItem, state) {
           </button>
         </div>
       </div>
+      ${inlineMetaHTML(n, personalNote, listItems, extraNotes, isSub)}
       ${
         n.children.length
           ? `<ul class="tree">${n.children
-              .map((c) => rowHTML(c, collapsed, selectedReviewIds, annotationsByItem, state))
+              .map((c) => rowHTML(c, collapsed, selectedReviewIds, annotationsByItem, state, depth + 1))
               .join('')}</ul>`
           : ''
       }
@@ -687,6 +728,14 @@ async function draw(root, body, subjectId, state) {
         if (state.modalItemId === id) state.modalItemId = null
         return run(() => deleteItem(id))
       }
+      return
+    }
+
+    const inlineMeta = e.target.closest('[data-inline-meta]')
+    if (inlineMeta && !e.target.closest('label, input, button')) {
+      state.modalItemId = inlineMeta.dataset.inlineMeta
+      state.modalTab = 'notes'
+      draw(root, body, subjectId, state)
       return
     }
 
