@@ -12,6 +12,7 @@ import { renderTodos } from './modules/todos/todos.js'
 import { renderReviews } from './modules/reviews/reviews.js'
 import { renderAnnotations } from './modules/annotations/annotations.js'
 import { renderStatistics } from './modules/statistics/statistics.js'
+import { renderDailyActivities } from './modules/daily/daily.js'
 
 const app = document.getElementById('app')
 
@@ -28,6 +29,7 @@ function route() {
   else if (page === 'ripassi') renderReviews(app)
   else if (page === 'annotazioni') renderAnnotations(app)
   else if (page === 'statistiche') renderStatistics(app)
+  else if (page === 'attivita-giornaliere') renderDailyActivities(app)
   else if (page === 'impostazioni') renderSettings(app, session)
   else if (page === 'programma' && id) renderSubject(app, id)
   else if (page === 'programma') renderProgram(app)

@@ -41,6 +41,7 @@ export async function renderSubject(root, subjectId) {
     showAddRoot: false,
     modalItemId: null,
     modalTab: 'notes',
+    editingAnnId: null,
     error: '',
   }
 
@@ -304,12 +305,24 @@ function modalHTML(node, state, selectedReviewIds, annotationsByItem) {
                           ${listItems
                             .map((item) => {
                               const label = item.content.slice(LIST_PREFIX.length)
+                              if (state.editingAnnId === item.id) {
+                                return `
+                                  <li class="sub-check-item">
+                                    <form class="row sub-inline-edit-form" data-edit-ann-form="${item.id}" data-is-list="1">
+                                      <input type="text" name="content" value="${esc(label)}" required aria-label="Modifica voce elenco" />
+                                      <button type="submit" class="day-mini-btn">Salva</button>
+                                      <button type="button" class="ghost day-mini-btn" data-cancel-edit-ann>Annulla</button>
+                                    </form>
+                                  </li>
+                                `
+                              }
                               return `
                                 <li class="sub-check-item${item.is_resolved ? ' done' : ''}">
                                   <label>
                                     <input type="checkbox" data-toggle-ann="${item.id}" data-resolved="${item.is_resolved ? '1' : '0'}" ${item.is_resolved ? 'checked' : ''} />
                                     <span>${esc(label)}</span>
                                   </label>
+                                  <button type="button" class="ghost day-mini-btn" data-edit-ann="${item.id}" aria-label="Modifica voce">✎</button>
                                   <button type="button" class="ghost day-mini-btn" data-del-ann="${item.id}" aria-label="Elimina voce">✕</button>
                                 </li>
                               `
@@ -330,22 +343,44 @@ function modalHTML(node, state, selectedReviewIds, annotationsByItem) {
                         <span class="sub-field-lbl">Altre annotazioni collegate</span>
                         <ul class="sub-checklist">
                           ${extraNotes
-                            .map(
-                              (a) => `
-                            <li class="sub-check-item${a.is_resolved ? ' done' : ''}">
-                              <span class="sub-extra-text">
-                                <span class="badge">${a.kind === 'deepen' ? 'Da approfondire' : 'Lezione'}</span>
-                                ${esc(a.content)}
-                              </span>
-                              ${
-                                a.kind === 'deepen'
-                                  ? `<button type="button" class="ghost day-mini-btn" data-toggle-ann="${a.id}" data-resolved="${a.is_resolved ? '1' : '0'}">${a.is_resolved ? '✓' : 'Risolvi'}</button>`
-                                  : ''
+                            .map((a) => {
+                              if (state.editingAnnId === a.id) {
+                                return `
+                                  <li class="sub-check-item">
+                                    <form class="stack sub-inline-edit-form" data-edit-ann-form="${a.id}" data-is-list="0">
+                                      <div class="row">
+                                        <input type="date" name="note_date" value="${esc(a.note_date || todayISO())}" required aria-label="Data" />
+                                        <select name="kind" aria-label="Tipo">
+                                          <option value="lesson" ${a.kind === 'lesson' ? 'selected' : ''}>Lezione</option>
+                                          <option value="deepen" ${a.kind === 'deepen' ? 'selected' : ''}>Da approfondire</option>
+                                          <option value="general" ${a.kind === 'general' ? 'selected' : ''}>Nota</option>
+                                        </select>
+                                      </div>
+                                      <textarea name="content" rows="2" required aria-label="Testo annotazione">${esc(a.content)}</textarea>
+                                      <div class="row">
+                                        <button type="submit" class="day-mini-btn">Salva</button>
+                                        <button type="button" class="ghost day-mini-btn" data-cancel-edit-ann>Annulla</button>
+                                      </div>
+                                    </form>
+                                  </li>
+                                `
                               }
-                              <button type="button" class="ghost day-mini-btn" data-del-ann="${a.id}" aria-label="Elimina">✕</button>
-                            </li>
-                          `
-                            )
+                              return `
+                                <li class="sub-check-item${a.is_resolved ? ' done' : ''}">
+                                  <span class="sub-extra-text">
+                                    <span class="badge">${a.kind === 'deepen' ? 'Da approfondire' : 'Lezione'}</span>
+                                    ${esc(a.content)}
+                                  </span>
+                                  ${
+                                    a.kind === 'deepen'
+                                      ? `<button type="button" class="ghost day-mini-btn" data-toggle-ann="${a.id}" data-resolved="${a.is_resolved ? '1' : '0'}">${a.is_resolved ? '✓' : 'Risolvi'}</button>`
+                                      : ''
+                                  }
+                                  <button type="button" class="ghost day-mini-btn" data-edit-ann="${a.id}" aria-label="Modifica">✎</button>
+                                  <button type="button" class="ghost day-mini-btn" data-del-ann="${a.id}" aria-label="Elimina">✕</button>
+                                </li>
+                              `
+                            })
                             .join('')}
                         </ul>
                       </div>`
@@ -592,6 +627,24 @@ async function draw(root, body, subjectId, state) {
       )
     }
 
+    if (form.dataset.editAnnForm) {
+      const id = form.dataset.editAnnForm
+      const isList = form.dataset.isList === '1'
+      const rawContent = form.elements.content.value.trim()
+      if (!rawContent) return
+      const patch = isList
+        ? { content: LIST_PREFIX + rawContent }
+        : {
+            note_date: form.elements.note_date?.value || todayISO(),
+            kind: form.elements.kind?.value || 'general',
+            content: rawContent,
+          }
+      return run(async () => {
+        await updateAnnotation(id, patch)
+        state.editingAnnId = null
+      })
+    }
+
     if (form.id === 'sub-rename-form') {
       const id = form.dataset.rename
       const title = form.elements.title.value.trim()
@@ -619,6 +672,24 @@ async function draw(root, body, subjectId, state) {
 
     if (e.target.matches('[data-modal-backdrop]') || e.target.closest('[data-modal-close]')) {
       state.modalItemId = null
+      state.editingAnnId = null
+      draw(root, body, subjectId, state)
+      return
+    }
+
+    const editAnn = e.target.closest('[data-edit-ann]')
+    if (editAnn) {
+      state.editingAnnId =
+        state.editingAnnId === editAnn.dataset.editAnn ? null : editAnn.dataset.editAnn
+      draw(root, body, subjectId, state).then(() => {
+        const el = body.querySelector('[data-edit-ann-form] input[name="content"], [data-edit-ann-form] textarea[name="content"]')
+        el?.focus()
+      })
+      return
+    }
+
+    if (e.target.closest('[data-cancel-edit-ann]')) {
+      state.editingAnnId = null
       draw(root, body, subjectId, state)
       return
     }

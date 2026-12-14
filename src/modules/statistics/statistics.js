@@ -6,9 +6,24 @@ import {
   listAllProgramItems,
   listStudySessions,
   listReviews,
+  listDailyActivities,
+  listDailyActivityLogs,
+  setDailyActivityLog,
+  updateDailyActivity,
   getSettings,
 } from '../../services/database.js'
 import { buildTree, subjectProgress, pctColor } from '../../utils/calculations.js'
+import {
+  DOW_SHORT,
+  ALL_DAYS,
+  shiftISO,
+  isoDow,
+  normalizeDays,
+  isActivityScheduledOn,
+  formatDaysSummary,
+  buildLogMap,
+  isLogDone,
+} from '../../utils/daily.js'
 import { MESI, toISO } from '../../utils/dates.js'
 import { esc } from '../../utils/html.js'
 
@@ -201,6 +216,275 @@ function renderBarChart(bars, goalMins = 0) {
   `
 }
 
+function buildDateRange(startISO, endISO) {
+  if (!startISO || !endISO || startISO > endISO) return []
+  const out = []
+  let cur = startISO
+  let guard = 400
+  while (cur <= endISO && guard-- > 0) {
+    out.push(cur)
+    cur = shiftISO(cur, 1)
+  }
+  return out
+}
+
+function computeActivityStreak(activity, logMap, today) {
+  let streak = 0
+  let started = false
+  // Check up to 365 days back; skip unscheduled days without breaking streak
+  for (let i = 0; i < 365; i++) {
+    const iso = shiftISO(today, -i)
+    const scheduled = isActivityScheduledOn(activity, iso)
+    const done = isLogDone(logMap, activity.id, iso)
+    if (done) {
+      streak++
+      started = true
+    } else if (scheduled) {
+      if (i === 0 && !started) {
+        // Today not checked yet doesn't break yesterday's streak
+        continue
+      }
+      break
+    }
+  }
+  return streak
+}
+
+function dailyGridDates(state) {
+  const today = isoToday()
+  const offset = state.dailyOffset || 0
+  if (state.period === 'day') {
+    const d = shiftISO(today, -offset)
+    return [d]
+  }
+  if (state.period === 'week') {
+    const end = shiftISO(today, -offset * 7)
+    const start = shiftISO(end, -6)
+    return buildDateRange(start, end)
+  }
+  if (state.period === 'month') {
+    const now = new Date()
+    const targetMonth = new Date(now.getFullYear(), now.getMonth() - offset, 1)
+    const y = targetMonth.getFullYear()
+    const m = targetMonth.getMonth()
+    const start = toISO(y, m, 1)
+    const lastDay = toISO(y, m + 1, 0)
+    const end = offset === 0 && today < lastDay ? today : lastDay
+    return buildDateRange(start, end)
+  }
+  // semester / year / all: navigable 14-day grid
+  const end = shiftISO(today, -offset * 14)
+  const start = shiftISO(end, -13)
+  return buildDateRange(start, end)
+}
+
+function dailySummaryDates(state, context, gridDates) {
+  const today = isoToday()
+  if (state.period === 'day' || state.period === 'week' || state.period === 'month') {
+    return gridDates
+  }
+  if (state.period === 'semester') {
+    const start = context.semester?.starts_on || shiftISO(today, -89)
+    const end = context.semester?.ends_on && context.semester.ends_on < today ? context.semester.ends_on : today
+    return buildDateRange(start, end)
+  }
+  if (state.period === 'year') {
+    const start = context.year?.starts_on || shiftISO(today, -179)
+    const end = context.year?.ends_on && context.year.ends_on < today ? context.year.ends_on : today
+    return buildDateRange(start, end)
+  }
+  // all: from earliest log or activity creation up to today (capped at 365 days)
+  const dates = [
+    ...state.dailyLogs.map((l) => String(l.log_date).slice(0, 10)),
+    ...state.dailyActivities.map((a) => String(a.created_at).slice(0, 10)),
+  ].filter(Boolean)
+  const minDate = dates.length ? dates.sort()[0] : shiftISO(today, -29)
+  const capStart = shiftISO(today, -364)
+  return buildDateRange(minDate < capStart ? capStart : minDate, today)
+}
+
+function renderDailyActivitiesCard(state, context) {
+  const activities = state.dailyActivities.filter((a) => a.is_active !== false)
+  if (!activities.length && !state.dailyActivities.length) {
+    return `
+      <section class="card st-da-card">
+        <div class="day-ann-head">
+          <h2>Attività giornaliere</h2>
+          <a href="#attivita-giornaliere" class="home-ov-link">Configura attività ›</a>
+        </div>
+        <p class="muted">Nessuna attività giornaliera configurata. Aggiungine una nella sezione <a href="#attivita-giornaliere">Attività giornaliere</a> per tracciarne lo svolgimento giorno per giorno.</p>
+      </section>
+    `
+  }
+
+  const today = isoToday()
+  const gridDates = dailyGridDates(state)
+  const summaryDates = dailySummaryDates(state, context, gridDates)
+  const dayNamesShort = ['dom', 'lun', 'mar', 'mer', 'gio', 'ven', 'sab']
+
+  const rows = state.dailyActivities.filter(
+    (a) =>
+      a.is_active !== false ||
+      gridDates.some((iso) => isLogDone(state.dailyLogMap, a.id, iso))
+  )
+
+  let totalScheduledSum = 0
+  let totalDoneSum = 0
+  const rowStats = new Map()
+  for (const act of rows) {
+    let sched = 0
+    let done = 0
+    for (const iso of summaryDates) {
+      if (isActivityScheduledOn(act, iso)) sched++
+      if (isLogDone(state.dailyLogMap, act.id, iso)) done++
+    }
+    totalScheduledSum += sched
+    totalDoneSum += done
+    const pct = sched > 0 ? Math.min(100, Math.round((done / sched) * 100)) : done > 0 ? 100 : 0
+    const streak = computeActivityStreak(act, state.dailyLogMap, today)
+    rowStats.set(act.id, { sched, done, pct, streak })
+  }
+
+  const globalPct = totalScheduledSum > 0 ? Math.round((totalDoneSum / totalScheduledSum) * 100) : 0
+  const rangeLabel =
+    gridDates.length === 1
+      ? formatDateShort(gridDates[0])
+      : `${formatDateShort(gridDates[0])} – ${formatDateShort(gridDates[gridDates.length - 1])}`
+
+  const editingAct = state.editingDailyId
+    ? state.dailyActivities.find((a) => a.id === state.editingDailyId)
+    : null
+
+  return `
+    <section class="card st-da-card">
+      <div class="st-da-head">
+        <div>
+          <h2>Attività giornaliere</h2>
+          <p class="muted st-da-sub">
+            ${totalDoneSum}/${totalScheduledSum} svolte nel periodo (${globalPct}%) · Clicca sulle celle per spuntare giorno per giorno
+          </p>
+        </div>
+        <div class="st-da-nav">
+          <button type="button" class="ghost day-mini-btn" id="st-da-prev" title="Periodo precedente">‹</button>
+          <span class="muted st-da-range">${esc(rangeLabel)}</span>
+          <button type="button" class="ghost day-mini-btn" id="st-da-next" ${state.dailyOffset <= 0 ? 'disabled' : ''} title="Periodo successivo">›</button>
+          ${state.dailyOffset > 0 ? '<button type="button" class="ghost day-mini-btn" id="st-da-today">Oggi</button>' : ''}
+          <a href="#attivita-giornaliere" class="home-ov-link">Gestisci ›</a>
+        </div>
+      </div>
+
+      ${
+        editingAct
+          ? `<form id="st-da-edit-form" class="da-manage-card da-edit-form stack" data-id="${editingAct.id}">
+              <div class="row">
+                <input type="color" name="color" value="${esc(editingAct.color || '#7fd6a0')}" class="da-color-inp" aria-label="Colore" />
+                <input type="text" name="title" value="${esc(editingAct.title)}" required aria-label="Nome attività" />
+              </div>
+              <div class="da-days-row">
+                <span class="muted da-days-lbl">Giorni:</span>
+                <div class="da-days-picker">
+                  ${DOW_SHORT.map((lbl, idx) => {
+                    const checked = normalizeDays(editingAct.days_of_week).includes(idx)
+                    return `
+                      <label class="da-day-pill">
+                        <input type="checkbox" name="st_edit_days" value="${idx}" ${checked ? 'checked' : ''} />
+                        <span>${lbl}</span>
+                      </label>
+                    `
+                  }).join('')}
+                </div>
+              </div>
+              <div class="row">
+                <button type="submit">Salva modifica</button>
+                <button type="button" class="ghost" id="st-da-edit-cancel">Annulla</button>
+              </div>
+            </form>`
+          : ''
+      }
+
+      <div class="st-da-table-wrap" id="st-da-scroll">
+        <table class="st-da-table">
+          <thead>
+            <tr>
+              <th class="st-da-sticky">Attività</th>
+              ${gridDates
+                .map((iso) => {
+                  const d = new Date(iso + 'T12:00:00')
+                  const dowLbl = dayNamesShort[d.getDay()]
+                  const dayNum = Number(iso.slice(8, 10))
+                  return `<th class="${iso === today ? 'is-today' : ''}" title="${esc(formatDateShort(iso))}">
+                    <span>${dowLbl}</span>
+                    <strong>${dayNum}</strong>
+                  </th>`
+                })
+                .join('')}
+              <th class="st-da-num">Svolte</th>
+              <th class="st-da-num">%</th>
+              <th class="st-da-num">Serie</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rows
+              .map((act) => {
+                const st = rowStats.get(act.id)
+                return `
+                  <tr>
+                    <th class="st-da-sticky">
+                      <div class="st-da-act-cell">
+                        <span class="dot" style="background:${esc(act.color || '#7fd6a0')}"></span>
+                        <span class="st-da-act-name" title="${esc(act.title)} (${esc(formatDaysSummary(act.days_of_week))})">${esc(act.title)}</span>
+                        <button type="button" class="ghost st-da-edit-btn" data-st-da-edit="${act.id}" title="Modifica attività" aria-label="Modifica ${esc(act.title)}">✎</button>
+                      </div>
+                    </th>
+                    ${gridDates
+                      .map((iso) => {
+                        const done = isLogDone(state.dailyLogMap, act.id, iso)
+                        const sched = isActivityScheduledOn(act, iso)
+                        return `
+                          <td class="${iso === today ? 'is-today' : ''}">
+                            <button
+                              type="button"
+                              class="st-da-cell${done ? ' done' : ''}${sched ? '' : ' unsched'}"
+                              style="--c:${esc(act.color || '#7fd6a0')}"
+                              data-st-da-toggle="${act.id}"
+                              data-date="${iso}"
+                              data-done="${done ? '1' : '0'}"
+                              title="${esc(act.title)} · ${formatDateShort(iso)} · ${done ? 'Completata' : sched ? 'Da completare' : 'Non prevista'}"
+                              aria-pressed="${done}"
+                            >${done ? '✓' : sched ? '' : '·'}</button>
+                          </td>
+                        `
+                      })
+                      .join('')}
+                    <td class="st-da-num">${st.done}/${st.sched}</td>
+                    <td class="st-da-num"><span class="st-da-pct" style="color:${pctColor(st.pct)}">${st.pct}%</span></td>
+                    <td class="st-da-num">${st.streak} g</td>
+                  </tr>
+                `
+              })
+              .join('')}
+          </tbody>
+          <tfoot>
+            <tr>
+              <th class="st-da-sticky">Totale giorno</th>
+              ${gridDates
+                .map((iso) => {
+                  const schedCount = rows.filter((a) => isActivityScheduledOn(a, iso)).length
+                  const doneCount = rows.filter((a) => isLogDone(state.dailyLogMap, a.id, iso)).length
+                  return `<td class="st-da-foot-cell${iso === today ? ' is-today' : ''}">${doneCount}/${schedCount}</td>`
+                })
+                .join('')}
+              <td class="st-da-num">${totalDoneSum}/${totalScheduledSum}</td>
+              <td class="st-da-num">${globalPct}%</td>
+              <td class="st-da-num">—</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </section>
+  `
+}
+
 export async function renderStatistics(root) {
   root.innerHTML = `
     <main>
@@ -223,12 +507,14 @@ export async function renderStatistics(root) {
     } = await supabase.auth.getSession()
     const userId = session?.user?.id
 
-    const [years, subjects, items, sessions, reviews, settings] = await Promise.all([
+    const [years, subjects, items, sessions, reviews, dailyActivities, dailyLogs, settings] = await Promise.all([
       listAcademicYears(),
       listAllSubjects(),
       listAllProgramItems(),
       listStudySessions().catch(() => []),
       listReviews().catch(() => []),
+      listDailyActivities().catch(() => []),
+      listDailyActivityLogs().catch(() => []),
       userId ? getSettings(userId).catch(() => null) : Promise.resolve(null),
     ])
 
@@ -256,6 +542,11 @@ export async function renderStatistics(root) {
       items,
       sessions,
       reviews,
+      dailyActivities,
+      dailyLogs,
+      dailyLogMap: buildLogMap(dailyLogs),
+      dailyOffset: 0,
+      editingDailyId: null,
       dailyGoalMinutes: settings?.daily_goal_minutes ?? 180,
     }
 
@@ -432,6 +723,8 @@ function draw(status, body, state) {
       ${renderBarChart(monthlyBars)}
     </section>
 
+    ${renderDailyActivitiesCard(state, context)}
+
     <section class="card">
       <h2>Ore di studio per materia</h2>
       ${
@@ -568,7 +861,80 @@ function draw(status, body, state) {
   body.querySelectorAll('[data-period]').forEach((btn) =>
     btn.addEventListener('click', () => {
       state.period = btn.dataset.period
+      state.dailyOffset = 0
       draw(status, body, state)
     })
   )
+
+  const redrawPreservingTableScroll = () => {
+    const prevScroll = body.querySelector('#st-da-scroll')?.scrollLeft || 0
+    draw(status, body, state)
+    const nextWrap = body.querySelector('#st-da-scroll')
+    if (nextWrap) nextWrap.scrollLeft = prevScroll
+  }
+
+  body.querySelector('#st-da-prev')?.addEventListener('click', () => {
+    state.dailyOffset += 1
+    draw(status, body, state)
+  })
+  body.querySelector('#st-da-next')?.addEventListener('click', () => {
+    if (state.dailyOffset > 0) state.dailyOffset -= 1
+    draw(status, body, state)
+  })
+  body.querySelector('#st-da-today')?.addEventListener('click', () => {
+    state.dailyOffset = 0
+    draw(status, body, state)
+  })
+
+  body.querySelectorAll('[data-st-da-toggle]').forEach((btn) =>
+    btn.addEventListener('click', async () => {
+      const actId = btn.dataset.stDaToggle
+      const date = btn.dataset.date
+      const nextDone = btn.dataset.done !== '1'
+      try {
+        await setDailyActivityLog(actId, date, nextDone)
+        state.dailyLogs = await listDailyActivityLogs()
+        state.dailyLogMap = buildLogMap(state.dailyLogs)
+        redrawPreservingTableScroll()
+      } catch (err) {
+        alert('Errore: ' + err.message)
+      }
+    })
+  )
+
+  body.querySelectorAll('[data-st-da-edit]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      state.editingDailyId =
+        state.editingDailyId === btn.dataset.stDaEdit ? null : btn.dataset.stDaEdit
+      redrawPreservingTableScroll()
+      body.querySelector('#st-da-edit-form input[name="title"]')?.focus()
+    })
+  )
+
+  body.querySelector('#st-da-edit-cancel')?.addEventListener('click', () => {
+    state.editingDailyId = null
+    redrawPreservingTableScroll()
+  })
+
+  body.querySelector('#st-da-edit-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault()
+    const f = e.target
+    const title = f.elements.title.value.trim()
+    if (!title) return
+    const checked = [...f.querySelectorAll('input[name="st_edit_days"]:checked')].map((x) =>
+      Number(x.value)
+    )
+    try {
+      await updateDailyActivity(f.dataset.id, {
+        title,
+        color: f.elements.color.value || '#7fd6a0',
+        days_of_week: checked.length ? checked : [...ALL_DAYS],
+      })
+      state.editingDailyId = null
+      state.dailyActivities = await listDailyActivities()
+      redrawPreservingTableScroll()
+    } catch (err) {
+      alert('Errore: ' + err.message)
+    }
+  })
 }

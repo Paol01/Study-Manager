@@ -357,6 +357,8 @@ export async function exportAllData() {
     'reviews',
     'annotations',
     'calendar_events',
+    'daily_activities',
+    'daily_activity_logs',
     'settings',
   ]
   const result = {}
@@ -385,6 +387,8 @@ export async function importBackupData(backup) {
     ['reviews', 'id'],
     ['annotations', 'id'],
     ['calendar_events', 'id'],
+    ['daily_activities', 'id'],
+    ['daily_activity_logs', 'id'],
     ['settings', 'user_id'],
   ]
   const restored = {}
@@ -612,5 +616,54 @@ export async function listAllTimetableBlocks() {
       .select('id,semester_id,subject_id,day_of_week,start_minutes,end_minutes,title,color,recurrence')
       .order('day_of_week')
       .order('start_minutes')
+  )
+}
+
+/* --- Attività giornaliere --- */
+
+export async function listDailyActivities() {
+  return check(
+    await supabase
+      .from('daily_activities')
+      .select('id,title,color,days_of_week,is_active,position,created_at')
+      .order('position')
+      .order('created_at')
+  )
+}
+
+export async function addDailyActivity(activity) {
+  return check(await supabase.from('daily_activities').insert(activity).select().single())
+}
+
+export async function updateDailyActivity(id, patch) {
+  return check(
+    await supabase.from('daily_activities').update(patch).eq('id', id).select().single()
+  )
+}
+
+export async function deleteDailyActivity(id) {
+  check(await supabase.from('daily_activities').delete().eq('id', id))
+}
+
+export async function listDailyActivityLogs(fromDate = null, toDate = null) {
+  let query = supabase
+    .from('daily_activity_logs')
+    .select('id,activity_id,log_date,is_done,created_at')
+    .order('log_date', { ascending: false })
+  if (fromDate) query = query.gte('log_date', fromDate)
+  if (toDate) query = query.lte('log_date', toDate)
+  return check(await query)
+}
+
+export async function setDailyActivityLog(activityId, logDate, isDone) {
+  return check(
+    await supabase
+      .from('daily_activity_logs')
+      .upsert(
+        { activity_id: activityId, log_date: logDate, is_done: Boolean(isDone) },
+        { onConflict: 'activity_id,log_date' }
+      )
+      .select()
+      .single()
   )
 }

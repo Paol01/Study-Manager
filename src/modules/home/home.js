@@ -20,11 +20,21 @@ import {
   updateCalendarEvent,
   deleteCalendarEvent,
   listAllTimetableBlocks,
+  listDailyActivities,
+  listDailyActivityLogs,
+  setDailyActivityLog,
   getProfile,
 } from '../../services/database.js'
+import { isActivityScheduledOn, buildLogMap, isLogDone } from '../../utils/daily.js'
 import { buildTree, subjectProgress } from '../../utils/calculations.js'
 import { MESI, toISO } from '../../utils/dates.js'
 import { esc } from '../../utils/html.js'
+import {
+  ANN_KINDS,
+  createAnnotationDraft,
+  annotationEditFormHTML,
+  bindAnnotationEditForm,
+} from '../../utils/annotations.js'
 import { renderCalendar } from '../calendar/calendar.js'
 
 const SECTIONS = [
@@ -35,18 +45,13 @@ const SECTIONS = [
   { id: 'ripassi', label: 'Ripassi', color: '#f7a6a6' },
   { id: 'esami', label: 'Esami', color: '#f4c6aa' },
   { id: 'annotazioni', label: 'Annotazioni', color: '#b8d8f8' },
+  { id: 'attivita-giornaliere', label: 'Attività giornaliere', color: '#a8e6cf' },
   { id: 'statistiche', label: 'Statistiche', color: '#fbfb9c' },
 ]
 
 const PERIOD_PALETTE = ['#c5c9d3', '#5fd0d0', '#4f8cff', '#e0a0dc', '#ffa545', '#7fd6a0', '#ff7b7b', '#ffd23f']
 
 const WEEKDAYS_IT = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato']
-
-const ANN_KINDS = {
-  lesson: 'Lezione',
-  deepen: 'Da approfondire',
-  general: 'Nota',
-}
 
 function todayISO() {
   const d = new Date()
@@ -269,6 +274,7 @@ export async function renderHome(root, session) {
     selectedSemesterId: 'all',
     periodsModalOpen: false,
     dayNoteSubjectId: '',
+    editingAnn: null,
     year: null,
     semesters: [],
     subjects: [],
@@ -280,6 +286,9 @@ export async function renderHome(root, session) {
     annotations: [],
     events: [],
     timetable: [],
+    dailyActivities: [],
+    dailyLogs: [],
+    dailyLogMap: new Map(),
     calCtrl: null,
   }
 
@@ -312,6 +321,8 @@ async function loadAll(root, state) {
     annotations,
     events,
     timetable,
+    dailyActivities,
+    dailyLogs,
   ] = await Promise.all([
     getProfile(userId).catch(() => null),
     getCurrentYear().catch(() => null),
@@ -324,6 +335,8 @@ async function loadAll(root, state) {
     listAnnotations().catch(() => []),
     listCalendarEvents().catch(() => []),
     listAllTimetableBlocks().catch(() => []),
+    listDailyActivities().catch(() => []),
+    listDailyActivityLogs().catch(() => []),
   ])
 
   if (!root.querySelector('#calendar')) return
@@ -343,6 +356,9 @@ async function loadAll(root, state) {
   state.annotations = annotations
   state.events = events.map(parseEventMeta)
   state.timetable = timetable
+  state.dailyActivities = dailyActivities
+  state.dailyLogs = dailyLogs
+  state.dailyLogMap = buildLogMap(dailyLogs)
 
   if (state.selectedSemesterId === 'all' && state.semesters.length === 1) {
     state.selectedSemesterId = state.semesters[0].id
@@ -427,6 +443,9 @@ function getDayMeta(iso, state) {
   const lessons = state.timetable
     .filter((b) => b.day_of_week === dow)
     .sort((a, b) => a.start_minutes - b.start_minutes)
+  const dailyActivities = state.dailyActivities.filter(
+    (a) => isActivityScheduledOn(a, iso) || isLogDone(state.dailyLogMap, a.id, iso)
+  )
 
   return {
     isHoliday: holidays.length > 0,
@@ -440,6 +459,7 @@ function getDayMeta(iso, state) {
     tasks,
     annotations,
     lessons,
+    dailyActivities,
   }
 }
 
@@ -687,8 +707,13 @@ function renderHomeAnnotations(root, state) {
                       <span class="muted">${formatDateShort(a.note_date)}</span>
                       <span class="set-spacer"></span>
                       <button type="button" class="ghost day-mini-btn" data-home-resolve="${a.id}">Risolvi</button>
+                      <button type="button" class="ghost day-mini-btn" data-home-edit-ann="${a.id}" aria-label="Modifica">✎</button>
                     </div>
-                    <p class="home-ann-text">${esc(a.content)}</p>
+                    ${
+                      state.editingAnn?.location === 'home' && state.editingAnn?.id === a.id
+                        ? annotationEditFormHTML(state.editingAnn, state.subjects, state.items, 'home-ann-edit-form')
+                        : `<p class="home-ann-text">${esc(a.content)}</p>`
+                    }
                   </div>`
                   )
                   .join('')}
@@ -712,8 +737,14 @@ function renderHomeAnnotations(root, state) {
                       <span class="badge">${esc(ANN_KINDS[a.kind] || 'Nota')}</span>
                       ${a.program_items?.title ? `<span class="badge">${esc(a.program_items.title)}</span>` : ''}
                       <span class="muted">${formatDateShort(a.note_date)}</span>
+                      <span class="set-spacer"></span>
+                      <button type="button" class="ghost day-mini-btn" data-home-edit-ann="${a.id}" aria-label="Modifica">✎</button>
                     </div>
-                    <p class="home-ann-text">${esc(a.content)}</p>
+                    ${
+                      state.editingAnn?.location === 'home' && state.editingAnn?.id === a.id
+                        ? annotationEditFormHTML(state.editingAnn, state.subjects, state.items, 'home-ann-edit-form')
+                        : `<p class="home-ann-text">${esc(a.content)}</p>`
+                    }
                   </div>`
                   )
                   .join('')}
@@ -734,6 +765,38 @@ function renderHomeAnnotations(root, state) {
       }
     })
   )
+
+  el.querySelectorAll('[data-home-edit-ann]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const target = state.annotations.find((a) => a.id === btn.dataset.homeEditAnn)
+      if (!target) return
+      state.editingAnn =
+        state.editingAnn?.location === 'home' && state.editingAnn?.id === target.id
+          ? null
+          : createAnnotationDraft(target, { location: 'home' })
+      renderHomeAnnotations(root, state)
+      el.querySelector('#home-ann-edit-form textarea')?.focus()
+    })
+  )
+
+  if (state.editingAnn?.location === 'home') {
+    bindAnnotationEditForm(el.querySelector('#home-ann-edit-form'), state.editingAnn, {
+      onSubjectChange: () => renderHomeAnnotations(root, state),
+      onCancel: () => {
+        state.editingAnn = null
+        renderHomeAnnotations(root, state)
+      },
+      onSave: async (id, patch) => {
+        try {
+          await updateAnnotation(id, patch)
+          state.editingAnn = null
+          await loadAll(root, state)
+        } catch (err) {
+          alert('Errore: ' + err.message)
+        }
+      },
+    })
+  }
 }
 
 function renderPeriodsModal(root, state) {
@@ -1114,9 +1177,14 @@ function renderDayDetail(root, state) {
                           ? `<button type="button" class="ghost day-mini-btn" data-day-resolve="${n.id}" data-resolved="${n.is_resolved ? '1' : '0'}">${n.is_resolved ? 'Risolto ✓' : 'Risolvi'}</button>`
                           : ''
                       }
+                      <button type="button" class="ghost day-mini-btn" data-day-edit-ann="${n.id}" aria-label="Modifica">✎</button>
                       <button type="button" class="ghost day-mini-btn" data-day-del-ann="${n.id}" aria-label="Elimina">✕</button>
                     </div>
-                    <p class="day-ann-text">${esc(n.content)}</p>
+                    ${
+                      state.editingAnn?.location === 'day' && state.editingAnn?.id === n.id
+                        ? annotationEditFormHTML(state.editingAnn, state.subjects, state.items, 'day-ann-edit-form')
+                        : `<p class="day-ann-text">${esc(n.content)}</p>`
+                    }
                   </div>`
                   )
                   .join('')}
@@ -1192,8 +1260,46 @@ function renderDayDetail(root, state) {
               : '<p class="muted">Nessun blocco in orario per questo giorno.</p>'
         }
       </div>
+
+      <div class="day-block">
+        <div class="day-ann-head">
+          <h4>8. Attività giornaliere (${meta.dailyActivities.filter((a) => isLogDone(state.dailyLogMap, a.id, iso)).length}/${meta.dailyActivities.length})</h4>
+          <a href="#attivita-giornaliere" class="home-ov-link">Gestisci ›</a>
+        </div>
+        ${
+          meta.dailyActivities.length
+            ? `<ul class="day-list">
+                ${meta.dailyActivities
+                  .map((a) => {
+                    const done = isLogDone(state.dailyLogMap, a.id, iso)
+                    return `
+                      <li class="day-check-item${done ? ' done' : ''}">
+                        <label>
+                          <input type="checkbox" data-day-daily-act="${a.id}" ${done ? 'checked' : ''} />
+                          <span class="dot" style="background:${esc(a.color || '#7fd6a0')}"></span>
+                          <span>${esc(a.title)}</span>
+                        </label>
+                      </li>
+                    `
+                  })
+                  .join('')}
+              </ul>`
+            : '<p class="muted">Nessuna attività giornaliera per questo giorno.</p>'
+        }
+      </div>
     </div>
   `
+
+  el.querySelectorAll('[data-day-daily-act]').forEach((cb) =>
+    cb.addEventListener('change', async () => {
+      try {
+        await setDailyActivityLog(cb.dataset.dayDailyAct, iso, cb.checked)
+        await loadAll(root, state)
+      } catch (err) {
+        alert('Errore: ' + err.message)
+      }
+    })
+  )
 
   el.querySelectorAll('[data-day-task]').forEach((cb) =>
     cb.addEventListener('change', async () => {
@@ -1225,11 +1331,44 @@ function renderDayDetail(root, state) {
     })
   )
 
+  el.querySelectorAll('[data-day-edit-ann]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const target = state.annotations.find((a) => a.id === btn.dataset.dayEditAnn)
+      if (!target) return
+      state.editingAnn =
+        state.editingAnn?.location === 'day' && state.editingAnn?.id === target.id
+          ? null
+          : createAnnotationDraft(target, { location: 'day' })
+      renderDayDetail(root, state)
+      el.querySelector('#day-ann-edit-form textarea')?.focus()
+    })
+  )
+
+  if (state.editingAnn?.location === 'day') {
+    bindAnnotationEditForm(el.querySelector('#day-ann-edit-form'), state.editingAnn, {
+      onSubjectChange: () => renderDayDetail(root, state),
+      onCancel: () => {
+        state.editingAnn = null
+        renderDayDetail(root, state)
+      },
+      onSave: async (id, patch) => {
+        try {
+          await updateAnnotation(id, patch)
+          state.editingAnn = null
+          await loadAll(root, state)
+        } catch (err) {
+          alert('Errore: ' + err.message)
+        }
+      },
+    })
+  }
+
   el.querySelectorAll('[data-day-del-ann]').forEach((btn) =>
     btn.addEventListener('click', async () => {
       if (!confirm('Eliminare questa annotazione?')) return
       try {
         await deleteAnnotation(btn.dataset.dayDelAnn)
+        if (state.editingAnn?.id === btn.dataset.dayDelAnn) state.editingAnn = null
         await loadAll(root, state)
       } catch (err) {
         alert('Errore: ' + err.message)

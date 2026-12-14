@@ -9,12 +9,12 @@ import {
 } from '../../services/database.js'
 import { MESI, toISO } from '../../utils/dates.js'
 import { esc } from '../../utils/html.js'
-
-const KINDS = {
-  lesson: 'Lezione',
-  deepen: 'Da approfondire',
-  general: 'Nota',
-}
+import {
+  ANN_KINDS as KINDS,
+  createAnnotationDraft,
+  annotationEditFormHTML,
+  bindAnnotationEditForm,
+} from '../../utils/annotations.js'
 
 function todayISO() {
   const d = new Date()
@@ -56,6 +56,7 @@ export async function renderAnnotations(root) {
       filterDate: '',
       filterSource: 'all',
       formSubjectId: '',
+      editing: null,
       error: '',
     }
     await reload(state)
@@ -245,23 +246,30 @@ function draw(status, body, state) {
                         }
                         ${
                           e.source === 'annotation'
-                            ? `<button type="button" class="ghost" data-ann-del="${e.id}" aria-label="Elimina">✕</button>`
+                            ? `<button type="button" class="ghost" data-ann-edit="${e.id}" aria-label="Modifica">✎</button>
+                               <button type="button" class="ghost" data-ann-del="${e.id}" aria-label="Elimina">✕</button>`
                             : ''
                         }
                       </div>
                       ${
-                        e.itemTitles.length
-                          ? `<div class="muted ann-topics">Argomenti: ${e.itemTitles.map(esc).join(', ')}</div>`
-                          : ''
-                      }
-                      ${
-                        e.source === 'annotation'
-                          ? `<p class="ann-text">${esc(e.content)}</p>`
-                          : `<div class="ann-ses-notes">
-                               ${e.difficulties ? `<p><strong>Difficoltà:</strong> ${esc(e.difficulties)}</p>` : ''}
-                               ${e.to_review ? `<p><strong>Da rivedere:</strong> ${esc(e.to_review)}</p>` : ''}
-                               ${e.notes ? `<p><strong>Osservazioni:</strong> ${esc(e.notes)}</p>` : ''}
-                             </div>`
+                        e.source === 'annotation' && state.editing?.id === e.id
+                          ? annotationEditFormHTML(state.editing, state.subjects, state.items, 'ann-edit-form')
+                          : `
+                            ${
+                              e.itemTitles.length
+                                ? `<div class="muted ann-topics">Argomenti: ${e.itemTitles.map(esc).join(', ')}</div>`
+                                : ''
+                            }
+                            ${
+                              e.source === 'annotation'
+                                ? `<p class="ann-text">${esc(e.content)}</p>`
+                                : `<div class="ann-ses-notes">
+                                     ${e.difficulties ? `<p><strong>Difficoltà:</strong> ${esc(e.difficulties)}</p>` : ''}
+                                     ${e.to_review ? `<p><strong>Da rivedere:</strong> ${esc(e.to_review)}</p>` : ''}
+                                     ${e.notes ? `<p><strong>Osservazioni:</strong> ${esc(e.notes)}</p>` : ''}
+                                   </div>`
+                            }
+                          `
                       }
                     </article>
                   `
@@ -338,11 +346,45 @@ function draw(status, body, state) {
     })
   )
 
+  body.querySelectorAll('[data-ann-edit]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const target = state.annotations.find((a) => a.id === btn.dataset.annEdit)
+      if (!target) return
+      state.editing =
+        state.editing?.id === target.id ? null : createAnnotationDraft(target)
+      draw(status, body, state)
+      body.querySelector('#ann-edit-form textarea')?.focus()
+    })
+  )
+
+  if (state.editing) {
+    bindAnnotationEditForm(body.querySelector('#ann-edit-form'), state.editing, {
+      onSubjectChange: () => draw(status, body, state),
+      onCancel: () => {
+        state.editing = null
+        draw(status, body, state)
+      },
+      onSave: async (id, patch) => {
+        try {
+          await updateAnnotation(id, patch)
+          state.editing = null
+          await reload(state)
+          updateStatus(status, state)
+          draw(status, body, state)
+        } catch (err) {
+          state.error = 'Errore: ' + err.message
+          draw(status, body, state)
+        }
+      },
+    })
+  }
+
   body.querySelectorAll('[data-ann-del]').forEach((btn) =>
     btn.addEventListener('click', async () => {
       if (!confirm('Eliminare questa annotazione?')) return
       try {
         await deleteAnnotation(btn.dataset.annDel)
+        if (state.editing?.id === btn.dataset.annDel) state.editing = null
         await reload(state)
         updateStatus(status, state)
         draw(status, body, state)
