@@ -196,15 +196,18 @@ function effectivePreparationScore(subjItems, subjSessions, subjReviews) {
 
 function renderBarChart(bars, goalMins = 0) {
   const maxMins = Math.max(goalMins || 0, ...bars.map((b) => b.minutes), 60)
+  const goalPct = goalMins > 0 ? Math.min(100, Math.round((goalMins / maxMins) * 100)) : 0
   return `
     <div class="st-chart">
       ${bars
         .map((b) => {
           const pct = Math.round((b.minutes / maxMins) * 100)
+          const reached = goalMins > 0 && b.minutes >= goalMins
           return `
-            <div class="st-bar-col" title="${esc(b.label)}: ${formatHours(b.minutes)} (${b.minutes} min)">
+            <div class="st-bar-col${b.isCurrent ? ' is-current' : ''}${reached ? ' is-goal' : ''}" title="${esc(b.label)}: ${formatHours(b.minutes)} (${b.minutes} min)">
               <span class="st-bar-val">${b.minutes ? formatHours(b.minutes) : ''}</span>
               <div class="st-bar-track">
+                ${goalPct > 0 ? `<span class="st-bar-goal" style="bottom:${goalPct}%"></span>` : ''}
                 <div class="st-bar-fill" style="height:${pct}%"></div>
               </div>
               <span class="st-bar-lbl">${esc(b.shortLabel)}</span>
@@ -308,11 +311,11 @@ function renderDailyActivitiesCard(state, context) {
   if (!activities.length && !state.dailyActivities.length) {
     return `
       <section class="card st-da-card">
-        <div class="day-ann-head">
+        <div class="home-ov-head">
           <h2>Attività giornaliere</h2>
           <a href="#attivita-giornaliere" class="home-ov-link">Configura attività ›</a>
         </div>
-        <p class="muted">Nessuna attività giornaliera configurata. Aggiungine una nella sezione <a href="#attivita-giornaliere">Attività giornaliere</a> per tracciarne lo svolgimento giorno per giorno.</p>
+        <p class="muted st-empty">Nessuna attività giornaliera configurata. Aggiungine una nella sezione <a href="#attivita-giornaliere">Attività giornaliere</a> per tracciarne lo svolgimento giorno per giorno.</p>
       </section>
     `
   }
@@ -487,18 +490,28 @@ function renderDailyActivitiesCard(state, context) {
 
 export async function renderStatistics(root) {
   root.innerHTML = `
-    <main>
-      <header class="topbar">
-        <a href="#home" class="back">‹ Home</a>
-        <strong>Statistiche</strong>
-        <span></span>
-      </header>
-      <p id="st-status" class="muted">Caricamento…</p>
-      <div id="st-body"></div>
+    <main class="st-page">
+      <div class="bento-grid">
+        <section class="card bento-hero st-hero">
+          <div class="bento-hero-inner">
+            <div class="bento-hero-left">
+              <div class="bento-date-badge st-hero-badge">STAT<span>ISTICHE</span></div>
+              <div class="bento-hero-sub">
+                <span id="st-status" class="muted">Caricamento…</span>
+                <span id="st-context" class="muted"></span>
+              </div>
+            </div>
+            <div id="st-periods-slot"></div>
+          </div>
+        </section>
+        <div id="st-body" class="st-body"></div>
+      </div>
     </main>
   `
 
   const status = root.querySelector('#st-status')
+  const contextEl = root.querySelector('#st-context')
+  const periodsSlot = root.querySelector('#st-periods-slot')
   const body = root.querySelector('#st-body')
 
   try {
@@ -550,13 +563,13 @@ export async function renderStatistics(root) {
       dailyGoalMinutes: settings?.daily_goal_minutes ?? 180,
     }
 
-    draw(status, body, state)
+    draw(status, contextEl, periodsSlot, body, state)
   } catch (err) {
     status.textContent = 'Errore: ' + err.message
   }
 }
 
-function draw(status, body, state) {
+function draw(status, contextEl, periodsSlot, body, state) {
   const context = {
     year: state.currentYear,
     semester: state.currentSemester,
@@ -590,7 +603,28 @@ function draw(status, body, state) {
     ? (ratedSes.reduce((sum, s) => sum + s.comprehension_rating, 0) / ratedSes.length).toFixed(1)
     : '—'
 
-  status.textContent = `${PERIODS.find((p) => p.id === state.period)?.label || ''} · ${filteredSessions.length} sessioni · ${formatHours(totalMinutes)}`
+  const periodLabel = PERIODS.find((p) => p.id === state.period)?.label || ''
+  status.textContent = `${periodLabel} · ${filteredSessions.length} sessioni · ${formatHours(totalMinutes)}`
+  const ctxParts = []
+  if (state.currentYear?.label) ctxParts.push(`Anno ${state.currentYear.label}`)
+  if (state.currentSemester?.name) ctxParts.push(state.currentSemester.name)
+  contextEl.textContent = ctxParts.length ? `• ${ctxParts.join(' · ')}` : ''
+
+  periodsSlot.innerHTML = `
+    <div class="bento-nav-pill st-periods" role="group" aria-label="Periodo">
+      ${PERIODS.map(
+        (p) =>
+          `<button type="button" class="bento-nav-item st-period-btn${p.id === state.period ? ' active' : ''}" data-period="${p.id}">${p.label}</button>`
+      ).join('')}
+    </div>
+  `
+  periodsSlot.querySelectorAll('[data-period]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      state.period = btn.dataset.period
+      state.dailyOffset = 0
+      draw(status, contextEl, periodsSlot, body, state)
+    })
+  )
 
   // Ore per materia
   const minsBySubject = new Map()
@@ -600,6 +634,9 @@ function draw(status, body, state) {
     else minsBySubject.set(s.subject_id, (minsBySubject.get(s.subject_id) || 0) + (s.duration_minutes || 0))
   }
   const maxSubjMins = Math.max(noSubjMins, ...minsBySubject.values(), 1)
+  const subjectsByTime = [...visibleSubjects].sort(
+    (a, b) => (minsBySubject.get(b.id) || 0) - (minsBySubject.get(a.id) || 0)
+  )
 
   // Tempo per tipologia di attività
   const activityStats = new Map()
@@ -624,11 +661,13 @@ function draw(status, body, state) {
       label: formatDateShort(iso),
       shortLabel: dayNames[d.getDay()],
       minutes: mins,
+      isCurrent: iso === today,
     }
   })
 
   // Andamento mensile (ultimi 6 mesi)
   const now = new Date()
+  const currentMonthPrefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
   const monthlyBars = Array.from({ length: 6 }, (_, idx) => {
     const dt = new Date(now.getFullYear(), now.getMonth() - (5 - idx), 1)
     const prefix = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`
@@ -639,6 +678,7 @@ function draw(status, body, state) {
       label: `${MESI[dt.getMonth()]} ${dt.getFullYear()}`,
       shortLabel: MESI[dt.getMonth()].slice(0, 3),
       minutes: mins,
+      isCurrent: prefix === currentMonthPrefix,
     }
   })
 
@@ -662,9 +702,12 @@ function draw(status, body, state) {
     if (s.comprehension_rating != null && s.comprehension_rating <= 2) {
       for (const si of s.session_items || []) {
         if (si.program_items?.title) {
+          const sid = s.subject_id || ''
           difficultItemMap.set(si.program_item_id, {
             title: si.program_items.title,
-            subject: s.subjects?.name || '',
+            subject: s.subjects?.name || subjectMap.get(sid)?.name || '',
+            subjectId: sid,
+            color: s.subjects?.color || subjectMap.get(sid)?.color || '#ff6b5e',
             reason: `Comprensione ${s.comprehension_rating}/5`,
           })
         }
@@ -673,217 +716,275 @@ function draw(status, body, state) {
   }
   for (const r of state.reviews) {
     if (r.status === 'completed' && r.rating != null && r.rating <= 2 && r.program_items?.title) {
+      const sid = r.program_items?.subject_id || ''
       difficultItemMap.set(r.program_item_id, {
         title: r.program_items.title,
-        subject: r.program_items.subjects?.name || '',
+        subject: r.program_items.subjects?.name || subjectMap.get(sid)?.name || '',
+        subjectId: sid,
+        color: r.program_items.subjects?.color || subjectMap.get(sid)?.color || '#ff6b5e',
         reason: `Ripasso ${r.rating}/5`,
       })
     }
   }
   const difficultItems = [...difficultItemMap.values()].slice(0, 8)
 
-  body.innerHTML = `
-    <div class="st-periods" role="group" aria-label="Periodo">
-      ${PERIODS.map(
-        (p) =>
-          `<button type="button" class="${p.id === state.period ? '' : 'ghost'}" data-period="${p.id}">${p.label}</button>`
-      ).join('')}
-    </div>
+  const avgCompPct = avgComprehension === '—' ? 0 : Math.round((Number(avgComprehension) / 5) * 100)
+  const dailyGoalPct =
+    state.period === 'day' && state.dailyGoalMinutes > 0
+      ? Math.min(100, Math.round((totalMinutes / state.dailyGoalMinutes) * 100))
+      : null
 
+  body.innerHTML = `
     <div class="st-kpis">
       <div class="card st-kpi">
-        <span class="muted">Ore di studio</span>
+        <div class="st-kpi-head">
+          <span class="muted">Ore di studio</span>
+          <span class="badge">${filteredSessions.length} sessioni</span>
+        </div>
         <strong>${formatHours(totalMinutes)}</strong>
-        <small class="muted">${filteredSessions.length} sessioni</small>
+        ${
+          dailyGoalPct != null
+            ? `<div class="bento-progress-track"><div class="bento-progress-fill" style="width:${dailyGoalPct}%"></div></div>
+               <small class="muted">${dailyGoalPct}% dell'obiettivo (${formatHours(state.dailyGoalMinutes)})</small>`
+            : `<small class="muted">Nel periodo: ${esc(periodLabel.toLowerCase())}</small>`
+        }
       </div>
+
       <div class="card st-kpi">
-        <span class="muted">Costanza</span>
+        <div class="st-kpi-head">
+          <span class="muted">Costanza</span>
+          <span class="badge">Serie ${streak.current} g</span>
+        </div>
         <strong>${activeDates.size} g</strong>
-        <small class="muted">Serie attuale: ${streak.current} g · Record: ${streak.best} g</small>
+        <small class="muted">Record personale: ${streak.best} g</small>
       </div>
+
       <div class="card st-kpi">
-        <span class="muted">Ripassi</span>
+        <div class="st-kpi-head">
+          <span class="muted">Ripassi</span>
+          <a href="#ripassi" class="home-ov-link">Apri ›</a>
+        </div>
         <strong>${completedReviews.length} svolti</strong>
         <small class="${overdueReviews.length ? 'st-warn' : 'muted'}">${overdueReviews.length} in ritardo</small>
       </div>
+
       <div class="card st-kpi">
-        <span class="muted">Comprensione media</span>
+        <div class="st-kpi-head">
+          <span class="muted">Comprensione media</span>
+          <span class="badge">${ratedSes.length} valutazioni</span>
+        </div>
         <strong>${avgComprehension === '—' ? '—' : `${avgComprehension}/5`}</strong>
-        <small class="muted">su ${ratedSes.length} valutazioni</small>
+        <div class="bento-progress-track"><div class="bento-progress-fill" style="width:${avgCompPct}%"></div></div>
       </div>
     </div>
 
-    <section class="card">
-      <h2>Andamento ultimi 7 giorni</h2>
-      ${renderBarChart(weeklyBars, state.dailyGoalMinutes)}
-    </section>
+    <div class="st-charts-row">
+      <section class="card st-panel">
+        <div class="home-ov-head">
+          <h2>Andamento ultimi 7 giorni</h2>
+          ${state.dailyGoalMinutes ? `<span class="badge">Obiettivo ${formatHours(state.dailyGoalMinutes)}/g</span>` : ''}
+        </div>
+        ${renderBarChart(weeklyBars, state.dailyGoalMinutes)}
+      </section>
 
-    <section class="card">
-      <h2>Andamento mensile (ultimi 6 mesi)</h2>
-      ${renderBarChart(monthlyBars)}
-    </section>
+      <section class="card st-panel">
+        <div class="home-ov-head">
+          <h2>Andamento mensile</h2>
+          <span class="badge">Ultimi 6 mesi</span>
+        </div>
+        ${renderBarChart(monthlyBars)}
+      </section>
+
+      <section class="card st-panel">
+        <div class="home-ov-head">
+          <h2>Tipologia di attività</h2>
+          <a href="#sessioni" class="home-ov-link">Sessioni ›</a>
+        </div>
+        ${
+          activityEntries.length
+            ? `<div class="st-bars-list">
+                ${activityEntries
+                  .map(([label, v]) => {
+                    const pct = Math.round((v.mins / maxActMins) * 100)
+                    return `
+                      <div class="st-hrow st-hrow-tile">
+                        <span class="st-hlabel" title="${esc(label)}">${esc(label)}</span>
+                        <span class="badge">${v.count}</span>
+                        <div class="pb"><i style="width:${pct}%;background:var(--home-accent)"></i></div>
+                        <span class="st-hval">${formatHours(v.mins)}</span>
+                      </div>
+                    `
+                  })
+                  .join('')}
+              </div>`
+            : '<p class="muted st-empty">Nessuna attività classificata nelle sessioni del periodo.</p>'
+        }
+      </section>
+    </div>
 
     ${renderDailyActivitiesCard(state, context)}
 
-    <section class="card">
-      <h2>Ore di studio per materia</h2>
-      ${
-        visibleSubjects.length || noSubjMins
-          ? `<div class="stack">
-              ${visibleSubjects
-                .map((s) => {
-                  const mins = minsBySubject.get(s.id) || 0
-                  const pct = Math.round((mins / maxSubjMins) * 100)
-                  return `
-                    <div class="st-hrow">
-                      <span class="dot" style="background:${esc(s.color)}"></span>
-                      <span class="st-hlabel">${esc(s.name)}</span>
-                      <div class="pb"><i style="width:${pct}%;background:${esc(s.color)}"></i></div>
-                      <span class="st-hval">${formatHours(mins)}</span>
-                    </div>
-                  `
-                })
-                .join('')}
-              ${
-                noSubjMins
-                  ? `<div class="st-hrow">
-                       <span class="dot" style="background:var(--muted)"></span>
-                       <span class="st-hlabel">Sessioni libere</span>
-                       <div class="pb"><i style="width:${Math.round((noSubjMins / maxSubjMins) * 100)}%;background:var(--muted)"></i></div>
-                       <span class="st-hval">${formatHours(noSubjMins)}</span>
-                     </div>`
-                  : ''
-              }
-            </div>`
-          : '<p class="muted">Nessuna materia disponibile.</p>'
-      }
-    </section>
-
-    <section class="card">
-      <h2>Programma vs Preparazione effettiva</h2>
-      <p class="muted">Il completamento del programma indica gli argomenti affrontati; la preparazione effettiva combina padronanza, esercitazione e valutazioni di sessioni e ripassi.</p>
-      ${
-        visibleSubjects.length
-          ? `<div class="stack">
-              ${visibleSubjects
-                .map((s) => {
-                  const sItems = state.items.filter((i) => i.subject_id === s.id)
-                  const progPct = subjectProgress(buildTree(sItems))
-                  const sSessions = allCompletedSessions.filter((x) => x.subject_id === s.id)
-                  const sReviews = state.reviews.filter(
-                    (r) => r.status === 'completed' && r.program_items?.subject_id === s.id
-                  )
-                  const prepPct = effectivePreparationScore(sItems, sSessions, sReviews)
-                  return `
-                    <div class="st-prep-card">
-                      <div class="st-prep-head">
-                        <span class="dot" style="background:${esc(s.color)}"></span>
-                        <strong>${esc(s.name)}</strong>
-                      </div>
-                      <div class="st-prep-bars">
-                        <div class="st-hrow">
-                          <span class="muted st-sub-lbl">Programma</span>
-                          <div class="pb"><i style="width:${progPct ?? 0}%;background:${pctColor(progPct ?? 0)}"></i></div>
-                          <span class="st-hval">${progPct != null ? progPct + '%' : '—'}</span>
-                        </div>
-                        <div class="st-hrow">
-                          <span class="muted st-sub-lbl">Preparazione</span>
-                          <div class="pb"><i style="width:${prepPct ?? 0}%;background:${pctColor(prepPct ?? 0)}"></i></div>
-                          <span class="st-hval">${prepPct != null ? prepPct + '%' : '—'}</span>
-                        </div>
-                      </div>
-                    </div>
-                  `
-                })
-                .join('')}
-            </div>`
-          : '<p class="muted">Nessuna materia configurata.</p>'
-      }
-    </section>
-
-    <section class="card">
-      <h2>Tempo per tipologia di attività</h2>
-      ${
-        activityEntries.length
-          ? `<div class="stack">
-              ${activityEntries
-                .map(([label, v]) => {
-                  const pct = Math.round((v.mins / maxActMins) * 100)
-                  return `
-                    <div class="st-hrow">
-                      <span class="st-hlabel">${esc(label)} (${v.count})</span>
-                      <div class="pb"><i style="width:${pct}%"></i></div>
-                      <span class="st-hval">${formatHours(v.mins)}</span>
-                    </div>
-                  `
-                })
-                .join('')}
-            </div>`
-          : '<p class="muted">Nessuna attività classificata nelle sessioni del periodo.</p>'
-      }
-    </section>
-
-    <div class="st-two-col">
-      <section class="card">
-        <h2>Argomenti trascurati</h2>
+    <div class="st-subjects-row">
+      <section class="card st-panel">
+        <div class="home-ov-head">
+          <h2>Ore di studio per materia</h2>
+          <span class="badge">${visibleSubjects.length} materie</span>
+        </div>
         ${
-          neglectedItems.length
-            ? `<ul class="st-list">
-                ${neglectedItems
-                  .map((i) => {
-                    const subj = subjectMap.get(i.subject_id)
-                    return `<li><strong>${esc(i.title)}</strong>${subj ? ` <span class="muted">· ${esc(subj.name)}</span>` : ''}</li>`
+          subjectsByTime.length || noSubjMins
+            ? `<div class="st-bars-list">
+                ${subjectsByTime
+                  .map((s) => {
+                    const mins = minsBySubject.get(s.id) || 0
+                    const pct = Math.round((mins / maxSubjMins) * 100)
+                    return `
+                      <div class="st-hrow st-hrow-tile">
+                        <span class="dot" style="background:${esc(s.color)}"></span>
+                        <span class="st-hlabel" title="${esc(s.name)}">${esc(s.name)}</span>
+                        <div class="pb"><i style="width:${pct}%;background:${esc(s.color)}"></i></div>
+                        <span class="st-hval">${formatHours(mins)}</span>
+                      </div>
+                    `
                   })
                   .join('')}
-              </ul>`
-            : '<p class="muted">Nessun argomento trascurato rilevato.</p>'
+                ${
+                  noSubjMins
+                    ? `<div class="st-hrow st-hrow-tile">
+                         <span class="dot" style="background:var(--muted)"></span>
+                         <span class="st-hlabel">Sessioni libere</span>
+                         <div class="pb"><i style="width:${Math.round((noSubjMins / maxSubjMins) * 100)}%;background:var(--muted)"></i></div>
+                         <span class="st-hval">${formatHours(noSubjMins)}</span>
+                       </div>`
+                    : ''
+                }
+              </div>`
+            : '<p class="muted st-empty">Nessuna materia disponibile.</p>'
         }
       </section>
 
-      <section class="card">
-        <h2>Argomenti difficili</h2>
+      <section class="card st-panel">
+        <div class="home-ov-head">
+          <h2>Programma vs Preparazione effettiva</h2>
+          <a href="#programma" class="home-ov-link">Programma ›</a>
+        </div>
+        <p class="muted st-panel-desc">Il completamento del programma indica gli argomenti affrontati; la preparazione effettiva combina padronanza, esercitazione e valutazioni di sessioni e ripassi.</p>
+        ${
+          visibleSubjects.length
+            ? `<div class="st-prep-grid">
+                ${visibleSubjects
+                  .map((s) => {
+                    const sItems = state.items.filter((i) => i.subject_id === s.id)
+                    const progPct = subjectProgress(buildTree(sItems))
+                    const sSessions = allCompletedSessions.filter((x) => x.subject_id === s.id)
+                    const sReviews = state.reviews.filter(
+                      (r) => r.status === 'completed' && r.program_items?.subject_id === s.id
+                    )
+                    const prepPct = effectivePreparationScore(sItems, sSessions, sReviews)
+                    return `
+                      <div class="st-prep-card" style="--c:${esc(s.color)}">
+                        <div class="st-prep-head">
+                          <span class="dot" style="background:${esc(s.color)}"></span>
+                          <a href="#programma/${s.id}" class="st-prep-link" title="${esc(s.name)}">${esc(s.name)}</a>
+                        </div>
+                        <div class="st-prep-bars">
+                          <div class="st-hrow">
+                            <span class="muted st-sub-lbl">Programma</span>
+                            <div class="pb"><i style="width:${progPct ?? 0}%;background:${pctColor(progPct ?? 0)}"></i></div>
+                            <span class="st-hval">${progPct != null ? progPct + '%' : '—'}</span>
+                          </div>
+                          <div class="st-hrow">
+                            <span class="muted st-sub-lbl">Preparazione</span>
+                            <div class="pb"><i style="width:${prepPct ?? 0}%;background:${pctColor(prepPct ?? 0)}"></i></div>
+                            <span class="st-hval">${prepPct != null ? prepPct + '%' : '—'}</span>
+                          </div>
+                        </div>
+                      </div>
+                    `
+                  })
+                  .join('')}
+              </div>`
+            : '<p class="muted st-empty">Nessuna materia configurata.</p>'
+        }
+      </section>
+    </div>
+
+    <div class="st-two-col">
+      <section class="card st-panel">
+        <div class="home-ov-head">
+          <h2>Argomenti trascurati</h2>
+          <span class="badge">${neglectedItems.length}</span>
+        </div>
+        ${
+          neglectedItems.length
+            ? `<div class="st-focus-grid">
+                ${neglectedItems
+                  .map((i) => {
+                    const subj = subjectMap.get(i.subject_id)
+                    const statusLbl = i.status === 'in_progress' ? 'In corso' : 'Non iniziato'
+                    return `
+                      <a href="#programma/${i.subject_id}" class="home-ov-item st-focus-item">
+                        <span class="dot" style="background:${esc(subj?.color || 'var(--home-accent)')}"></span>
+                        <div class="home-ov-main">
+                          <strong>${esc(i.title)}</strong>
+                          ${subj ? `<small class="muted">${esc(subj.name)}</small>` : ''}
+                        </div>
+                        <span class="badge home-ov-badge">${statusLbl}</span>
+                      </a>
+                    `
+                  })
+                  .join('')}
+              </div>`
+            : '<p class="muted st-empty">Nessun argomento trascurato rilevato.</p>'
+        }
+      </section>
+
+      <section class="card st-panel">
+        <div class="home-ov-head">
+          <h2>Argomenti difficili</h2>
+          <span class="badge">${difficultItems.length}</span>
+        </div>
         ${
           difficultItems.length
-            ? `<ul class="st-list">
+            ? `<div class="st-focus-grid">
                 ${difficultItems
                   .map(
-                    (d) =>
-                      `<li><strong>${esc(d.title)}</strong> <span class="muted">· ${d.subject ? `${esc(d.subject)} · ` : ''}${esc(d.reason)}</span></li>`
+                    (d) => `
+                      <a href="${d.subjectId ? `#programma/${d.subjectId}` : '#annotazioni'}" class="home-ov-item st-focus-item">
+                        <span class="dot" style="background:${esc(d.color)}"></span>
+                        <div class="home-ov-main">
+                          <strong>${esc(d.title)}</strong>
+                          ${d.subject ? `<small class="muted">${esc(d.subject)}</small>` : ''}
+                        </div>
+                        <span class="badge home-ov-badge st-warn-badge">${esc(d.reason)}</span>
+                      </a>
+                    `
                   )
                   .join('')}
-              </ul>`
-            : '<p class="muted">Nessun argomento critico segnalato (valutazione ≤ 2).</p>'
+              </div>`
+            : '<p class="muted st-empty">Nessun argomento critico segnalato (valutazione ≤ 2).</p>'
         }
       </section>
     </div>
   `
 
-  body.querySelectorAll('[data-period]').forEach((btn) =>
-    btn.addEventListener('click', () => {
-      state.period = btn.dataset.period
-      state.dailyOffset = 0
-      draw(status, body, state)
-    })
-  )
-
   const redrawPreservingTableScroll = () => {
     const prevScroll = body.querySelector('#st-da-scroll')?.scrollLeft || 0
-    draw(status, body, state)
+    draw(status, contextEl, periodsSlot, body, state)
     const nextWrap = body.querySelector('#st-da-scroll')
     if (nextWrap) nextWrap.scrollLeft = prevScroll
   }
 
   body.querySelector('#st-da-prev')?.addEventListener('click', () => {
     state.dailyOffset += 1
-    draw(status, body, state)
+    draw(status, contextEl, periodsSlot, body, state)
   })
   body.querySelector('#st-da-next')?.addEventListener('click', () => {
     if (state.dailyOffset > 0) state.dailyOffset -= 1
-    draw(status, body, state)
+    draw(status, contextEl, periodsSlot, body, state)
   })
   body.querySelector('#st-da-today')?.addEventListener('click', () => {
     state.dailyOffset = 0
-    draw(status, body, state)
+    draw(status, contextEl, periodsSlot, body, state)
   })
 
   body.querySelectorAll('[data-st-da-toggle]').forEach((btn) =>

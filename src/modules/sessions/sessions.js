@@ -160,18 +160,31 @@ function buildSuggestions(subjects, items, exams, sessions, dismissed) {
 
 export async function renderSessions(root) {
   root.innerHTML = `
-    <main>
-      <header class="topbar">
-        <a href="#home" class="back">‹ Home</a>
-        <strong>Sessioni</strong>
-        <span></span>
-      </header>
-      <p id="ses-status" class="muted">Caricamento…</p>
-      <div id="ses-body"></div>
+    <main class="ses-page">
+      <div class="bento-grid">
+        <section class="card bento-hero ses-hero">
+          <div class="bento-hero-inner">
+            <div class="bento-hero-left">
+              <div class="bento-date-badge ses-hero-badge">SESS<span>IONI</span></div>
+              <div class="bento-hero-sub">
+                <span id="ses-status" class="muted">Caricamento…</span>
+              </div>
+            </div>
+            <div class="pill stats ses-hero-stats" id="ses-hero-stats">
+              <span><strong>0</strong> svolte</span>
+              <span><strong>0 min</strong> totali</span>
+              <span><strong>0</strong> programmate</span>
+              <span><strong>Pronto</strong> timer</span>
+            </div>
+          </div>
+        </section>
+        <div id="ses-body" class="ses-body"></div>
+      </div>
     </main>
   `
 
   const status = root.querySelector('#ses-status')
+  const heroStats = root.querySelector('#ses-hero-stats')
   const body = root.querySelector('#ses-body')
 
   try {
@@ -189,8 +202,8 @@ export async function renderSessions(root) {
       tickTimer: null,
     }
     await reloadData(state)
-    updateStatusLine(status, state)
-    draw(status, body, state)
+    updateStatusLine(status, heroStats, state)
+    draw(status, heroStats, body, state)
   } catch (err) {
     status.textContent = 'Errore: ' + err.message
   }
@@ -213,11 +226,27 @@ async function reloadData(state) {
   if (!state.plannedSubjectId && subjects.length) state.plannedSubjectId = subjects[0].id
 }
 
-function updateStatusLine(status, state) {
+function updateStatusLine(status, heroStats, state) {
   const completed = state.sessions.filter((s) => s.status === 'completed')
   const totalMins = completed.reduce((sum, s) => sum + (s.duration_minutes || 0), 0)
   const plannedCount = state.sessions.filter((s) => s.status === 'planned').length
   status.textContent = `${completed.length} svolte (${formatDuration(totalMins)}) · ${plannedCount} programmate`
+  if (heroStats) {
+    const timerState =
+      state.active?.status === 'running'
+        ? 'In corso'
+        : state.active?.status === 'paused'
+          ? 'In pausa'
+          : state.active?.status === 'summary'
+            ? 'Riepilogo'
+            : 'Pronto'
+    heroStats.innerHTML = `
+      <span><strong>${completed.length}</strong> svolte</span>
+      <span><strong>${formatDuration(totalMins)}</strong> totali</span>
+      <span><strong>${plannedCount}</strong> programmate</span>
+      <span><strong>${timerState}</strong> timer</span>
+    `
+  }
 }
 
 function startTimerState({ plannedId = null, mode = 'guided', subjectId = null, itemIds = [], activityTypes = [], notes = '' }) {
@@ -250,12 +279,12 @@ function renderActiveSectionHTML(state) {
     const subjItems = state.items.filter((i) => i.subject_id === state.guidedSubjectId)
 
     return `
-      <section class="card">
-        <div class="ses-start-head">
+      <section class="card ses-panel ses-start-card">
+        <div class="home-ov-head">
           <h2>Nuova sessione</h2>
-          <button type="button" class="ghost" id="ses-start-free">Avvio rapido (sessione libera)</button>
+          <button type="button" class="ghost day-mini-btn" id="ses-start-free">Avvio rapido (libera)</button>
         </div>
-        <form id="ses-guided-form" class="stack">
+        <form id="ses-guided-form" class="stack ses-guided-form">
           <select name="subject_id" id="ses-guided-subject" aria-label="Materia">${subjOptions}</select>
           ${
             subjItems.length
@@ -289,7 +318,7 @@ function renderActiveSectionHTML(state) {
               ).join('')}
             </div>
           </div>
-          <button type="submit">Avvia sessione guidata</button>
+          <button type="submit" class="bento-primary-btn">Avvia sessione guidata</button>
         </form>
       </section>
     `
@@ -427,7 +456,7 @@ function renderActiveSectionHTML(state) {
         <textarea name="notes" rows="2" placeholder="Annotazioni sulla sessione (facoltativo)">${esc(active.notes || '')}</textarea>
 
         <div class="row">
-          <button type="submit">Salva sessione</button>
+          <button type="submit" class="bento-primary-btn">Salva sessione</button>
           <button type="button" class="ghost" id="ses-back-timer">Riprendi timer</button>
           <button type="button" class="ghost" id="ses-discard">Scarta</button>
         </div>
@@ -447,9 +476,12 @@ function renderSuggestionsHTML(state) {
   if (!suggestions.length) return ''
 
   return `
-    <section class="card">
-      <h2>Sessioni suggerite</h2>
-      <div class="stack">
+    <section class="card ses-panel">
+      <div class="home-ov-head">
+        <h2>Sessioni suggerite</h2>
+        <span class="badge">${suggestions.length}</span>
+      </div>
+      <div class="ses-items-grid">
         ${suggestions
           .map(
             (s) => `
@@ -459,7 +491,7 @@ function renderSuggestionsHTML(state) {
               <span class="muted">${esc(s.reason)}${s.itemLabels.length ? ` · ${s.itemLabels.map(esc).join(', ')}` : ''}</span>
             </div>
             <div class="row">
-              <button type="button" data-sug-start="${s.key}">Avvia ora</button>
+              <button type="button" class="bento-primary-btn" data-sug-start="${s.key}">Avvia</button>
               <button type="button" class="ghost" data-sug-plan="${s.key}">Programma</button>
               <button type="button" class="ghost" data-sug-dismiss="${s.key}" aria-label="Ignora">✕</button>
             </div>
@@ -486,11 +518,14 @@ function renderPlannedHTML(state) {
   ].join('')
 
   return `
-    <section class="card">
-      <h2>Sessioni programmate (${planned.length})</h2>
+    <section class="card ses-panel">
+      <div class="home-ov-head">
+        <h2>Sessioni programmate</h2>
+        <span class="badge">${planned.length}</span>
+      </div>
       ${
         planned.length
-          ? `<div class="stack ses-list">
+          ? `<div class="ses-items-grid">
               ${planned
                 .map((s) => {
                   const color = s.subjects?.color || '#4f8cff'
@@ -512,7 +547,7 @@ function renderPlannedHTML(state) {
                         ${s.notes ? `<small class="muted">${esc(s.notes)}</small>` : ''}
                       </div>
                       <div class="row">
-                        <button type="button" data-plan-start="${s.id}" ${state.active ? 'disabled' : ''}>Avvia</button>
+                        <button type="button" class="bento-primary-btn" data-plan-start="${s.id}" ${state.active ? 'disabled' : ''}>Avvia</button>
                         <button type="button" class="ghost" data-plan-del="${s.id}" aria-label="Elimina">✕</button>
                       </div>
                     </div>
@@ -520,7 +555,7 @@ function renderPlannedHTML(state) {
                 })
                 .join('')}
             </div>`
-          : '<p class="muted">Nessuna sessione programmata.</p>'
+          : '<p class="muted st-empty">Nessuna sessione programmata.</p>'
       }
 
       <form id="ses-plan-form" class="ses-plan-form">
@@ -529,7 +564,7 @@ function renderPlannedHTML(state) {
         <input type="time" name="planned_start" aria-label="Ora inizio" />
         <input type="time" name="planned_end" aria-label="Ora fine" />
         <input type="text" name="notes" placeholder="Obiettivo / nota (facoltativo)" />
-        <button type="submit">+ Programma</button>
+        <button type="submit" class="bento-primary-btn">+ Programma</button>
       </form>
     </section>
   `
@@ -539,11 +574,14 @@ function renderArchiveHTML(state) {
   const completed = state.sessions.filter((s) => s.status === 'completed')
 
   return `
-    <section class="card">
-      <h2>Storico sessioni (${completed.length})</h2>
+    <section class="card ses-panel">
+      <div class="home-ov-head">
+        <h2>Storico sessioni</h2>
+        <span class="badge">${completed.length}</span>
+      </div>
       ${
         completed.length
-          ? `<div class="stack">
+          ? `<div class="ses-arch-grid">
               ${completed
                 .map((s) => {
                   const color = s.subjects?.color || '#4f8cff'
@@ -566,30 +604,39 @@ function renderArchiveHTML(state) {
                         ${s.difficulties ? `<p><strong>Difficoltà:</strong> ${esc(s.difficulties)}</p>` : ''}
                         ${s.to_review ? `<p><strong>Da rivedere:</strong> ${esc(s.to_review)}</p>` : ''}
                         ${s.notes ? `<p><strong>Note:</strong> ${esc(s.notes)}</p>` : ''}
-                        <button type="button" class="ghost" data-arch-del="${s.id}">Elimina dallo storico</button>
+                        <button type="button" class="ghost day-mini-btn" data-arch-del="${s.id}">Elimina dallo storico</button>
                       </div>
                     </details>
                   `
                 })
                 .join('')}
             </div>`
-          : '<p class="muted">Nessuna sessione completata registrata.</p>'
+          : '<p class="muted st-empty">Nessuna sessione completata registrata.</p>'
       }
     </section>
   `
 }
 
-function draw(status, body, state) {
+function draw(status, heroStats, body, state) {
   if (state.tickTimer) {
     clearInterval(state.tickTimer)
     state.tickTimer = null
   }
+  updateStatusLine(status, heroStats, state)
+
+  const suggestionsHTML = renderSuggestionsHTML(state)
 
   body.innerHTML = `
     ${state.error ? `<p class="muted tt-err">${esc(state.error)}</p>` : ''}
-    ${renderActiveSectionHTML(state)}
-    ${renderSuggestionsHTML(state)}
-    ${renderPlannedHTML(state)}
+    <div class="ses-main-split">
+      <div class="bento-col ses-col-left">
+        ${renderActiveSectionHTML(state)}
+        ${suggestionsHTML}
+      </div>
+      <div class="bento-col ses-col-right">
+        ${renderPlannedHTML(state)}
+      </div>
+    </div>
     ${renderArchiveHTML(state)}
   `
 
@@ -611,13 +658,13 @@ function draw(status, body, state) {
   if (guidedSubject) {
     guidedSubject.addEventListener('change', () => {
       state.guidedSubjectId = guidedSubject.value
-      draw(status, body, state)
+      draw(status, heroStats, body, state)
     })
   }
 
   body.querySelector('#ses-start-free')?.addEventListener('click', () => {
     state.active = startTimerState({ mode: 'free', subjectId: null })
-    draw(status, body, state)
+    draw(status, heroStats, body, state)
   })
 
   body.querySelector('#ses-guided-form')?.addEventListener('submit', (e) => {
@@ -631,7 +678,7 @@ function draw(status, body, state) {
       itemIds,
       activityTypes,
     })
-    draw(status, body, state)
+    draw(status, heroStats, body, state)
   })
 
   // Running / paused controls
@@ -641,14 +688,14 @@ function draw(status, body, state) {
     if (last && !last.end) last.end = Date.now()
     state.active.status = 'paused'
     saveActiveTimer(state.active)
-    draw(status, body, state)
+    draw(status, heroStats, body, state)
   })
 
   body.querySelector('#ses-resume')?.addEventListener('click', () => {
     state.active.segments.push({ start: Date.now(), end: null })
     state.active.status = 'running'
     saveActiveTimer(state.active)
-    draw(status, body, state)
+    draw(status, heroStats, body, state)
   })
 
   body.querySelector('#ses-finish')?.addEventListener('click', () => {
@@ -657,14 +704,14 @@ function draw(status, body, state) {
     if (last && !last.end) last.end = Date.now()
     state.active.status = 'summary'
     saveActiveTimer(state.active)
-    draw(status, body, state)
+    draw(status, heroStats, body, state)
   })
 
   body.querySelector('#ses-cancel')?.addEventListener('click', () => {
     if (!confirm('Annullare la sessione in corso?')) return
     state.active = null
     saveActiveTimer(null)
-    draw(status, body, state)
+    draw(status, heroStats, body, state)
   })
 
   // Summary form
@@ -674,7 +721,7 @@ function draw(status, body, state) {
       state.active.subjectId = sumSubject.value || null
       state.active.itemIds = []
       saveActiveTimer(state.active)
-      draw(status, body, state)
+      draw(status, heroStats, body, state)
     })
   }
 
@@ -682,14 +729,14 @@ function draw(status, body, state) {
     state.active.segments.push({ start: Date.now(), end: null })
     state.active.status = 'running'
     saveActiveTimer(state.active)
-    draw(status, body, state)
+    draw(status, heroStats, body, state)
   })
 
   body.querySelector('#ses-discard')?.addEventListener('click', () => {
     if (!confirm('Scartare la sessione senza salvarla?')) return
     state.active = null
     saveActiveTimer(null)
-    draw(status, body, state)
+    draw(status, heroStats, body, state)
   })
 
   body.querySelector('#ses-summary-form')?.addEventListener('submit', async (e) => {
@@ -729,11 +776,10 @@ function draw(status, body, state) {
       saveActiveTimer(null)
       state.error = ''
       await reloadData(state)
-      updateStatusLine(status, state)
-      draw(status, body, state)
+      draw(status, heroStats, body, state)
     } catch (err) {
       state.error = 'Errore salvataggio: ' + err.message
-      draw(status, body, state)
+      draw(status, heroStats, body, state)
     }
   })
 
@@ -757,7 +803,7 @@ function draw(status, body, state) {
         itemIds: s.itemIds,
         notes: s.title,
       })
-      draw(status, body, state)
+      draw(status, heroStats, body, state)
     })
   )
 
@@ -778,11 +824,10 @@ function draw(status, body, state) {
         )
         state.dismissed.add(s.key)
         await reloadData(state)
-        updateStatusLine(status, state)
-        draw(status, body, state)
+        draw(status, heroStats, body, state)
       } catch (err) {
         state.error = 'Errore: ' + err.message
-        draw(status, body, state)
+        draw(status, heroStats, body, state)
       }
     })
   )
@@ -790,7 +835,7 @@ function draw(status, body, state) {
   body.querySelectorAll('[data-sug-dismiss]').forEach((btn) =>
     btn.addEventListener('click', () => {
       state.dismissed.add(btn.dataset.sugDismiss)
-      draw(status, body, state)
+      draw(status, heroStats, body, state)
     })
   )
 
@@ -809,11 +854,10 @@ function draw(status, body, state) {
         notes: f.notes.value.trim() || null,
       })
       await reloadData(state)
-      updateStatusLine(status, state)
-      draw(status, body, state)
+      draw(status, heroStats, body, state)
     } catch (err) {
       state.error = 'Errore: ' + err.message
-      draw(status, body, state)
+      draw(status, heroStats, body, state)
     }
   })
 
@@ -828,7 +872,7 @@ function draw(status, body, state) {
         itemIds: (s.session_items || []).map((si) => si.program_item_id),
         notes: s.notes || '',
       })
-      draw(status, body, state)
+      draw(status, heroStats, body, state)
     })
   )
 
@@ -839,11 +883,10 @@ function draw(status, body, state) {
       try {
         await deleteStudySession(id)
         await reloadData(state)
-        updateStatusLine(status, state)
-        draw(status, body, state)
+        draw(status, heroStats, body, state)
       } catch (err) {
         state.error = 'Errore: ' + err.message
-        draw(status, body, state)
+        draw(status, heroStats, body, state)
       }
     })
   )
