@@ -18,6 +18,7 @@ import {
 } from '../../services/database.js'
 import { toISO } from '../../utils/dates.js'
 import { esc } from '../../utils/html.js'
+import { THEMES, getSavedTheme, applyTheme } from '../../utils/theme.js'
 
 export async function renderSettings(root, session) {
   root.innerHTML = `
@@ -100,6 +101,18 @@ function draw(status, body, session, state) {
         <button type="submit">Salva profilo</button>
         <button type="button" class="ghost" id="set-logout">Esci</button>
       </form>
+    </section>
+
+    <section class="card">
+      <h2>Aspetto</h2>
+      <div class="set-row">
+        <label for="set-theme-select" class="muted">Colore tema e sfondo</label>
+        <select id="set-theme-select" aria-label="Colore tema e sfondo">
+          ${THEMES.map(
+            (t) => `<option value="${t.id}" ${t.id === getSavedTheme() ? 'selected' : ''}>${t.label}</option>`
+          ).join('')}
+        </select>
+      </div>
     </section>
 
     <section class="card">
@@ -226,6 +239,10 @@ function draw(status, body, session, state) {
   `
 
   body.querySelector('#set-logout').addEventListener('click', () => signOut())
+
+  body.querySelector('#set-theme-select').addEventListener('change', (e) => {
+    applyTheme(e.target.value)
+  })
 
   body.querySelector('#set-profile-form').addEventListener('submit', async (e) => {
     e.preventDefault()

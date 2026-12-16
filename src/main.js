@@ -1,5 +1,6 @@
 import './styles/main.css'
-import { onAuthChange } from './services/auth.js'
+import { applyTheme, getSavedTheme } from './utils/theme.js'
+import { onAuthChange, signOut } from './services/auth.js'
 import { renderLogin } from './modules/auth/login.js'
 import { renderHome } from './modules/home/home.js'
 import { renderProgram } from './modules/program/program.js'
@@ -14,26 +15,78 @@ import { renderAnnotations } from './modules/annotations/annotations.js'
 import { renderStatistics } from './modules/statistics/statistics.js'
 import { renderDailyActivities } from './modules/daily/daily.js'
 
+const NAV_SECTIONS = [
+  { id: 'home', label: 'Home', color: 'var(--home-accent)' },
+  { id: 'orario', label: 'Orario', color: '#a8c8f0' },
+  { id: 'programma', label: 'Programma', color: '#e0a0dc' },
+  { id: 'sessioni', label: 'Sessioni', color: '#b4b4b4' },
+  { id: 'cose-da-fare', label: 'Cose da fare', color: '#9fe3b4' },
+  { id: 'ripassi', label: 'Ripassi', color: '#f7a6a6' },
+  { id: 'esami', label: 'Esami', color: '#f4c6aa' },
+  { id: 'annotazioni', label: 'Annotazioni', color: '#b8d8f8' },
+  { id: 'statistiche', label: 'Statistiche', color: '#fbfb9c' },
+]
+
 const app = document.getElementById('app')
+applyTheme(getSavedTheme())
 
 let session = null
 let rendered = false
 
+function ensureShell() {
+  let navbar = app.querySelector('#app-navbar')
+  let view = app.querySelector('#app-view')
+  if (!navbar || !view) {
+    app.innerHTML = `<header id="app-navbar" class="app-navbar"></header><div id="app-view"></div>`
+    navbar = app.querySelector('#app-navbar')
+    view = app.querySelector('#app-view')
+  }
+  return { navbar, view }
+}
+
+function renderNavbar(navbar, activePage) {
+  const current = activePage || 'home'
+  navbar.innerHTML = `
+    <div class="bento-topbar">
+      <a href="#home" class="bento-brand">
+        <span class="bento-brand-dot"></span>
+        <span>Study Manager</span>
+      </a>
+
+      <nav class="bento-nav-pill" aria-label="Sezioni">
+        ${NAV_SECTIONS.map(
+          (s) => `<a class="bento-nav-item${current === s.id ? ' active' : ''}" href="#${s.id}"><span class="bento-tile-dot" style="background:${s.color}"></span><span>${s.label}</span></a>`
+        ).join('')}
+      </nav>
+
+      <div class="bento-controls">
+        <a href="#impostazioni" class="bento-nav-item${current === 'impostazioni' ? ' active' : ''}">Impostazioni</a>
+        <button type="button" id="global-logout" class="ghost">Esci</button>
+      </div>
+    </div>
+  `
+  navbar.querySelector('#global-logout').addEventListener('click', () => signOut())
+}
+
 function route() {
   if (!session) return renderLogin(app)
+  const { navbar, view } = ensureShell()
   const [page, id] = location.hash.replace('#', '').split('/')
-  if (page === 'orario') renderTimetable(app)
-  else if (page === 'esami') renderExams(app)
-  else if (page === 'sessioni') renderSessions(app)
-  else if (page === 'cose-da-fare') renderTodos(app)
-  else if (page === 'ripassi') renderReviews(app)
-  else if (page === 'annotazioni') renderAnnotations(app)
-  else if (page === 'statistiche') renderStatistics(app)
-  else if (page === 'attivita-giornaliere') renderDailyActivities(app)
-  else if (page === 'impostazioni') renderSettings(app, session)
-  else if (page === 'programma' && id) renderSubject(app, id)
-  else if (page === 'programma') renderProgram(app)
-  else renderHome(app, session)
+  const activePage = NAV_SECTIONS.some((s) => s.id === page) || page === 'impostazioni' ? page : 'home'
+  renderNavbar(navbar, activePage)
+
+  if (page === 'orario') renderTimetable(view)
+  else if (page === 'esami') renderExams(view)
+  else if (page === 'sessioni') renderSessions(view)
+  else if (page === 'cose-da-fare') renderTodos(view)
+  else if (page === 'ripassi') renderReviews(view)
+  else if (page === 'annotazioni') renderAnnotations(view)
+  else if (page === 'statistiche') renderStatistics(view)
+  else if (page === 'attivita-giornaliere') renderDailyActivities(view)
+  else if (page === 'impostazioni') renderSettings(view, session)
+  else if (page === 'programma' && id) renderSubject(view, id)
+  else if (page === 'programma') renderProgram(view)
+  else renderHome(view, session)
 }
 
 onAuthChange((s) => {

@@ -1,5 +1,4 @@
 import { supabase } from '../../config/supabase.js'
-import { signOut } from '../../services/auth.js'
 import {
   getCurrentYear,
   listSemesters,
@@ -36,17 +35,7 @@ import {
   bindAnnotationEditForm,
 } from '../../utils/annotations.js'
 import { renderCalendar } from '../calendar/calendar.js'
-
-const SECTIONS = [
-  { id: 'orario', label: 'Orario', color: '#a8c8f0' },
-  { id: 'programma', label: 'Programma', color: '#e0a0dc' },
-  { id: 'sessioni', label: 'Sessioni', color: '#b4b4b4' },
-  { id: 'cose-da-fare', label: 'Cose da fare', color: '#9fe3b4' },
-  { id: 'ripassi', label: 'Ripassi', color: '#f7a6a6' },
-  { id: 'esami', label: 'Esami', color: '#f4c6aa' },
-  { id: 'annotazioni', label: 'Annotazioni', color: '#b8d8f8' },
-  { id: 'statistiche', label: 'Statistiche', color: '#fbfb9c' },
-]
+import { applyTheme, getSavedTheme } from '../../utils/theme.js'
 
 const PERIOD_PALETTE = ['#c5c9d3', '#5fd0d0', '#4f8cff', '#e0a0dc', '#ffa545', '#7fd6a0', '#ff7b7b', '#ffd23f']
 
@@ -220,50 +209,14 @@ async function mergeAllAdjacentPeriods(events) {
   }
 }
 
-const THEMES = [
-  { id: 'orange', label: 'Arancione', color: '#ff5a1f' },
-  { id: 'purple', label: 'Viola', color: '#a855f7' },
-  { id: 'green', label: 'Verde', color: '#10b981' },
-  { id: 'blue', label: 'Blu', color: '#3b82f6' },
-]
-
-function applySavedTheme() {
-  const saved = localStorage.getItem('sm-theme') || 'orange'
-  document.documentElement.dataset.theme = saved
-  return saved
-}
-
 export async function renderHome(root, session) {
   const today = todayISO()
-  const activeTheme = applySavedTheme()
+  applyTheme(getSavedTheme())
   const [, tm, td] = today.split('-').map(Number)
   const monthShort = MESI[tm - 1].slice(0, 3).toUpperCase()
 
   root.innerHTML = `
     <main class="home">
-      <header class="bento-topbar">
-        <div class="bento-brand">
-          <span class="bento-brand-dot"></span>
-          <span>Study Manager</span>
-        </div>
-
-        <nav class="bento-nav-pill" aria-label="Sezioni">
-          ${SECTIONS.map(
-            (s) => `<a class="bento-nav-item" href="#${s.id}"><span class="bento-tile-dot" style="background:${s.color}"></span><span>${s.label}</span></a>`
-          ).join('')}
-        </nav>
-
-        <div class="bento-controls">
-          <div class="theme-switcher" role="group" aria-label="Tema colore">
-            ${THEMES.map(
-              (t) => `<button type="button" class="theme-dot ${t.id === activeTheme ? 'active' : ''}" data-theme-id="${t.id}" title="${t.label}" style="background:${t.color}"></button>`
-            ).join('')}
-          </div>
-          <a href="#impostazioni" class="muted" style="text-decoration:none;">Impostazioni</a>
-          <button id="logout" class="ghost">Esci</button>
-        </div>
-      </header>
-
       <div class="bento-grid">
         <section class="card bento-hero">
           <div class="bento-hero-inner">
@@ -309,17 +262,7 @@ export async function renderHome(root, session) {
     </main>
   `
 
-  root.querySelectorAll('.theme-dot').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const id = btn.dataset.themeId
-      document.documentElement.dataset.theme = id
-      localStorage.setItem('sm-theme', id)
-      root.querySelectorAll('.theme-dot').forEach((b) => b.classList.toggle('active', b === btn))
-    })
-  })
-
   root.querySelector('#user-name').textContent = session.user.email.split('@')[0]
-  root.querySelector('#logout').addEventListener('click', () => signOut())
 
   const state = {
     session,
