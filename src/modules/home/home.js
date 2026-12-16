@@ -221,49 +221,99 @@ async function mergeAllAdjacentPeriods(events) {
   }
 }
 
+const THEMES = [
+  { id: 'orange', label: 'Arancione', color: '#ff5a1f' },
+  { id: 'purple', label: 'Viola', color: '#a855f7' },
+  { id: 'green', label: 'Verde', color: '#10b981' },
+  { id: 'blue', label: 'Blu', color: '#3b82f6' },
+]
+
+function applySavedTheme() {
+  const saved = localStorage.getItem('sm-theme') || 'orange'
+  document.documentElement.dataset.theme = saved
+  return saved
+}
+
 export async function renderHome(root, session) {
   const today = todayISO()
+  const activeTheme = applySavedTheme()
+  const [, tm, td] = today.split('-').map(Number)
+  const monthShort = MESI[tm - 1].slice(0, 3).toUpperCase()
+
   root.innerHTML = `
     <main class="home">
-      <header class="home-top">
-        <div class="pill" id="user-name"></div>
-        <div class="pill stats" id="home-stats">
-          <span><strong>0 h</strong> studiate</span>
-          <span><strong>0%</strong> programma</span>
-          <span><strong>0</strong> attività</span>
-          <span><strong>0</strong> ripassi</span>
-          <span><strong>0</strong> sessioni</span>
+      <header class="bento-topbar">
+        <div class="bento-brand">
+          <span class="bento-brand-dot"></span>
+          <span>Study Manager</span>
+        </div>
+        <div class="bento-controls">
+          <div class="theme-switcher" role="group" aria-label="Tema colore">
+            ${THEMES.map(
+              (t) => `<button type="button" class="theme-dot ${t.id === activeTheme ? 'active' : ''}" data-theme-id="${t.id}" title="${t.label}" style="background:${t.color}"></button>`
+            ).join('')}
+          </div>
+          <a href="#impostazioni" class="muted" style="text-decoration:none;">Impostazioni</a>
+          <button id="logout" class="ghost">Esci</button>
         </div>
       </header>
 
-      <div class="home-year-row">
-        <div id="year" class="muted year"></div>
-        <div id="semester-wrap"></div>
+      <div class="bento-grid">
+        <section class="card bento-hero">
+          <div class="bento-hero-inner">
+            <div class="bento-hero-left">
+              <div class="bento-date-badge">${monthShort} <span>${td}</span></div>
+              <div class="bento-hero-sub">
+                <span>Ciao, <strong id="user-name"></strong></span>
+                <span class="muted">•</span>
+                <div id="year" class="muted year"></div>
+                <div id="semester-wrap"></div>
+              </div>
+            </div>
+            <div class="pill stats" id="home-stats">
+              <span><strong>0 h</strong> studiate</span>
+              <span><strong>0%</strong> programma</span>
+              <span><strong>0</strong> attività</span>
+              <span><strong>0</strong> ripassi</span>
+              <span><strong>0</strong> sessioni</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="card bento-sections">
+          <div class="bento-sections-head">
+            <h3>Sezioni</h3>
+          </div>
+          <nav class="bento-tiles">
+            ${SECTIONS.map(
+              (s) => `<a class="bento-tile" href="#${s.id}"><span class="bento-tile-dot" style="background:${s.color};box-shadow:0 0 8px ${s.color}"></span><span>${s.label}</span></a>`
+            ).join('')}
+          </nav>
+        </section>
+
+        <section class="card bento-calendar">
+          <div id="calendar"></div>
+          <div id="day-detail" class="day-detail"></div>
+        </section>
+
+        <div class="bento-side">
+          <section class="card home-upcoming bento-upcoming" id="home-upcoming"></section>
+          <section class="card home-ann-card bento-annotations" id="home-annotations"></section>
+        </div>
       </div>
-
-      <section class="card">
-        <div id="calendar"></div>
-        <div id="day-detail" class="day-detail"></div>
-      </section>
-
-      <section class="card home-upcoming" id="home-upcoming"></section>
-
-      <section class="card home-ann-card" id="home-annotations"></section>
-
-      <nav class="tiles">
-        ${SECTIONS.map(
-          (s) => `<a class="tile" href="#${s.id}" style="background:${s.color}">${s.label}</a>`
-        ).join('')}
-      </nav>
-
-      <footer class="home-bottom">
-        <a href="#impostazioni" class="muted">Impostazioni</a>
-        <button id="logout" class="ghost">Esci</button>
-      </footer>
 
       <div id="periods-modal-root"></div>
     </main>
   `
+
+  root.querySelectorAll('.theme-dot').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.themeId
+      document.documentElement.dataset.theme = id
+      localStorage.setItem('sm-theme', id)
+      root.querySelectorAll('.theme-dot').forEach((b) => b.classList.toggle('active', b === btn))
+    })
+  })
 
   root.querySelector('#user-name').textContent = session.user.email.split('@')[0]
   root.querySelector('#logout').addEventListener('click', () => signOut())
