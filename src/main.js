@@ -4,7 +4,6 @@ import { onAuthChange, signOut } from './services/auth.js'
 import { renderLogin } from './modules/auth/login.js'
 import { renderHome } from './modules/home/home.js'
 import { renderProgram } from './modules/program/program.js'
-import { renderSubject } from './modules/program/subject.js'
 import { renderTimetable } from './modules/timetable/timetable.js'
 import { renderExams } from './modules/exams/exams.js'
 import { renderSessions } from './modules/sessions/sessions.js'
@@ -32,6 +31,12 @@ applyTheme(getSavedTheme())
 
 let session = null
 let rendered = false
+let navbarObserver = null
+
+function syncNavbarHeight(navbar) {
+  if (!navbar) return
+  document.documentElement.style.setProperty('--navbar-h', `${Math.ceil(navbar.getBoundingClientRect().height)}px`)
+}
 
 function ensureShell() {
   let navbar = app.querySelector('#app-navbar')
@@ -40,6 +45,11 @@ function ensureShell() {
     app.innerHTML = `<header id="app-navbar" class="app-navbar"></header><div id="app-view"></div>`
     navbar = app.querySelector('#app-navbar')
     view = app.querySelector('#app-view')
+    if (navbarObserver) navbarObserver.disconnect()
+    if (typeof ResizeObserver !== 'undefined') {
+      navbarObserver = new ResizeObserver(() => syncNavbarHeight(navbar))
+      navbarObserver.observe(navbar)
+    }
   }
   return { navbar, view }
 }
@@ -66,6 +76,7 @@ function renderNavbar(navbar, activePage) {
     </div>
   `
   navbar.querySelector('#global-logout').addEventListener('click', () => signOut())
+  syncNavbarHeight(navbar)
 }
 
 function route() {
@@ -84,8 +95,7 @@ function route() {
   else if (page === 'statistiche') renderStatistics(view)
   else if (page === 'attivita-giornaliere') renderDailyActivities(view)
   else if (page === 'impostazioni') renderSettings(view, session)
-  else if (page === 'programma' && id) renderSubject(view, id)
-  else if (page === 'programma') renderProgram(view)
+  else if (page === 'programma') renderProgram(view, id || null)
   else renderHome(view, session)
 }
 

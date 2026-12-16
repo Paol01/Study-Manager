@@ -78,6 +78,29 @@ export async function listItemsForSubjects(ids) {
   )
 }
 
+export async function listFullItemsForSubjects(ids) {
+  if (!ids.length) return []
+  return check(
+    await supabase
+      .from('program_items')
+      .select('id,subject_id,parent_id,title,kind,status,completion_pct,position')
+      .in('subject_id', ids)
+      .order('position')
+      .order('created_at')
+  )
+}
+
+export async function listAnnotationsForSubjects(ids) {
+  if (!ids.length) return []
+  return check(
+    await supabase
+      .from('annotations')
+      .select('id,note_date,subject_id,program_item_id,kind,content,is_resolved,created_at')
+      .in('subject_id', ids)
+      .order('created_at')
+  )
+}
+
 export async function addItem(subjectId, parentId, title, kind = 'topic', position = 0) {
   return check(
     await supabase
