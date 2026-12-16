@@ -45,7 +45,6 @@ const SECTIONS = [
   { id: 'ripassi', label: 'Ripassi', color: '#f7a6a6' },
   { id: 'esami', label: 'Esami', color: '#f4c6aa' },
   { id: 'annotazioni', label: 'Annotazioni', color: '#b8d8f8' },
-  { id: 'attivita-giornaliere', label: 'Attività giornaliere', color: '#a8e6cf' },
   { id: 'statistiche', label: 'Statistiche', color: '#fbfb9c' },
 ]
 
@@ -247,6 +246,13 @@ export async function renderHome(root, session) {
           <span class="bento-brand-dot"></span>
           <span>Study Manager</span>
         </div>
+
+        <nav class="bento-nav-pill" aria-label="Sezioni">
+          ${SECTIONS.map(
+            (s) => `<a class="bento-nav-item" href="#${s.id}"><span class="bento-tile-dot" style="background:${s.color}"></span><span>${s.label}</span></a>`
+          ).join('')}
+        </nav>
+
         <div class="bento-controls">
           <div class="theme-switcher" role="group" aria-label="Tema colore">
             ${THEMES.map(
@@ -280,25 +286,22 @@ export async function renderHome(root, session) {
           </div>
         </section>
 
-        <section class="card bento-sections">
-          <div class="bento-sections-head">
-            <h3>Sezioni</h3>
+        <div class="bento-main-split">
+          <div class="bento-col bento-col-left">
+            <section class="card bento-calendar">
+              <div id="calendar"></div>
+            </section>
+
+            <section class="card bento-day-detail">
+              <div id="day-detail" class="day-detail"></div>
+            </section>
           </div>
-          <nav class="bento-tiles">
-            ${SECTIONS.map(
-              (s) => `<a class="bento-tile" href="#${s.id}"><span class="bento-tile-dot" style="background:${s.color};box-shadow:0 0 8px ${s.color}"></span><span>${s.label}</span></a>`
-            ).join('')}
-          </nav>
-        </section>
 
-        <section class="card bento-calendar">
-          <div id="calendar"></div>
-          <div id="day-detail" class="day-detail"></div>
-        </section>
-
-        <div class="bento-side">
-          <section class="card home-upcoming bento-upcoming" id="home-upcoming"></section>
-          <section class="card home-ann-card bento-annotations" id="home-annotations"></section>
+          <div class="bento-col bento-col-right">
+            <section class="card bento-daily" id="home-daily"></section>
+            <section class="card home-upcoming bento-upcoming" id="home-upcoming"></section>
+            <section class="card home-ann-card bento-annotations" id="home-annotations"></section>
+          </div>
         </div>
       </div>
 
@@ -416,6 +419,7 @@ async function loadAll(root, state) {
 
   renderYearHeader(root, state)
   renderStatsBar(root, state)
+  renderHomeDaily(root, state)
   renderUpcomingOverview(root, state)
   renderHomeAnnotations(root, state)
 
@@ -603,6 +607,59 @@ function renderStatsBar(root, state) {
     <span><strong class="${overdueReviews ? 'home-warn' : ''}">${overdueReviews}</strong> ripassi in ritardo</span>
     <span><strong>${completedSessions.length}</strong> sessioni</span>
   `
+}
+
+function renderHomeDaily(root, state) {
+  const el = root.querySelector('#home-daily')
+  if (!el) return
+  const today = todayISO()
+  const acts = state.dailyActivities.filter((a) => isActivityScheduledOn(a, today))
+  const doneCount = acts.filter((a) => isLogDone(state.dailyLogMap, a.id, today)).length
+  const pct = acts.length ? Math.round((doneCount / acts.length) * 100) : 0
+
+  el.innerHTML = `
+    <div class="home-ov-head">
+      <h3>Attività giornaliere</h3>
+      <div class="bento-daily-meta">
+        <span class="badge">${doneCount}/${acts.length}</span>
+        <a class="home-ov-link" href="#attivita-giornaliere">Gestisci ›</a>
+      </div>
+    </div>
+    <div class="bento-progress-track">
+      <div class="bento-progress-fill" style="width:${pct}%"></div>
+    </div>
+    ${
+      acts.length
+        ? `<ul class="bento-daily-list">
+            ${acts
+              .map((a) => {
+                const done = isLogDone(state.dailyLogMap, a.id, today)
+                return `
+                  <li class="bento-daily-item${done ? ' done' : ''}">
+                    <label>
+                      <input type="checkbox" data-home-daily="${a.id}" ${done ? 'checked' : ''} />
+                      <span class="dot" style="background:${esc(a.color || '#7fd6a0')}"></span>
+                      <span class="bento-daily-title">${esc(a.title)}</span>
+                    </label>
+                  </li>
+                `
+              })
+              .join('')}
+          </ul>`
+        : '<p class="muted home-ov-empty">Nessuna attività programmata per oggi.</p>'
+    }
+  `
+
+  el.querySelectorAll('[data-home-daily]').forEach((cb) =>
+    cb.addEventListener('change', async () => {
+      try {
+        await setDailyActivityLog(cb.dataset.homeDaily, today, cb.checked)
+        await loadAll(root, state)
+      } catch (err) {
+        alert('Errore: ' + err.message)
+      }
+    })
+  )
 }
 
 function renderUpcomingOverview(root, state) {

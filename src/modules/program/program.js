@@ -90,7 +90,7 @@ async function draw(root, body, semesterId, state) {
           ? `<ul class="subjects">${subjects
               .map(
                 (s) => `
-            <li class="subject" style="border: 1px solid color-mix(in srgb, ${esc(s.color)} 55%, var(--border)); border-left: 4px solid ${esc(s.color)}">
+            <li class="subject" style="--subj:${esc(s.color)}; border: 1px solid color-mix(in srgb, ${esc(s.color)} 55%, var(--border)); border-left: 4px solid ${esc(s.color)}">
               <a class="subject-name" href="#programma/${s.id}">
                 ${esc(s.name)}
               </a>
