@@ -1110,22 +1110,39 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       </form>
     </section>
   `,t.querySelectorAll(`[data-jump]`).forEach(e=>e.addEventListener(`click`,()=>{document.getElementById(e.dataset.jump)?.scrollIntoView({behavior:`smooth`,block:`center`})}));let o=t.querySelector(`#exam-form`),s=t.querySelector(`#exam-form-msg`),c=o.querySelector(`[name="subject_id"]`);c.addEventListener(`change`,()=>{let e=c.selectedOptions[0];e&&e.value&&(o.title.value.trim()&&o.title.dataset.auto!==`1`||(o.title.value=e.dataset.name||``,o.title.dataset.auto=`1`),o.cfu.value&&o.cfu.dataset.auto!==`1`||(o.cfu.value=e.dataset.cfu||``,o.cfu.dataset.auto=`1`))}),o.title.addEventListener(`input`,()=>delete o.title.dataset.auto),o.cfu.addEventListener(`input`,()=>delete o.cfu.dataset.auto),o.addEventListener(`submit`,async n=>{n.preventDefault(),s.textContent=``;try{let n=await uo({subject_id:o.subject_id.value||null,title:o.title.value.trim(),cfu:o.cfu.value?Number(o.cfu.value):null,status:o.status.value,notes:o.notes.value.trim()||null}),r=[];o.first_date.value&&r.push([`1° appello`,o.first_date.value]),o.second_date.value&&r.push([`2° appello`,o.second_date.value]);for(let[e,t]of r)await mo(n.id,{label:e,exam_date:t});await dl(e,t)}catch(e){s.textContent=`Errore: `+e.message}}),t.querySelectorAll(`[data-exam-status]`).forEach(r=>r.addEventListener(`change`,async()=>{try{await fo(r.dataset.examStatus,{status:r.value}),await dl(e,t)}catch(r){n.error=`Errore: `+r.message,hl(e,t,n)}})),t.querySelectorAll(`[data-exam-grade]`).forEach(r=>r.addEventListener(`change`,async()=>{try{let n=r.value.trim()||null;await fo(r.dataset.examGrade,{grade:n}),await dl(e,t)}catch(r){n.error=`Errore: `+r.message,hl(e,t,n)}})),t.querySelectorAll(`[data-exam-notes]`).forEach(r=>r.addEventListener(`change`,async()=>{try{await fo(r.dataset.examNotes,{notes:r.value.trim()||null})}catch(r){n.error=`Errore: `+r.message,hl(e,t,n)}})),t.querySelectorAll(`[data-exam-del]`).forEach(r=>r.addEventListener(`click`,async()=>{if(confirm(`Eliminare questo esame e tutti i suoi appelli?`))try{await po(r.dataset.examDel),await dl(e,t)}catch(r){n.error=`Errore: `+r.message,hl(e,t,n)}})),t.querySelectorAll(`[data-add-appt]`).forEach(r=>r.addEventListener(`submit`,async i=>{i.preventDefault();try{await mo(r.dataset.addAppt,{label:r.label.value.trim()||`Appello`,exam_date:r.exam_date.value,exam_time:r.exam_time.value||null,location:r.location.value.trim()||null}),await dl(e,t)}catch(r){n.error=`Errore: `+r.message,hl(e,t,n)}})),t.querySelectorAll(`[data-appt-outcome]`).forEach(r=>r.addEventListener(`change`,async()=>{try{await ho(r.dataset.apptOutcome,{outcome:r.value}),r.value===`passed`&&await fo(r.dataset.examId,{status:`passed`,passed_on:r.dataset.apptDate||null}),await dl(e,t)}catch(r){n.error=`Errore: `+r.message,hl(e,t,n)}})),t.querySelectorAll(`[data-appt-del]`).forEach(r=>r.addEventListener(`click`,async()=>{try{await go(r.dataset.apptDel),await dl(e,t)}catch(r){n.error=`Errore: `+r.message,hl(e,t,n)}}))}var gl=`sm-active-session`,_l=[`Studio teorico`,`Riscrittura appunti`,`Revisione`,`Esercizi`,`Dimostrazioni`,`Comprensione`,`Riproduzione`,`Ripasso programmato`];function vl(){try{let e=localStorage.getItem(gl);return e?JSON.parse(e):null}catch{return null}}function yl(e){try{e?localStorage.setItem(gl,JSON.stringify(e)):localStorage.removeItem(gl)}catch{}}function bl(e){if(!e||!Array.isArray(e.segments))return 0;let t=Date.now();return e.segments.reduce((e,n)=>e+Math.max(0,(n.end??t)-n.start),0)}function xl(e){let t=Math.floor(e/1e3);return[Math.floor(t/3600),Math.floor(t%3600/60),t%60].map(e=>String(e).padStart(2,`0`)).join(`:`)}function Sl(e){if(!e)return`0 min`;let t=Math.floor(e/60),n=e%60;return t?n?`${t}h ${n}m`:`${t}h`:`${n} min`}function Cl(e){if(!e)return``;let t=String(e).slice(0,10),[n,r,i]=t.split(`-`).map(Number);return!n||!r||!i?t:`${i} ${R[r-1].slice(0,3).toLowerCase()} ${n}`}function wl(){let e=new Date;return z(e.getFullYear(),e.getMonth(),e.getDate())}function Tl(e,t,n,r,i){let a=[],o=new Date,s=new Date(o.getFullYear(),o.getMonth(),o.getDate(),12,0,0),c=new Map(e.map(e=>[e.id,e]));for(let e of n){if(e.status===`passed`)continue;let n=[...e.exam_appointments||[]].filter(e=>e.outcome===`scheduled`).sort((e,t)=>e.exam_date.localeCompare(t.exam_date)).find(e=>new Date(e.exam_date+`T12:00:00`)>=s);if(!n)continue;let r=Math.round((new Date(n.exam_date+`T12:00:00`)-s)/864e5);if(r>21)continue;let o=`exam-${e.id}`;if(i.has(o))continue;let l=e.subject_id?c.get(e.subject_id):null,u=e.subject_id?t.filter(t=>t.subject_id===e.subject_id&&(t.status===`to_consolidate`||t.status===`in_progress`||t.status===`not_started`)).slice(0,3):[];a.push({key:o,title:`Prepara esame: ${e.title}`,reason:r===0?`Appello oggi`:r===1?`Appello domani`:`Appello tra ${r} giorni`,subjectId:l?.id||null,color:l?.color||`#4f8cff`,itemIds:u.map(e=>e.id),itemLabels:u.map(e=>e.title)})}let l=new Set(r.filter(e=>e.status===`completed`).slice(0,5).map(e=>e.subject_id).filter(Boolean));for(let n of e){let e=t.filter(e=>e.subject_id===n.id),r=e.filter(e=>e.status===`to_consolidate`),o=e.filter(e=>e.status===`not_started`),s=`subj-${n.id}`;if(!i.has(s)){if(r.length){let e=r.slice(0,3);a.push({key:s,title:`Consolida ${n.name}`,reason:`${r.length} argomenti da consolidare`,subjectId:n.id,color:n.color,itemIds:e.map(e=>e.id),itemLabels:e.map(e=>e.title)})}else if(o.length&&!l.has(n.id)){let e=o.slice(0,2);a.push({key:s,title:`Riprendi ${n.name}`,reason:`${o.length} argomenti non ancora iniziati`,subjectId:n.id,color:n.color,itemIds:e.map(e=>e.id),itemLabels:e.map(e=>e.title)})}}}return a.slice(0,5)}async function El(e){e.innerHTML=`
-    <main>
-      <header class="topbar">
-        <a href="#home" class="back">‹ Home</a>
-        <strong>Sessioni</strong>
-        <span></span>
-      </header>
-      <p id="ses-status" class="muted">Caricamento…</p>
-      <div id="ses-body"></div>
+    <main class="ses-page">
+      <div class="bento-grid">
+        <section class="card bento-hero ses-hero">
+          <div class="bento-hero-inner">
+            <div class="bento-hero-left">
+              <div class="bento-date-badge ses-hero-badge">SESS<span>IONI</span></div>
+              <div class="bento-hero-sub">
+                <span id="ses-status" class="muted">Caricamento…</span>
+              </div>
+            </div>
+            <div class="pill stats ses-hero-stats" id="ses-hero-stats">
+              <span><strong>0</strong> svolte</span>
+              <span><strong>0 min</strong> totali</span>
+              <span><strong>0</strong> programmate</span>
+              <span><strong>Pronto</strong> timer</span>
+            </div>
+          </div>
+        </section>
+        <div id="ses-body" class="ses-body"></div>
+      </div>
     </main>
-  `;let t=e.querySelector(`#ses-status`),n=e.querySelector(`#ses-body`);try{let e={subjects:[],items:[],exams:[],sessions:[],tasks:[],dismissed:new Set,active:vl(),guidedSubjectId:``,plannedSubjectId:``,error:``,tickTimer:null};await Dl(e),Ol(t,e),J(t,n,e)}catch(e){t.textContent=`Errore: `+e.message}}async function Dl(e){let[t,n,r,i,a]=await Promise.all([co(),So(),lo(),_o(),Lo().catch(()=>[])]);e.subjects=t,e.items=n,e.exams=r,e.sessions=i,e.tasks=a,!e.guidedSubjectId&&t.length&&(e.guidedSubjectId=t[0].id),!e.plannedSubjectId&&t.length&&(e.plannedSubjectId=t[0].id)}function Ol(e,t){let n=t.sessions.filter(e=>e.status===`completed`),r=n.reduce((e,t)=>e+(t.duration_minutes||0),0),i=t.sessions.filter(e=>e.status===`planned`).length;e.textContent=`${n.length} svolte (${Sl(r)}) · ${i} programmate`}function kl({plannedId:e=null,mode:t=`guided`,subjectId:n=null,itemIds:r=[],activityTypes:i=[],notes:a=``}){let o=Date.now(),s={plannedId:e,mode:t,subjectId:n,itemIds:r,activityTypes:i,notes:a,startedAt:o,segments:[{start:o,end:null}],status:`running`};return yl(s),s}function Al(e){let t=e.active;if(!t){let t=[`<option value="">Nessuna materia (generica)</option>`,...e.subjects.map(t=>`<option value="${t.id}" ${t.id===e.guidedSubjectId?`selected`:``}>${H(t.name)}</option>`)].join(``),n=e.items.filter(t=>t.subject_id===e.guidedSubjectId);return`
-      <section class="card">
-        <div class="ses-start-head">
+  `;let t=e.querySelector(`#ses-status`),n=e.querySelector(`#ses-hero-stats`),r=e.querySelector(`#ses-body`);try{let e={subjects:[],items:[],exams:[],sessions:[],tasks:[],dismissed:new Set,active:vl(),guidedSubjectId:``,plannedSubjectId:``,error:``,tickTimer:null};await Dl(e),Ol(t,n,e),J(t,n,r,e)}catch(e){t.textContent=`Errore: `+e.message}}async function Dl(e){let[t,n,r,i,a]=await Promise.all([co(),So(),lo(),_o(),Lo().catch(()=>[])]);e.subjects=t,e.items=n,e.exams=r,e.sessions=i,e.tasks=a,!e.guidedSubjectId&&t.length&&(e.guidedSubjectId=t[0].id),!e.plannedSubjectId&&t.length&&(e.plannedSubjectId=t[0].id)}function Ol(e,t,n){let r=n.sessions.filter(e=>e.status===`completed`),i=r.reduce((e,t)=>e+(t.duration_minutes||0),0),a=n.sessions.filter(e=>e.status===`planned`).length;if(e.textContent=`${r.length} svolte (${Sl(i)}) · ${a} programmate`,t){let e=n.active?.status===`running`?`In corso`:n.active?.status===`paused`?`In pausa`:n.active?.status===`summary`?`Riepilogo`:`Pronto`;t.innerHTML=`
+      <span><strong>${r.length}</strong> svolte</span>
+      <span><strong>${Sl(i)}</strong> totali</span>
+      <span><strong>${a}</strong> programmate</span>
+      <span><strong>${e}</strong> timer</span>
+    `}}function kl({plannedId:e=null,mode:t=`guided`,subjectId:n=null,itemIds:r=[],activityTypes:i=[],notes:a=``}){let o=Date.now(),s={plannedId:e,mode:t,subjectId:n,itemIds:r,activityTypes:i,notes:a,startedAt:o,segments:[{start:o,end:null}],status:`running`};return yl(s),s}function Al(e){let t=e.active;if(!t){let t=[`<option value="">Nessuna materia (generica)</option>`,...e.subjects.map(t=>`<option value="${t.id}" ${t.id===e.guidedSubjectId?`selected`:``}>${H(t.name)}</option>`)].join(``),n=e.items.filter(t=>t.subject_id===e.guidedSubjectId);return`
+      <section class="card ses-panel ses-start-card">
+        <div class="home-ov-head">
           <h2>Nuova sessione</h2>
-          <button type="button" class="ghost" id="ses-start-free">Avvio rapido (sessione libera)</button>
+          <button type="button" class="ghost day-mini-btn" id="ses-start-free">Avvio rapido (libera)</button>
         </div>
-        <form id="ses-guided-form" class="stack">
+        <form id="ses-guided-form" class="stack ses-guided-form">
           <select name="subject_id" id="ses-guided-subject" aria-label="Materia">${t}</select>
           ${n.length?`<div class="ses-checklist">
                    <span class="muted">Argomenti da trattare (facoltativo):</span>
@@ -1149,7 +1166,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
               `).join(``)}
             </div>
           </div>
-          <button type="submit">Avvia sessione guidata</button>
+          <button type="submit" class="bento-primary-btn">Avvia sessione guidata</button>
         </form>
       </section>
     `}let n=e.subjects.find(e=>e.id===t.subjectId);if(t.status===`running`||t.status===`paused`){let r=t.status===`running`,i=e.items.filter(e=>(t.itemIds||[]).includes(e.id)).map(e=>e.title);return`
@@ -1233,16 +1250,19 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         <textarea name="notes" rows="2" placeholder="Annotazioni sulla sessione (facoltativo)">${H(t.notes||``)}</textarea>
 
         <div class="row">
-          <button type="submit">Salva sessione</button>
+          <button type="submit" class="bento-primary-btn">Salva sessione</button>
           <button type="button" class="ghost" id="ses-back-timer">Riprendi timer</button>
           <button type="button" class="ghost" id="ses-discard">Scarta</button>
         </div>
       </form>
     </section>
   `}function jl(e){let t=Tl(e.subjects,e.items,e.exams,e.sessions,e.dismissed);return t.length?`
-    <section class="card">
-      <h2>Sessioni suggerite</h2>
-      <div class="stack">
+    <section class="card ses-panel">
+      <div class="home-ov-head">
+        <h2>Sessioni suggerite</h2>
+        <span class="badge">${t.length}</span>
+      </div>
+      <div class="ses-items-grid">
         ${t.map(e=>`
           <div class="ses-item" style="--c:${H(e.color)}">
             <div class="ses-item-main">
@@ -1250,7 +1270,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
               <span class="muted">${H(e.reason)}${e.itemLabels.length?` · ${e.itemLabels.map(H).join(`, `)}`:``}</span>
             </div>
             <div class="row">
-              <button type="button" data-sug-start="${e.key}">Avvia ora</button>
+              <button type="button" class="bento-primary-btn" data-sug-start="${e.key}">Avvia</button>
               <button type="button" class="ghost" data-sug-plan="${e.key}">Programma</button>
               <button type="button" class="ghost" data-sug-dismiss="${e.key}" aria-label="Ignora">✕</button>
             </div>
@@ -1259,9 +1279,12 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       </div>
     </section>
   `:``}function Ml(e){let t=e.sessions.filter(e=>e.status===`planned`).sort((e,t)=>(e.planned_date||`9`).localeCompare(t.planned_date||`9`)),n=[`<option value="">Materia (facoltativa)</option>`,...e.subjects.map(t=>`<option value="${t.id}" ${t.id===e.plannedSubjectId?`selected`:``}>${H(t.name)}</option>`)].join(``);return`
-    <section class="card">
-      <h2>Sessioni programmate (${t.length})</h2>
-      ${t.length?`<div class="stack ses-list">
+    <section class="card ses-panel">
+      <div class="home-ov-head">
+        <h2>Sessioni programmate</h2>
+        <span class="badge">${t.length}</span>
+      </div>
+      ${t.length?`<div class="ses-items-grid">
               ${t.map(t=>{let n=t.subjects?.color||`#4f8cff`,r=(t.session_items||[]).map(e=>e.program_items?.title).filter(Boolean),i=[t.planned_date?Cl(t.planned_date):`Da datare`,t.planned_start?t.planned_start.slice(0,5):``,t.planned_end?`–${t.planned_end.slice(0,5)}`:``].filter(Boolean).join(` `);return`
                     <div class="ses-item" style="--c:${H(n)}">
                       <div class="ses-item-main">
@@ -1270,12 +1293,12 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
                         ${t.notes?`<small class="muted">${H(t.notes)}</small>`:``}
                       </div>
                       <div class="row">
-                        <button type="button" data-plan-start="${t.id}" ${e.active?`disabled`:``}>Avvia</button>
+                        <button type="button" class="bento-primary-btn" data-plan-start="${t.id}" ${e.active?`disabled`:``}>Avvia</button>
                         <button type="button" class="ghost" data-plan-del="${t.id}" aria-label="Elimina">✕</button>
                       </div>
                     </div>
                   `}).join(``)}
-            </div>`:`<p class="muted">Nessuna sessione programmata.</p>`}
+            </div>`:`<p class="muted st-empty">Nessuna sessione programmata.</p>`}
 
       <form id="ses-plan-form" class="ses-plan-form">
         <select name="subject_id" aria-label="Materia">${n}</select>
@@ -1283,13 +1306,16 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         <input type="time" name="planned_start" aria-label="Ora inizio" />
         <input type="time" name="planned_end" aria-label="Ora fine" />
         <input type="text" name="notes" placeholder="Obiettivo / nota (facoltativo)" />
-        <button type="submit">+ Programma</button>
+        <button type="submit" class="bento-primary-btn">+ Programma</button>
       </form>
     </section>
   `}function Nl(e){let t=e.sessions.filter(e=>e.status===`completed`);return`
-    <section class="card">
-      <h2>Storico sessioni (${t.length})</h2>
-      ${t.length?`<div class="stack">
+    <section class="card ses-panel">
+      <div class="home-ov-head">
+        <h2>Storico sessioni</h2>
+        <span class="badge">${t.length}</span>
+      </div>
+      ${t.length?`<div class="ses-arch-grid">
               ${t.map(e=>{let t=e.subjects?.color||`#4f8cff`,n=(e.session_items||[]).map(e=>e.program_items?.title).filter(Boolean),r=Cl(e.ended_at||e.started_at||e.created_at);return`
                     <details class="ses-arch" style="--c:${H(t)}">
                       <summary>
@@ -1305,19 +1331,25 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
                         ${e.difficulties?`<p><strong>Difficoltà:</strong> ${H(e.difficulties)}</p>`:``}
                         ${e.to_review?`<p><strong>Da rivedere:</strong> ${H(e.to_review)}</p>`:``}
                         ${e.notes?`<p><strong>Note:</strong> ${H(e.notes)}</p>`:``}
-                        <button type="button" class="ghost" data-arch-del="${e.id}">Elimina dallo storico</button>
+                        <button type="button" class="ghost day-mini-btn" data-arch-del="${e.id}">Elimina dallo storico</button>
                       </div>
                     </details>
                   `}).join(``)}
-            </div>`:`<p class="muted">Nessuna sessione completata registrata.</p>`}
+            </div>`:`<p class="muted st-empty">Nessuna sessione completata registrata.</p>`}
     </section>
-  `}function J(e,t,n){n.tickTimer&&=(clearInterval(n.tickTimer),null),t.innerHTML=`
-    ${n.error?`<p class="muted tt-err">${H(n.error)}</p>`:``}
-    ${Al(n)}
-    ${jl(n)}
-    ${Ml(n)}
-    ${Nl(n)}
-  `,n.active?.status===`running`&&(n.tickTimer=setInterval(()=>{if(!t.isConnected){clearInterval(n.tickTimer),n.tickTimer=null;return}let e=t.querySelector(`#ses-clock`);e&&(e.textContent=xl(bl(n.active)))},500));let r=t.querySelector(`#ses-guided-subject`);r&&r.addEventListener(`change`,()=>{n.guidedSubjectId=r.value,J(e,t,n)}),t.querySelector(`#ses-start-free`)?.addEventListener(`click`,()=>{n.active=kl({mode:`free`,subjectId:null}),J(e,t,n)}),t.querySelector(`#ses-guided-form`)?.addEventListener(`submit`,r=>{r.preventDefault();let i=r.target,a=[...i.querySelectorAll(`[name="item_id"]:checked`)].map(e=>e.value),o=[...i.querySelectorAll(`[name="activity_type"]:checked`)].map(e=>e.value);n.active=kl({mode:`guided`,subjectId:i.subject_id.value||null,itemIds:a,activityTypes:o}),J(e,t,n)}),t.querySelector(`#ses-pause`)?.addEventListener(`click`,()=>{let r=n.active.segments,i=r[r.length-1];i&&!i.end&&(i.end=Date.now()),n.active.status=`paused`,yl(n.active),J(e,t,n)}),t.querySelector(`#ses-resume`)?.addEventListener(`click`,()=>{n.active.segments.push({start:Date.now(),end:null}),n.active.status=`running`,yl(n.active),J(e,t,n)}),t.querySelector(`#ses-finish`)?.addEventListener(`click`,()=>{let r=n.active.segments,i=r[r.length-1];i&&!i.end&&(i.end=Date.now()),n.active.status=`summary`,yl(n.active),J(e,t,n)}),t.querySelector(`#ses-cancel`)?.addEventListener(`click`,()=>{confirm(`Annullare la sessione in corso?`)&&(n.active=null,yl(null),J(e,t,n))});let i=t.querySelector(`#ses-sum-subject`);i&&i.addEventListener(`change`,()=>{n.active.subjectId=i.value||null,n.active.itemIds=[],yl(n.active),J(e,t,n)}),t.querySelector(`#ses-back-timer`)?.addEventListener(`click`,()=>{n.active.segments.push({start:Date.now(),end:null}),n.active.status=`running`,yl(n.active),J(e,t,n)}),t.querySelector(`#ses-discard`)?.addEventListener(`click`,()=>{confirm(`Scartare la sessione senza salvarla?`)&&(n.active=null,yl(null),J(e,t,n))}),t.querySelector(`#ses-summary-form`)?.addEventListener(`submit`,async r=>{r.preventDefault();let i=r.target,a=[...i.querySelectorAll(`[name="item_id"]:checked`)].map(e=>e.value),o=[...i.querySelectorAll(`[name="activity_type"]:checked`)].map(e=>e.value),s=i.comprehension_rating.value?Number(i.comprehension_rating.value):null,c={subject_id:i.subject_id.value||null,mode:n.active.mode,status:`completed`,started_at:new Date(n.active.startedAt).toISOString(),ended_at:new Date().toISOString(),duration_minutes:Number(i.duration_minutes.value)||1,activity_types:o,comprehension_rating:s,difficulties:i.difficulties.value.trim()||null,to_review:i.to_review.value.trim()||null,notes:i.notes.value.trim()||null};try{n.active.plannedId?await yo(n.active.plannedId,c,a):await vo(c,a);let r=[...i.querySelectorAll(`[name="done_task_id"]:checked`)].map(e=>e.value);for(let e of r){await zo(e,{is_done:!0});let t=(n.tasks||[]).find(t=>t.id===e);for(let e of t?.task_subitems||[])e.is_done||await Ho(e.id,{is_done:!0})}n.active=null,yl(null),n.error=``,await Dl(n),Ol(e,n),J(e,t,n)}catch(r){n.error=`Errore salvataggio: `+r.message,J(e,t,n)}});let a=Tl(n.subjects,n.items,n.exams,n.sessions,n.dismissed),o=new Map(a.map(e=>[e.key,e]));t.querySelectorAll(`[data-sug-start]`).forEach(r=>r.addEventListener(`click`,()=>{let i=o.get(r.dataset.sugStart);i&&(n.active=kl({mode:`guided`,subjectId:i.subjectId,itemIds:i.itemIds,notes:i.title}),J(e,t,n))})),t.querySelectorAll(`[data-sug-plan]`).forEach(r=>r.addEventListener(`click`,async()=>{let i=o.get(r.dataset.sugPlan);if(i)try{await vo({subject_id:i.subjectId,mode:`guided`,status:`planned`,planned_date:wl(),notes:i.title},i.itemIds),n.dismissed.add(i.key),await Dl(n),Ol(e,n),J(e,t,n)}catch(r){n.error=`Errore: `+r.message,J(e,t,n)}})),t.querySelectorAll(`[data-sug-dismiss]`).forEach(r=>r.addEventListener(`click`,()=>{n.dismissed.add(r.dataset.sugDismiss),J(e,t,n)})),t.querySelector(`#ses-plan-form`)?.addEventListener(`submit`,async r=>{r.preventDefault();let i=r.target;try{await vo({subject_id:i.subject_id.value||null,mode:`guided`,status:`planned`,planned_date:i.planned_date.value||null,planned_start:i.planned_start.value||null,planned_end:i.planned_end.value||null,notes:i.notes.value.trim()||null}),await Dl(n),Ol(e,n),J(e,t,n)}catch(r){n.error=`Errore: `+r.message,J(e,t,n)}}),t.querySelectorAll(`[data-plan-start]`).forEach(r=>r.addEventListener(`click`,()=>{let i=n.sessions.find(e=>e.id===r.dataset.planStart);i&&(n.active=kl({plannedId:i.id,mode:i.mode||`guided`,subjectId:i.subject_id,itemIds:(i.session_items||[]).map(e=>e.program_item_id),notes:i.notes||``}),J(e,t,n))})),t.querySelectorAll(`[data-plan-del], [data-arch-del]`).forEach(r=>r.addEventListener(`click`,async()=>{let i=r.dataset.planDel||r.dataset.archDel;if(confirm(`Eliminare questa sessione?`))try{await xo(i),await Dl(n),Ol(e,n),J(e,t,n)}catch(r){n.error=`Errore: `+r.message,J(e,t,n)}}))}async function Pl(e,t){e.innerHTML=`
+  `}function J(e,t,n,r){r.tickTimer&&=(clearInterval(r.tickTimer),null),Ol(e,t,r);let i=jl(r);n.innerHTML=`
+    ${r.error?`<p class="muted tt-err">${H(r.error)}</p>`:``}
+    <div class="ses-main-split">
+      <div class="bento-col ses-col-left">
+        ${Al(r)}
+        ${i}
+      </div>
+      <div class="bento-col ses-col-right">
+        ${Ml(r)}
+      </div>
+    </div>
+    ${Nl(r)}
+  `,r.active?.status===`running`&&(r.tickTimer=setInterval(()=>{if(!n.isConnected){clearInterval(r.tickTimer),r.tickTimer=null;return}let e=n.querySelector(`#ses-clock`);e&&(e.textContent=xl(bl(r.active)))},500));let a=n.querySelector(`#ses-guided-subject`);a&&a.addEventListener(`change`,()=>{r.guidedSubjectId=a.value,J(e,t,n,r)}),n.querySelector(`#ses-start-free`)?.addEventListener(`click`,()=>{r.active=kl({mode:`free`,subjectId:null}),J(e,t,n,r)}),n.querySelector(`#ses-guided-form`)?.addEventListener(`submit`,i=>{i.preventDefault();let a=i.target,o=[...a.querySelectorAll(`[name="item_id"]:checked`)].map(e=>e.value),s=[...a.querySelectorAll(`[name="activity_type"]:checked`)].map(e=>e.value);r.active=kl({mode:`guided`,subjectId:a.subject_id.value||null,itemIds:o,activityTypes:s}),J(e,t,n,r)}),n.querySelector(`#ses-pause`)?.addEventListener(`click`,()=>{let i=r.active.segments,a=i[i.length-1];a&&!a.end&&(a.end=Date.now()),r.active.status=`paused`,yl(r.active),J(e,t,n,r)}),n.querySelector(`#ses-resume`)?.addEventListener(`click`,()=>{r.active.segments.push({start:Date.now(),end:null}),r.active.status=`running`,yl(r.active),J(e,t,n,r)}),n.querySelector(`#ses-finish`)?.addEventListener(`click`,()=>{let i=r.active.segments,a=i[i.length-1];a&&!a.end&&(a.end=Date.now()),r.active.status=`summary`,yl(r.active),J(e,t,n,r)}),n.querySelector(`#ses-cancel`)?.addEventListener(`click`,()=>{confirm(`Annullare la sessione in corso?`)&&(r.active=null,yl(null),J(e,t,n,r))});let o=n.querySelector(`#ses-sum-subject`);o&&o.addEventListener(`change`,()=>{r.active.subjectId=o.value||null,r.active.itemIds=[],yl(r.active),J(e,t,n,r)}),n.querySelector(`#ses-back-timer`)?.addEventListener(`click`,()=>{r.active.segments.push({start:Date.now(),end:null}),r.active.status=`running`,yl(r.active),J(e,t,n,r)}),n.querySelector(`#ses-discard`)?.addEventListener(`click`,()=>{confirm(`Scartare la sessione senza salvarla?`)&&(r.active=null,yl(null),J(e,t,n,r))}),n.querySelector(`#ses-summary-form`)?.addEventListener(`submit`,async i=>{i.preventDefault();let a=i.target,o=[...a.querySelectorAll(`[name="item_id"]:checked`)].map(e=>e.value),s=[...a.querySelectorAll(`[name="activity_type"]:checked`)].map(e=>e.value),c=a.comprehension_rating.value?Number(a.comprehension_rating.value):null,l={subject_id:a.subject_id.value||null,mode:r.active.mode,status:`completed`,started_at:new Date(r.active.startedAt).toISOString(),ended_at:new Date().toISOString(),duration_minutes:Number(a.duration_minutes.value)||1,activity_types:s,comprehension_rating:c,difficulties:a.difficulties.value.trim()||null,to_review:a.to_review.value.trim()||null,notes:a.notes.value.trim()||null};try{r.active.plannedId?await yo(r.active.plannedId,l,o):await vo(l,o);let i=[...a.querySelectorAll(`[name="done_task_id"]:checked`)].map(e=>e.value);for(let e of i){await zo(e,{is_done:!0});let t=(r.tasks||[]).find(t=>t.id===e);for(let e of t?.task_subitems||[])e.is_done||await Ho(e.id,{is_done:!0})}r.active=null,yl(null),r.error=``,await Dl(r),J(e,t,n,r)}catch(i){r.error=`Errore salvataggio: `+i.message,J(e,t,n,r)}});let s=Tl(r.subjects,r.items,r.exams,r.sessions,r.dismissed),c=new Map(s.map(e=>[e.key,e]));n.querySelectorAll(`[data-sug-start]`).forEach(i=>i.addEventListener(`click`,()=>{let a=c.get(i.dataset.sugStart);a&&(r.active=kl({mode:`guided`,subjectId:a.subjectId,itemIds:a.itemIds,notes:a.title}),J(e,t,n,r))})),n.querySelectorAll(`[data-sug-plan]`).forEach(i=>i.addEventListener(`click`,async()=>{let a=c.get(i.dataset.sugPlan);if(a)try{await vo({subject_id:a.subjectId,mode:`guided`,status:`planned`,planned_date:wl(),notes:a.title},a.itemIds),r.dismissed.add(a.key),await Dl(r),J(e,t,n,r)}catch(i){r.error=`Errore: `+i.message,J(e,t,n,r)}})),n.querySelectorAll(`[data-sug-dismiss]`).forEach(i=>i.addEventListener(`click`,()=>{r.dismissed.add(i.dataset.sugDismiss),J(e,t,n,r)})),n.querySelector(`#ses-plan-form`)?.addEventListener(`submit`,async i=>{i.preventDefault();let a=i.target;try{await vo({subject_id:a.subject_id.value||null,mode:`guided`,status:`planned`,planned_date:a.planned_date.value||null,planned_start:a.planned_start.value||null,planned_end:a.planned_end.value||null,notes:a.notes.value.trim()||null}),await Dl(r),J(e,t,n,r)}catch(i){r.error=`Errore: `+i.message,J(e,t,n,r)}}),n.querySelectorAll(`[data-plan-start]`).forEach(i=>i.addEventListener(`click`,()=>{let a=r.sessions.find(e=>e.id===i.dataset.planStart);a&&(r.active=kl({plannedId:a.id,mode:a.mode||`guided`,subjectId:a.subject_id,itemIds:(a.session_items||[]).map(e=>e.program_item_id),notes:a.notes||``}),J(e,t,n,r))})),n.querySelectorAll(`[data-plan-del], [data-arch-del]`).forEach(i=>i.addEventListener(`click`,async()=>{let a=i.dataset.planDel||i.dataset.archDel;if(confirm(`Eliminare questa sessione?`))try{await xo(a),await Dl(r),J(e,t,n,r)}catch(i){r.error=`Errore: `+i.message,J(e,t,n,r)}}))}async function Pl(e,t){e.innerHTML=`
     <main>
       <header class="topbar">
         <a href="#home" class="back">‹ Home</a>
@@ -1656,112 +1688,139 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
                   `}).join(``)}
             </div>`:`<p class="muted">Nessun ripasso completato finora.</p>`}
     </section>
-  `,t.querySelector(`#rev-add-subj`)?.addEventListener(`change`,r=>{n.addSubjectId=r.target.value,Z(e,t,n)}),t.querySelector(`#rev-add-sel`)?.addEventListener(`submit`,async r=>{r.preventDefault();let i=r.target;if(i.program_item_id.value)try{await qo(i.program_item_id.value,i.review_type.value),await $l(n),eu(e,n),Z(e,t,n)}catch(r){n.error=`Errore: `+r.message,Z(e,t,n)}}),t.querySelectorAll(`[data-sel-type]`).forEach(r=>r.addEventListener(`change`,async()=>{try{await Jo(r.dataset.selType,{review_type:r.value}),await $l(n),Z(e,t,n)}catch(r){n.error=`Errore: `+r.message,Z(e,t,n)}})),t.querySelectorAll(`[data-sel-del]`).forEach(r=>r.addEventListener(`click`,async()=>{if(confirm(`Rimuovere questo argomento dalla selezione dei ripassi?`))try{await Yo(r.dataset.selDel),await $l(n),eu(e,n),Z(e,t,n)}catch(r){n.error=`Errore: `+r.message,Z(e,t,n)}})),t.querySelectorAll(`[data-rev-date]`).forEach(r=>r.addEventListener(`change`,async()=>{if(r.value)try{await Qo(r.dataset.revDate,{due_date:r.value}),await $l(n),eu(e,n),Z(e,t,n)}catch(r){n.error=`Errore: `+r.message,Z(e,t,n)}})),t.querySelectorAll(`[data-rev-type]`).forEach(r=>r.addEventListener(`change`,async()=>{try{await Qo(r.dataset.revType,{review_type:r.value}),await $l(n),Z(e,t,n)}catch(r){n.error=`Errore: `+r.message,Z(e,t,n)}})),t.querySelectorAll(`[data-rev-del]`).forEach(r=>r.addEventListener(`click`,async()=>{try{await $o(r.dataset.revDel),await $l(n),eu(e,n),Z(e,t,n)}catch(r){n.error=`Errore: `+r.message,Z(e,t,n)}})),t.querySelectorAll(`[data-rev-complete]`).forEach(r=>r.addEventListener(`submit`,async i=>{i.preventDefault();let a=r.dataset.revComplete,o=r.dataset.itemId,s=r.dataset.selId||null,c=r.dataset.type||`theory`,l=Number(r.rating.value),u=r.notes.value.trim()||null;try{await Qo(a,{status:`completed`,rating:l,notes:u,completed_at:new Date().toISOString()}),await Zo({selection_id:s,program_item_id:o,review_type:c,due_date:Jl(tu(l,n.intervals)),status:`pending`}),await $l(n),eu(e,n),Z(e,t,n)}catch(r){n.error=`Errore: `+r.message,Z(e,t,n)}}))}function nu(){let e=new Date;return z(e.getFullYear(),e.getMonth(),e.getDate())}function ru(e){if(!e)return``;let[t,n,r]=e.slice(0,10).split(`-`).map(Number);return!t||!n||!r?e:`${r} ${R[n-1].slice(0,3).toLowerCase()} ${t}`}async function iu(e){e.innerHTML=`
-    <main>
-      <header class="topbar">
-        <a href="#home" class="back">‹ Home</a>
-        <strong>Annotazioni</strong>
-        <span></span>
-      </header>
-      <p id="ann-status" class="muted">Caricamento…</p>
-      <div id="ann-body"></div>
-    </main>
-  `;let t=e.querySelector(`#ann-status`),n=e.querySelector(`#ann-body`);try{let e={subjects:[],items:[],annotations:[],sessionNotes:[],q:``,filterSubject:`all`,filterItem:`all`,filterDate:``,filterSource:`all`,formSubjectId:``,editing:null,error:``};await au(e),ou(t,e),Q(t,n,e)}catch(e){t.textContent=`Errore: `+e.message}}async function au(e){let[t,n,r,i]=await Promise.all([co(),So(),ts(),_o().catch(()=>[])]);e.subjects=t,e.items=n,e.annotations=r,e.sessionNotes=i.filter(e=>e.status===`completed`&&(e.difficulties||e.to_review||e.notes)).map(e=>({id:`ses-${e.id}`,source:`session`,date:(e.ended_at||e.started_at||e.created_at).slice(0,10),subject_id:e.subject_id,subject:e.subjects,itemIds:(e.session_items||[]).map(e=>e.program_item_id),itemTitles:(e.session_items||[]).map(e=>e.program_items?.title).filter(Boolean),rating:e.comprehension_rating,difficulties:e.difficulties,to_review:e.to_review,notes:e.notes}))}function ou(e,t){let n=t.annotations.filter(e=>e.kind===`deepen`&&!e.is_resolved).length;e.textContent=`${t.annotations.length} annotazioni · ${t.sessionNotes.length} note da sessioni · ${n} da approfondire`}function su(e){return[...e.annotations.map(e=>({id:e.id,source:`annotation`,kind:e.kind,date:e.note_date,subject_id:e.subject_id,subject:e.subjects,itemIds:e.program_item_id?[e.program_item_id]:[],itemTitles:e.program_items?.title?[e.program_items.title]:[],content:e.content,is_resolved:e.is_resolved})),...e.sessionNotes].sort((e,t)=>t.date.localeCompare(e.date))}function cu(e,t){if(t.filterSubject!==`all`&&e.subject_id!==t.filterSubject||t.filterItem!==`all`&&!e.itemIds.includes(t.filterItem)||t.filterDate&&e.date!==t.filterDate)return!1;if(t.filterSource===`deepen_open`){if(e.source!==`annotation`||e.kind!==`deepen`||e.is_resolved)return!1}else if(t.filterSource===`lesson`){if(e.source!==`annotation`||e.kind!==`lesson`)return!1}else if(t.filterSource===`session`&&e.source!==`session`)return!1;if(t.q.trim()){let n=t.q.trim().toLowerCase();if(![e.content,e.difficulties,e.to_review,e.notes,e.subject?.name,...e.itemTitles].filter(Boolean).join(` `).toLowerCase().includes(n))return!1}return!0}function Q(e,t,n){let r=n.items.filter(e=>e.subject_id===n.formSubjectId),i=n.filterSubject===`all`?n.items:n.items.filter(e=>e.subject_id===n.filterSubject),a=su(n).filter(e=>cu(e,n));t.innerHTML=`
-    <section class="card">
-      <h2>Nuova annotazione</h2>
-      <form id="ann-form" class="stack">
-        <div class="row">
-          <input type="date" name="note_date" value="${nu()}" aria-label="Data" required />
-          <select name="kind" aria-label="Tipologia">
-            ${Object.entries(Ps).map(([e,t])=>`<option value="${e}">${t}</option>`).join(``)}
-          </select>
-          <select name="subject_id" id="ann-form-subj" aria-label="Materia">
-            <option value="">Nessuna materia</option>
-            ${n.subjects.map(e=>`<option value="${e.id}" ${e.id===n.formSubjectId?`selected`:``}>${H(e.name)}</option>`).join(``)}
-          </select>
-          <select name="program_item_id" aria-label="Argomento">
-            <option value="">Argomento (facoltativo)</option>
-            ${r.map(e=>`<option value="${e.id}">${H(e.title)}</option>`).join(``)}
-          </select>
-        </div>
-        <textarea name="content" rows="2" placeholder="Argomento trattato a lezione, concetto da approfondire o nota..." required></textarea>
-        <button type="submit">Salva annotazione</button>
-      </form>
-    </section>
-
-    <section class="card">
-      <h2>Ricerca e filtri</h2>
-      <div class="ann-filters">
-        <input type="search" id="ann-q" value="${H(n.q)}" placeholder="Cerca nelle annotazioni..." aria-label="Cerca" />
-        <select id="ann-f-subj" aria-label="Filtra materia">
-          <option value="all" ${n.filterSubject===`all`?`selected`:``}>Tutte le materie</option>
-          ${n.subjects.map(e=>`<option value="${e.id}" ${n.filterSubject===e.id?`selected`:``}>${H(e.name)}</option>`).join(``)}
-        </select>
-        <select id="ann-f-item" aria-label="Filtra argomento">
-          <option value="all" ${n.filterItem===`all`?`selected`:``}>Tutti gli argomenti</option>
-          ${i.map(e=>`<option value="${e.id}" ${n.filterItem===e.id?`selected`:``}>${H(e.title)}</option>`).join(``)}
-        </select>
-        <input type="date" id="ann-f-date" value="${H(n.filterDate)}" aria-label="Filtra data" />
-        <select id="ann-f-src" aria-label="Filtra tipo">
-          <option value="all" ${n.filterSource===`all`?`selected`:``}>Tutte le fonti</option>
-          <option value="deepen_open" ${n.filterSource===`deepen_open`?`selected`:``}>Da approfondire (aperti)</option>
-          <option value="lesson" ${n.filterSource===`lesson`?`selected`:``}>Lezioni</option>
-          <option value="session" ${n.filterSource===`session`?`selected`:``}>Note delle sessioni</option>
-        </select>
+  `,t.querySelector(`#rev-add-subj`)?.addEventListener(`change`,r=>{n.addSubjectId=r.target.value,Z(e,t,n)}),t.querySelector(`#rev-add-sel`)?.addEventListener(`submit`,async r=>{r.preventDefault();let i=r.target;if(i.program_item_id.value)try{await qo(i.program_item_id.value,i.review_type.value),await $l(n),eu(e,n),Z(e,t,n)}catch(r){n.error=`Errore: `+r.message,Z(e,t,n)}}),t.querySelectorAll(`[data-sel-type]`).forEach(r=>r.addEventListener(`change`,async()=>{try{await Jo(r.dataset.selType,{review_type:r.value}),await $l(n),Z(e,t,n)}catch(r){n.error=`Errore: `+r.message,Z(e,t,n)}})),t.querySelectorAll(`[data-sel-del]`).forEach(r=>r.addEventListener(`click`,async()=>{if(confirm(`Rimuovere questo argomento dalla selezione dei ripassi?`))try{await Yo(r.dataset.selDel),await $l(n),eu(e,n),Z(e,t,n)}catch(r){n.error=`Errore: `+r.message,Z(e,t,n)}})),t.querySelectorAll(`[data-rev-date]`).forEach(r=>r.addEventListener(`change`,async()=>{if(r.value)try{await Qo(r.dataset.revDate,{due_date:r.value}),await $l(n),eu(e,n),Z(e,t,n)}catch(r){n.error=`Errore: `+r.message,Z(e,t,n)}})),t.querySelectorAll(`[data-rev-type]`).forEach(r=>r.addEventListener(`change`,async()=>{try{await Qo(r.dataset.revType,{review_type:r.value}),await $l(n),Z(e,t,n)}catch(r){n.error=`Errore: `+r.message,Z(e,t,n)}})),t.querySelectorAll(`[data-rev-del]`).forEach(r=>r.addEventListener(`click`,async()=>{try{await $o(r.dataset.revDel),await $l(n),eu(e,n),Z(e,t,n)}catch(r){n.error=`Errore: `+r.message,Z(e,t,n)}})),t.querySelectorAll(`[data-rev-complete]`).forEach(r=>r.addEventListener(`submit`,async i=>{i.preventDefault();let a=r.dataset.revComplete,o=r.dataset.itemId,s=r.dataset.selId||null,c=r.dataset.type||`theory`,l=Number(r.rating.value),u=r.notes.value.trim()||null;try{await Qo(a,{status:`completed`,rating:l,notes:u,completed_at:new Date().toISOString()}),await Zo({selection_id:s,program_item_id:o,review_type:c,due_date:Jl(tu(l,n.intervals)),status:`pending`}),await $l(n),eu(e,n),Z(e,t,n)}catch(r){n.error=`Errore: `+r.message,Z(e,t,n)}}))}var nu=[{id:`all`,label:`Tutte`},{id:`deepen_open`,label:`Da approfondire`},{id:`lesson`,label:`Lezioni`},{id:`session`,label:`Note sessioni`}];function ru(){let e=new Date;return z(e.getFullYear(),e.getMonth(),e.getDate())}function iu(e){if(!e)return``;let[t,n,r]=e.slice(0,10).split(`-`).map(Number);return!t||!n||!r?e:`${r} ${R[n-1].slice(0,3).toLowerCase()} ${t}`}async function au(e){e.innerHTML=`
+    <main class="ann-page">
+      <div class="bento-grid">
+        <section class="card bento-hero ann-hero">
+          <div class="bento-hero-inner">
+            <div class="bento-hero-left">
+              <div class="bento-date-badge ann-hero-badge">ANNO<span>TAZIONI</span></div>
+              <div class="bento-hero-sub">
+                <span id="ann-status" class="muted">Caricamento…</span>
+              </div>
+            </div>
+            <div id="ann-source-pills"></div>
+          </div>
+        </section>
+        <div id="ann-body" class="ann-body"></div>
       </div>
-    </section>
+    </main>
+  `;let t=e.querySelector(`#ann-status`),n=e.querySelector(`#ann-source-pills`),r=e.querySelector(`#ann-body`);try{let e={subjects:[],items:[],annotations:[],sessionNotes:[],q:``,filterSubject:`all`,filterItem:`all`,filterDate:``,filterSource:`all`,formSubjectId:``,editing:null,error:``};await ou(e),su(t,e),Q(t,n,r,e)}catch(e){t.textContent=`Errore: `+e.message}}async function ou(e){let[t,n,r,i]=await Promise.all([co(),So(),ts(),_o().catch(()=>[])]);e.subjects=t,e.items=n,e.annotations=r,e.sessionNotes=i.filter(e=>e.status===`completed`&&(e.difficulties||e.to_review||e.notes)).map(e=>({id:`ses-${e.id}`,source:`session`,date:(e.ended_at||e.started_at||e.created_at).slice(0,10),subject_id:e.subject_id,subject:e.subjects,itemIds:(e.session_items||[]).map(e=>e.program_item_id),itemTitles:(e.session_items||[]).map(e=>e.program_items?.title).filter(Boolean),rating:e.comprehension_rating,difficulties:e.difficulties,to_review:e.to_review,notes:e.notes}))}function su(e,t){let n=t.annotations.filter(e=>e.kind===`deepen`&&!e.is_resolved).length;e.textContent=`${t.annotations.length} annotazioni · ${t.sessionNotes.length} note da sessioni · ${n} da approfondire`}function cu(e){return[...e.annotations.map(e=>({id:e.id,source:`annotation`,kind:e.kind,date:e.note_date,subject_id:e.subject_id,subject:e.subjects,itemIds:e.program_item_id?[e.program_item_id]:[],itemTitles:e.program_items?.title?[e.program_items.title]:[],content:e.content,is_resolved:e.is_resolved})),...e.sessionNotes].sort((e,t)=>t.date.localeCompare(e.date))}function lu(e,t){if(t.filterSubject!==`all`&&e.subject_id!==t.filterSubject||t.filterItem!==`all`&&!e.itemIds.includes(t.filterItem)||t.filterDate&&e.date!==t.filterDate)return!1;if(t.filterSource===`deepen_open`){if(e.source!==`annotation`||e.kind!==`deepen`||e.is_resolved)return!1}else if(t.filterSource===`lesson`){if(e.source!==`annotation`||e.kind!==`lesson`)return!1}else if(t.filterSource===`session`&&e.source!==`session`)return!1;if(t.q.trim()){let n=t.q.trim().toLowerCase();if(![e.content,e.difficulties,e.to_review,e.notes,e.subject?.name,...e.itemTitles].filter(Boolean).join(` `).toLowerCase().includes(n))return!1}return!0}function Q(e,t,n,r){let i=r.items.filter(e=>e.subject_id===r.formSubjectId),a=r.filterSubject===`all`?r.items:r.items.filter(e=>e.subject_id===r.filterSubject),o=cu(r).filter(e=>lu(e,r)),s=r.q.trim()||r.filterSubject!==`all`||r.filterItem!==`all`||r.filterDate||r.filterSource!==`all`;t.innerHTML=`
+    <div class="bento-nav-pill ann-source-pills" role="group" aria-label="Filtra per fonte">
+      ${nu.map(e=>`<button type="button" class="bento-nav-item st-period-btn${e.id===r.filterSource?` active`:``}" data-ann-src-pill="${e.id}">${e.label}</button>`).join(``)}
+    </div>
+  `,t.querySelectorAll(`[data-ann-src-pill]`).forEach(i=>i.addEventListener(`click`,()=>{r.filterSource=i.dataset.annSrcPill,Q(e,t,n,r)})),n.innerHTML=`
+    ${r.error?`<p class="muted tt-err">${H(r.error)}</p>`:``}
 
-    ${n.error?`<p class="muted tt-err">${H(n.error)}</p>`:``}
+    <div class="ann-main-split">
+      <div class="bento-col ann-col-left">
+        <section class="card ann-panel">
+          <div class="home-ov-head">
+            <h2>Nuova annotazione</h2>
+            <span class="badge">Rapida</span>
+          </div>
+          <form id="ann-form" class="stack ann-form">
+            <div class="ann-form-grid">
+              <input type="date" name="note_date" value="${ru()}" aria-label="Data" required />
+              <select name="kind" aria-label="Tipologia">
+                ${Object.entries(Ps).map(([e,t])=>`<option value="${e}">${t}</option>`).join(``)}
+              </select>
+              <select name="subject_id" id="ann-form-subj" aria-label="Materia">
+                <option value="">Nessuna materia</option>
+                ${r.subjects.map(e=>`<option value="${e.id}" ${e.id===r.formSubjectId?`selected`:``}>${H(e.name)}</option>`).join(``)}
+              </select>
+              <select name="program_item_id" aria-label="Argomento">
+                <option value="">Argomento (facoltativo)</option>
+                ${i.map(e=>`<option value="${e.id}">${H(e.title)}</option>`).join(``)}
+              </select>
+            </div>
+            <textarea name="content" rows="3" placeholder="Argomento trattato a lezione, concetto da approfondire o nota..." required></textarea>
+            <button type="submit" class="bento-primary-btn">Salva annotazione</button>
+          </form>
+        </section>
 
-    <section class="card">
-      <h2>Archivio annotazioni (${a.length})</h2>
-      ${a.length?`<div class="stack">
-              ${a.map(e=>{let t=e.subject?.color||`#4f8cff`,r=e.source===`session`?`Sessione`:Ps[e.kind]||`Nota`;return`
-                    <article class="ann-card${e.is_resolved?` resolved`:``}" style="--c:${H(t)}">
-                      <div class="ann-head">
-                        <span class="dot" style="background:${H(t)}"></span>
-                        <strong>${H(e.subject?.name||`Generale`)}</strong>
-                        <span class="badge">${H(r)}</span>
-                        <span class="muted">${ru(e.date)}</span>
-                        ${e.rating?`<span class="badge">${e.rating}/5</span>`:``}
-                        <span class="set-spacer"></span>
-                        ${e.source===`annotation`&&e.kind===`deepen`?`<button type="button" class="ghost" data-ann-resolve="${e.id}" data-resolved="${e.is_resolved?`1`:`0`}">${e.is_resolved?`Risolto ✓`:`Segna risolto`}</button>`:``}
-                        ${e.source===`annotation`?`<button type="button" class="ghost" data-ann-edit="${e.id}" aria-label="Modifica">✎</button>
-                               <button type="button" class="ghost" data-ann-del="${e.id}" aria-label="Elimina">✕</button>`:``}
-                      </div>
-                      ${e.source===`annotation`&&n.editing?.id===e.id?Is(n.editing,n.subjects,n.items,`ann-edit-form`):`
-                            ${e.itemTitles.length?`<div class="muted ann-topics">Argomenti: ${e.itemTitles.map(H).join(`, `)}</div>`:``}
-                            ${e.source===`annotation`?`<p class="ann-text">${H(e.content)}</p>`:`<div class="ann-ses-notes">
-                                     ${e.difficulties?`<p><strong>Difficoltà:</strong> ${H(e.difficulties)}</p>`:``}
-                                     ${e.to_review?`<p><strong>Da rivedere:</strong> ${H(e.to_review)}</p>`:``}
-                                     ${e.notes?`<p><strong>Osservazioni:</strong> ${H(e.notes)}</p>`:``}
-                                   </div>`}
-                          `}
-                    </article>
-                  `}).join(``)}
-            </div>`:`<p class="muted">Nessuna annotazione trovata.</p>`}
-    </section>
-  `,t.querySelector(`#ann-form-subj`).addEventListener(`change`,r=>{n.formSubjectId=r.target.value,Q(e,t,n)}),t.querySelector(`#ann-form`).addEventListener(`submit`,async r=>{r.preventDefault();let i=r.target;try{await ns({note_date:i.note_date.value||nu(),kind:i.kind.value,subject_id:i.subject_id.value||null,program_item_id:i.program_item_id.value||null,content:i.content.value.trim()}),await au(n),ou(e,n),Q(e,t,n)}catch(r){n.error=`Errore: `+r.message,Q(e,t,n)}}),t.querySelector(`#ann-q`).addEventListener(`input`,r=>{n.q=r.target.value,Q(e,t,n);let i=t.querySelector(`#ann-q`);i.focus(),i.setSelectionRange(i.value.length,i.value.length)}),t.querySelector(`#ann-f-subj`).addEventListener(`change`,r=>{n.filterSubject=r.target.value,n.filterItem=`all`,Q(e,t,n)}),t.querySelector(`#ann-f-item`).addEventListener(`change`,r=>{n.filterItem=r.target.value,Q(e,t,n)}),t.querySelector(`#ann-f-date`).addEventListener(`change`,r=>{n.filterDate=r.target.value,Q(e,t,n)}),t.querySelector(`#ann-f-src`).addEventListener(`change`,r=>{n.filterSource=r.target.value,Q(e,t,n)}),t.querySelectorAll(`[data-ann-resolve]`).forEach(r=>r.addEventListener(`click`,async()=>{let i=r.dataset.resolved!==`1`;try{await rs(r.dataset.annResolve,{is_resolved:i}),await au(n),ou(e,n),Q(e,t,n)}catch(r){n.error=`Errore: `+r.message,Q(e,t,n)}})),t.querySelectorAll(`[data-ann-edit]`).forEach(r=>r.addEventListener(`click`,()=>{let i=n.annotations.find(e=>e.id===r.dataset.annEdit);i&&(n.editing=n.editing?.id===i.id?null:Fs(i),Q(e,t,n),t.querySelector(`#ann-edit-form textarea`)?.focus())})),n.editing&&Ls(t.querySelector(`#ann-edit-form`),n.editing,{onSubjectChange:()=>Q(e,t,n),onCancel:()=>{n.editing=null,Q(e,t,n)},onSave:async(r,i)=>{try{await rs(r,i),n.editing=null,await au(n),ou(e,n),Q(e,t,n)}catch(r){n.error=`Errore: `+r.message,Q(e,t,n)}}}),t.querySelectorAll(`[data-ann-del]`).forEach(r=>r.addEventListener(`click`,async()=>{if(confirm(`Eliminare questa annotazione?`))try{await is(r.dataset.annDel),n.editing?.id===r.dataset.annDel&&(n.editing=null),await au(n),ou(e,n),Q(e,t,n)}catch(r){n.error=`Errore: `+r.message,Q(e,t,n)}}))}var lu=[{id:`day`,label:`Oggi`},{id:`week`,label:`Settimana`},{id:`month`,label:`Mese`},{id:`semester`,label:`Semestre`},{id:`year`,label:`Anno accademico`},{id:`all`,label:`Tutto`}];function uu(){let e=new Date;return z(e.getFullYear(),e.getMonth(),e.getDate())}function du(e,t){let n=new Date(e);return n.setDate(n.getDate()+t),z(n.getFullYear(),n.getMonth(),n.getDate())}function fu(e){return String(e.ended_at||e.started_at||e.created_at).slice(0,10)}function pu(e){if(!e)return`0 h`;let t=e/60;return t>=10?`${Math.round(t)} h`:`${t.toFixed(1).replace(/\.0$/,``)} h`}function mu(e){let[,t,n]=e.split(`-`).map(Number);return`${n} ${R[t-1].slice(0,3).toLowerCase()}`}function hu(e){if(!e.size)return{current:0,best:0};let t=uu(),n=du(new Date,-1),r=0,i=e.has(t)?t:e.has(n)?n:null;if(i){let n=i===t?0:-1;for(;e.has(du(new Date,n));)r++,n--}let a=[...e].sort(),o=0,s=0,c=null;for(let e of a)c&&du(new Date(c+`T12:00:00`),1)===e?s++:s=1,s>o&&(o=s),c=e;return{current:r,best:o}}function gu(e,t,n){let r=new Date,i=uu(),a=du(r,-((r.getDay()+6)%7)),o=`${r.getFullYear()}-${String(r.getMonth()+1).padStart(2,`0`)}-01`;return e.filter(e=>{if(e.status!==`completed`)return!1;let r=fu(e);return t===`day`?r===i:t===`week`?r>=a&&r<=i:t===`month`?r>=o&&r<=i:t===`semester`?!n.semesterSubjectIds.size||!(e.subject_id&&!n.semesterSubjectIds.has(e.subject_id)||n.semester?.starts_on&&r<n.semester.starts_on||n.semester?.ends_on&&r>n.semester.ends_on):t!==`year`||!(n.yearSubjectIds.size&&e.subject_id&&!n.yearSubjectIds.has(e.subject_id)||n.year?.starts_on&&r<n.year.starts_on||n.year?.ends_on&&r>n.year.ends_on)})}function _u(e,t,n){let r=new Date,i=uu(),a=du(r,-((r.getDay()+6)%7)),o=`${r.getFullYear()}-${String(r.getMonth()+1).padStart(2,`0`)}-01`;return e.filter(e=>{if(e.status!==`completed`)return!1;let r=String(e.completed_at||e.due_date).slice(0,10);if(t===`day`)return r===i;if(t===`week`)return r>=a&&r<=i;if(t===`month`)return r>=o&&r<=i;if(t===`semester`&&n.semesterSubjectIds.size){let t=e.program_items?.subject_id;if(t&&!n.semesterSubjectIds.has(t))return!1}if(t===`year`&&n.yearSubjectIds.size){let t=e.program_items?.subject_id;if(t&&!n.yearSubjectIds.has(t))return!1}return!0})}function vu(e,t,n){if(!e.length&&!t.length&&!n.length)return null;let r=[];if(e.length){let t={not_started:0,in_progress:20,studied:55,to_consolidate:70,mastered:100},n=e.reduce((e,n)=>e+(t[n.status]??0),0)/e.length;r.push(n)}let i=t.filter(e=>e.comprehension_rating!=null);if(i.length){let e=i.reduce((e,t)=>e+t.comprehension_rating,0)/i.length*20;r.push(e)}let a=n.filter(e=>e.rating!=null);if(a.length){let e=a.reduce((e,t)=>e+t.rating,0)/a.length*20;r.push(e)}if(t.length){let e=t.filter(e=>(e.activity_types||[]).some(e=>[`Esercizi`,`Dimostrazioni`,`Riproduzione`].includes(e))).length,n=Math.min(100,Math.round(e/t.length*100));r.push(n)}return r.length?Math.round(r.reduce((e,t)=>e+t,0)/r.length):null}function yu(e,t=0){let n=Math.max(t||0,...e.map(e=>e.minutes),60);return`
+        <section class="card ann-panel">
+          <div class="home-ov-head">
+            <h2>Ricerca e filtri</h2>
+            ${s?`<button type="button" class="ghost day-mini-btn" id="ann-reset-filters">Azzera</button>`:``}
+          </div>
+          <div class="ann-filters">
+            <input type="search" id="ann-q" value="${H(r.q)}" placeholder="Cerca nelle annotazioni..." aria-label="Cerca" />
+            <div class="ann-filter-grid">
+              <select id="ann-f-subj" aria-label="Filtra materia">
+                <option value="all" ${r.filterSubject===`all`?`selected`:``}>Tutte le materie</option>
+                ${r.subjects.map(e=>`<option value="${e.id}" ${r.filterSubject===e.id?`selected`:``}>${H(e.name)}</option>`).join(``)}
+              </select>
+              <select id="ann-f-item" aria-label="Filtra argomento">
+                <option value="all" ${r.filterItem===`all`?`selected`:``}>Tutti gli argomenti</option>
+                ${a.map(e=>`<option value="${e.id}" ${r.filterItem===e.id?`selected`:``}>${H(e.title)}</option>`).join(``)}
+              </select>
+              <input type="date" id="ann-f-date" value="${H(r.filterDate)}" aria-label="Filtra data" />
+              <select id="ann-f-src" aria-label="Filtra tipo">
+                <option value="all" ${r.filterSource===`all`?`selected`:``}>Tutte le fonti</option>
+                <option value="deepen_open" ${r.filterSource===`deepen_open`?`selected`:``}>Da approfondire (aperti)</option>
+                <option value="lesson" ${r.filterSource===`lesson`?`selected`:``}>Lezioni</option>
+                <option value="session" ${r.filterSource===`session`?`selected`:``}>Note delle sessioni</option>
+              </select>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <section class="card ann-panel ann-archive-card">
+        <div class="home-ov-head">
+          <h2>Archivio annotazioni</h2>
+          <span class="badge">${o.length}</span>
+        </div>
+        ${o.length?`<div class="ann-grid">
+                ${o.map(e=>{let t=e.subject?.color||`#4f8cff`,n=e.source===`session`?`Sessione`:Ps[e.kind]||`Nota`;return`
+                      <article class="ann-card${e.is_resolved?` resolved`:``}" style="--c:${H(t)}">
+                        <div class="ann-head">
+                          <span class="dot" style="background:${H(t)}"></span>
+                          <strong>${H(e.subject?.name||`Generale`)}</strong>
+                          <span class="badge">${H(n)}</span>
+                          <span class="muted">${iu(e.date)}</span>
+                          ${e.rating?`<span class="badge">${e.rating}/5</span>`:``}
+                          <span class="set-spacer"></span>
+                          ${e.source===`annotation`&&e.kind===`deepen`?`<button type="button" class="ghost day-mini-btn" data-ann-resolve="${e.id}" data-resolved="${e.is_resolved?`1`:`0`}">${e.is_resolved?`Risolto ✓`:`Risolvi`}</button>`:``}
+                          ${e.source===`annotation`?`<button type="button" class="ghost day-mini-btn" data-ann-edit="${e.id}" aria-label="Modifica">✎</button>
+                                 <button type="button" class="ghost day-mini-btn" data-ann-del="${e.id}" aria-label="Elimina">✕</button>`:``}
+                        </div>
+                        ${e.source===`annotation`&&r.editing?.id===e.id?Is(r.editing,r.subjects,r.items,`ann-edit-form`):`
+                              ${e.itemTitles.length?`<div class="ann-topics-row">${e.itemTitles.map(e=>`<span class="badge">${H(e)}</span>`).join(``)}</div>`:``}
+                              ${e.source===`annotation`?`<p class="ann-text">${H(e.content)}</p>`:`<div class="ann-ses-notes">
+                                       ${e.difficulties?`<p><strong>Difficoltà:</strong> ${H(e.difficulties)}</p>`:``}
+                                       ${e.to_review?`<p><strong>Da rivedere:</strong> ${H(e.to_review)}</p>`:``}
+                                       ${e.notes?`<p><strong>Osservazioni:</strong> ${H(e.notes)}</p>`:``}
+                                     </div>`}
+                            `}
+                      </article>
+                    `}).join(``)}
+              </div>`:`<p class="muted st-empty">Nessuna annotazione trovata.</p>`}
+      </section>
+    </div>
+  `,n.querySelector(`#ann-form-subj`).addEventListener(`change`,i=>{r.formSubjectId=i.target.value,Q(e,t,n,r)}),n.querySelector(`#ann-reset-filters`)?.addEventListener(`click`,()=>{r.q=``,r.filterSubject=`all`,r.filterItem=`all`,r.filterDate=``,r.filterSource=`all`,Q(e,t,n,r)}),n.querySelector(`#ann-form`).addEventListener(`submit`,async i=>{i.preventDefault();let a=i.target;try{await ns({note_date:a.note_date.value||ru(),kind:a.kind.value,subject_id:a.subject_id.value||null,program_item_id:a.program_item_id.value||null,content:a.content.value.trim()}),await ou(r),su(e,r),Q(e,t,n,r)}catch(i){r.error=`Errore: `+i.message,Q(e,t,n,r)}}),n.querySelector(`#ann-q`).addEventListener(`input`,i=>{r.q=i.target.value,Q(e,t,n,r);let a=n.querySelector(`#ann-q`);a.focus(),a.setSelectionRange(a.value.length,a.value.length)}),n.querySelector(`#ann-f-subj`).addEventListener(`change`,i=>{r.filterSubject=i.target.value,r.filterItem=`all`,Q(e,t,n,r)}),n.querySelector(`#ann-f-item`).addEventListener(`change`,i=>{r.filterItem=i.target.value,Q(e,t,n,r)}),n.querySelector(`#ann-f-date`).addEventListener(`change`,i=>{r.filterDate=i.target.value,Q(e,t,n,r)}),n.querySelector(`#ann-f-src`).addEventListener(`change`,i=>{r.filterSource=i.target.value,Q(e,t,n,r)}),n.querySelectorAll(`[data-ann-resolve]`).forEach(i=>i.addEventListener(`click`,async()=>{let a=i.dataset.resolved!==`1`;try{await rs(i.dataset.annResolve,{is_resolved:a}),await ou(r),su(e,r),Q(e,t,n,r)}catch(i){r.error=`Errore: `+i.message,Q(e,t,n,r)}})),n.querySelectorAll(`[data-ann-edit]`).forEach(i=>i.addEventListener(`click`,()=>{let a=r.annotations.find(e=>e.id===i.dataset.annEdit);a&&(r.editing=r.editing?.id===a.id?null:Fs(a),Q(e,t,n,r),n.querySelector(`#ann-edit-form textarea`)?.focus())})),r.editing&&Ls(n.querySelector(`#ann-edit-form`),r.editing,{onSubjectChange:()=>Q(e,t,n,r),onCancel:()=>{r.editing=null,Q(e,t,n,r)},onSave:async(i,a)=>{try{await rs(i,a),r.editing=null,await ou(r),su(e,r),Q(e,t,n,r)}catch(i){r.error=`Errore: `+i.message,Q(e,t,n,r)}}}),n.querySelectorAll(`[data-ann-del]`).forEach(i=>i.addEventListener(`click`,async()=>{if(confirm(`Eliminare questa annotazione?`))try{await is(i.dataset.annDel),r.editing?.id===i.dataset.annDel&&(r.editing=null),await ou(r),su(e,r),Q(e,t,n,r)}catch(i){r.error=`Errore: `+i.message,Q(e,t,n,r)}}))}var uu=[{id:`day`,label:`Oggi`},{id:`week`,label:`Settimana`},{id:`month`,label:`Mese`},{id:`semester`,label:`Semestre`},{id:`year`,label:`Anno accademico`},{id:`all`,label:`Tutto`}];function du(){let e=new Date;return z(e.getFullYear(),e.getMonth(),e.getDate())}function fu(e,t){let n=new Date(e);return n.setDate(n.getDate()+t),z(n.getFullYear(),n.getMonth(),n.getDate())}function pu(e){return String(e.ended_at||e.started_at||e.created_at).slice(0,10)}function mu(e){if(!e)return`0 h`;let t=e/60;return t>=10?`${Math.round(t)} h`:`${t.toFixed(1).replace(/\.0$/,``)} h`}function hu(e){let[,t,n]=e.split(`-`).map(Number);return`${n} ${R[t-1].slice(0,3).toLowerCase()}`}function gu(e){if(!e.size)return{current:0,best:0};let t=du(),n=fu(new Date,-1),r=0,i=e.has(t)?t:e.has(n)?n:null;if(i){let n=i===t?0:-1;for(;e.has(fu(new Date,n));)r++,n--}let a=[...e].sort(),o=0,s=0,c=null;for(let e of a)c&&fu(new Date(c+`T12:00:00`),1)===e?s++:s=1,s>o&&(o=s),c=e;return{current:r,best:o}}function _u(e,t,n){let r=new Date,i=du(),a=fu(r,-((r.getDay()+6)%7)),o=`${r.getFullYear()}-${String(r.getMonth()+1).padStart(2,`0`)}-01`;return e.filter(e=>{if(e.status!==`completed`)return!1;let r=pu(e);return t===`day`?r===i:t===`week`?r>=a&&r<=i:t===`month`?r>=o&&r<=i:t===`semester`?!n.semesterSubjectIds.size||!(e.subject_id&&!n.semesterSubjectIds.has(e.subject_id)||n.semester?.starts_on&&r<n.semester.starts_on||n.semester?.ends_on&&r>n.semester.ends_on):t!==`year`||!(n.yearSubjectIds.size&&e.subject_id&&!n.yearSubjectIds.has(e.subject_id)||n.year?.starts_on&&r<n.year.starts_on||n.year?.ends_on&&r>n.year.ends_on)})}function vu(e,t,n){let r=new Date,i=du(),a=fu(r,-((r.getDay()+6)%7)),o=`${r.getFullYear()}-${String(r.getMonth()+1).padStart(2,`0`)}-01`;return e.filter(e=>{if(e.status!==`completed`)return!1;let r=String(e.completed_at||e.due_date).slice(0,10);if(t===`day`)return r===i;if(t===`week`)return r>=a&&r<=i;if(t===`month`)return r>=o&&r<=i;if(t===`semester`&&n.semesterSubjectIds.size){let t=e.program_items?.subject_id;if(t&&!n.semesterSubjectIds.has(t))return!1}if(t===`year`&&n.yearSubjectIds.size){let t=e.program_items?.subject_id;if(t&&!n.yearSubjectIds.has(t))return!1}return!0})}function yu(e,t,n){if(!e.length&&!t.length&&!n.length)return null;let r=[];if(e.length){let t={not_started:0,in_progress:20,studied:55,to_consolidate:70,mastered:100},n=e.reduce((e,n)=>e+(t[n.status]??0),0)/e.length;r.push(n)}let i=t.filter(e=>e.comprehension_rating!=null);if(i.length){let e=i.reduce((e,t)=>e+t.comprehension_rating,0)/i.length*20;r.push(e)}let a=n.filter(e=>e.rating!=null);if(a.length){let e=a.reduce((e,t)=>e+t.rating,0)/a.length*20;r.push(e)}if(t.length){let e=t.filter(e=>(e.activity_types||[]).some(e=>[`Esercizi`,`Dimostrazioni`,`Riproduzione`].includes(e))).length,n=Math.min(100,Math.round(e/t.length*100));r.push(n)}return r.length?Math.round(r.reduce((e,t)=>e+t,0)/r.length):null}function bu(e,t=0){let n=Math.max(t||0,...e.map(e=>e.minutes),60),r=t>0?Math.min(100,Math.round(t/n*100)):0;return`
     <div class="st-chart">
-      ${e.map(e=>{let t=Math.round(e.minutes/n*100);return`
-            <div class="st-bar-col" title="${H(e.label)}: ${pu(e.minutes)} (${e.minutes} min)">
-              <span class="st-bar-val">${e.minutes?pu(e.minutes):``}</span>
+      ${e.map(e=>{let i=Math.round(e.minutes/n*100),a=t>0&&e.minutes>=t;return`
+            <div class="st-bar-col${e.isCurrent?` is-current`:``}${a?` is-goal`:``}" title="${H(e.label)}: ${mu(e.minutes)} (${e.minutes} min)">
+              <span class="st-bar-val">${e.minutes?mu(e.minutes):``}</span>
               <div class="st-bar-track">
-                <div class="st-bar-fill" style="height:${t}%"></div>
+                ${r>0?`<span class="st-bar-goal" style="bottom:${r}%"></span>`:``}
+                <div class="st-bar-fill" style="height:${i}%"></div>
               </div>
               <span class="st-bar-lbl">${H(e.shortLabel)}</span>
             </div>
           `}).join(``)}
     </div>
-  `}function bu(e,t){if(!e||!t||e>t)return[];let n=[],r=e,i=400;for(;r<=t&&i-->0;)n.push(r),r=B(r,1);return n}function xu(e,t,n){let r=0,i=!1;for(let a=0;a<365;a++){let o=B(n,-a),s=Ss(e,o);if(V(t,e.id,o))r++,i=!0;else if(s){if(a===0&&!i)continue;break}}return r}function Su(e){let t=uu(),n=e.dailyOffset||0;if(e.period===`day`)return[B(t,-n)];if(e.period===`week`){let e=B(t,-n*7);return bu(B(e,-6),e)}if(e.period===`month`){let e=new Date,r=new Date(e.getFullYear(),e.getMonth()-n,1),i=r.getFullYear(),a=r.getMonth(),o=z(i,a,1),s=z(i,a+1,0);return bu(o,n===0&&t<s?t:s)}let r=B(t,-n*14);return bu(B(r,-13),r)}function Cu(e,t,n){let r=uu();if(e.period===`day`||e.period===`week`||e.period===`month`)return n;if(e.period===`semester`)return bu(t.semester?.starts_on||B(r,-89),t.semester?.ends_on&&t.semester.ends_on<r?t.semester.ends_on:r);if(e.period===`year`)return bu(t.year?.starts_on||B(r,-179),t.year?.ends_on&&t.year.ends_on<r?t.year.ends_on:r);let i=[...e.dailyLogs.map(e=>String(e.log_date).slice(0,10)),...e.dailyActivities.map(e=>String(e.created_at).slice(0,10))].filter(Boolean),a=i.length?i.sort()[0]:B(r,-29),o=B(r,-364);return bu(a<o?o:a,r)}function wu(e,t){if(!e.dailyActivities.filter(e=>e.is_active!==!1).length&&!e.dailyActivities.length)return`
+  `}function xu(e,t){if(!e||!t||e>t)return[];let n=[],r=e,i=400;for(;r<=t&&i-->0;)n.push(r),r=B(r,1);return n}function Su(e,t,n){let r=0,i=!1;for(let a=0;a<365;a++){let o=B(n,-a),s=Ss(e,o);if(V(t,e.id,o))r++,i=!0;else if(s){if(a===0&&!i)continue;break}}return r}function Cu(e){let t=du(),n=e.dailyOffset||0;if(e.period===`day`)return[B(t,-n)];if(e.period===`week`){let e=B(t,-n*7);return xu(B(e,-6),e)}if(e.period===`month`){let e=new Date,r=new Date(e.getFullYear(),e.getMonth()-n,1),i=r.getFullYear(),a=r.getMonth(),o=z(i,a,1),s=z(i,a+1,0);return xu(o,n===0&&t<s?t:s)}let r=B(t,-n*14);return xu(B(r,-13),r)}function wu(e,t,n){let r=du();if(e.period===`day`||e.period===`week`||e.period===`month`)return n;if(e.period===`semester`)return xu(t.semester?.starts_on||B(r,-89),t.semester?.ends_on&&t.semester.ends_on<r?t.semester.ends_on:r);if(e.period===`year`)return xu(t.year?.starts_on||B(r,-179),t.year?.ends_on&&t.year.ends_on<r?t.year.ends_on:r);let i=[...e.dailyLogs.map(e=>String(e.log_date).slice(0,10)),...e.dailyActivities.map(e=>String(e.created_at).slice(0,10))].filter(Boolean),a=i.length?i.sort()[0]:B(r,-29),o=B(r,-364);return xu(a<o?o:a,r)}function Tu(e,t){if(!e.dailyActivities.filter(e=>e.is_active!==!1).length&&!e.dailyActivities.length)return`
       <section class="card st-da-card">
-        <div class="day-ann-head">
+        <div class="home-ov-head">
           <h2>Attività giornaliere</h2>
           <a href="#attivita-giornaliere" class="home-ov-link">Configura attività ›</a>
         </div>
-        <p class="muted">Nessuna attività giornaliera configurata. Aggiungine una nella sezione <a href="#attivita-giornaliere">Attività giornaliere</a> per tracciarne lo svolgimento giorno per giorno.</p>
+        <p class="muted st-empty">Nessuna attività giornaliera configurata. Aggiungine una nella sezione <a href="#attivita-giornaliere">Attività giornaliere</a> per tracciarne lo svolgimento giorno per giorno.</p>
       </section>
-    `;let n=uu(),r=Su(e),i=Cu(e,t,r),a=[`dom`,`lun`,`mar`,`mer`,`gio`,`ven`,`sab`],o=e.dailyActivities.filter(t=>t.is_active!==!1||r.some(n=>V(e.dailyLogMap,t.id,n))),s=0,c=0,l=new Map;for(let t of o){let r=0,a=0;for(let n of i)Ss(t,n)&&r++,V(e.dailyLogMap,t.id,n)&&a++;s+=r,c+=a;let o=r>0?Math.min(100,Math.round(a/r*100)):a>0?100:0,u=xu(t,e.dailyLogMap,n);l.set(t.id,{sched:r,done:a,pct:o,streak:u})}let u=s>0?Math.round(c/s*100):0,d=r.length===1?mu(r[0]):`${mu(r[0])} – ${mu(r[r.length-1])}`,f=e.editingDailyId?e.dailyActivities.find(t=>t.id===e.editingDailyId):null;return`
+    `;let n=du(),r=Cu(e),i=wu(e,t,r),a=[`dom`,`lun`,`mar`,`mer`,`gio`,`ven`,`sab`],o=e.dailyActivities.filter(t=>t.is_active!==!1||r.some(n=>V(e.dailyLogMap,t.id,n))),s=0,c=0,l=new Map;for(let t of o){let r=0,a=0;for(let n of i)Ss(t,n)&&r++,V(e.dailyLogMap,t.id,n)&&a++;s+=r,c+=a;let o=r>0?Math.min(100,Math.round(a/r*100)):a>0?100:0,u=Su(t,e.dailyLogMap,n);l.set(t.id,{sched:r,done:a,pct:o,streak:u})}let u=s>0?Math.round(c/s*100):0,d=r.length===1?hu(r[0]):`${hu(r[0])} – ${hu(r[r.length-1])}`,f=e.editingDailyId?e.dailyActivities.find(t=>t.id===e.editingDailyId):null;return`
     <section class="card st-da-card">
       <div class="st-da-head">
         <div>
@@ -1806,7 +1865,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
           <thead>
             <tr>
               <th class="st-da-sticky">Attività</th>
-              ${r.map(e=>{let t=new Date(e+`T12:00:00`),r=a[t.getDay()],i=Number(e.slice(8,10));return`<th class="${e===n?`is-today`:``}" title="${H(mu(e))}">
+              ${r.map(e=>{let t=new Date(e+`T12:00:00`),r=a[t.getDay()],i=Number(e.slice(8,10));return`<th class="${e===n?`is-today`:``}" title="${H(hu(e))}">
                     <span>${r}</span>
                     <strong>${i}</strong>
                   </th>`}).join(``)}
@@ -1834,7 +1893,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
                               data-st-da-toggle="${t.id}"
                               data-date="${r}"
                               data-done="${i?`1`:`0`}"
-                              title="${H(t.title)} · ${mu(r)} · ${i?`Completata`:a?`Da completare`:`Non prevista`}"
+                              title="${H(t.title)} · ${hu(r)} · ${i?`Completata`:a?`Da completare`:`Non prevista`}"
                               aria-pressed="${i}"
                             >${i?`✓`:a?``:`·`}</button>
                           </td>
@@ -1857,132 +1916,200 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         </table>
       </div>
     </section>
-  `}async function Tu(e){e.innerHTML=`
-    <main>
-      <header class="topbar">
-        <a href="#home" class="back">‹ Home</a>
-        <strong>Statistiche</strong>
-        <span></span>
-      </header>
-      <p id="st-status" class="muted">Caricamento…</p>
-      <div id="st-body"></div>
+  `}async function Eu(e){e.innerHTML=`
+    <main class="st-page">
+      <div class="bento-grid">
+        <section class="card bento-hero st-hero">
+          <div class="bento-hero-inner">
+            <div class="bento-hero-left">
+              <div class="bento-date-badge st-hero-badge">STAT<span>ISTICHE</span></div>
+              <div class="bento-hero-sub">
+                <span id="st-status" class="muted">Caricamento…</span>
+                <span id="st-context" class="muted"></span>
+              </div>
+            </div>
+            <div id="st-periods-slot"></div>
+          </div>
+        </section>
+        <div id="st-body" class="st-body"></div>
+      </div>
     </main>
-  `;let t=e.querySelector(`#st-status`),n=e.querySelector(`#st-body`);try{let{data:{session:e}}=await I.auth.getSession(),r=e?.user?.id,[i,a,o,s,c,l,u,d]=await Promise.all([Co(),co(),So(),_o().catch(()=>[]),Xo().catch(()=>[]),us().catch(()=>[]),ms().catch(()=>[]),r?No(r).catch(()=>null):Promise.resolve(null)]),f=i.find(e=>e.is_current)||i[0]||null,p=f?await Do(f.id):[],m=p[0]||null,h=new Set(a.filter(e=>e.semester_id===m?.id).map(e=>e.id)),g=new Set(p.map(e=>e.id));Eu(t,n,{period:`week`,years:i,currentYear:f,semesters:p,currentSemester:m,semesterSubjectIds:h,yearSubjectIds:new Set(a.filter(e=>g.has(e.semester_id)).map(e=>e.id)),subjects:a,items:o,sessions:s,reviews:c,dailyActivities:l,dailyLogs:u,dailyLogMap:ws(u),dailyOffset:0,editingDailyId:null,dailyGoalMinutes:d?.daily_goal_minutes??180})}catch(e){t.textContent=`Errore: `+e.message}}function Eu(e,t,n){let r={year:n.currentYear,semester:n.currentSemester,semesterSubjectIds:n.semesterSubjectIds,yearSubjectIds:n.yearSubjectIds},i=gu(n.sessions,n.period,r),a=_u(n.reviews,n.period,r),o=n.sessions.filter(e=>e.status===`completed`),s=i.reduce((e,t)=>e+(t.duration_minutes||0),0),c=uu(),l=n.reviews.filter(e=>e.status===`pending`&&e.due_date<c),u=new Set(i.map(fu)),d=hu(new Set(o.map(fu))),f=n.period===`semester`&&n.semesterSubjectIds.size?n.subjects.filter(e=>n.semesterSubjectIds.has(e.id)):n.period===`year`&&n.yearSubjectIds.size?n.subjects.filter(e=>n.yearSubjectIds.has(e.id)):n.subjects,p=i.filter(e=>e.comprehension_rating!=null),m=p.length?(p.reduce((e,t)=>e+t.comprehension_rating,0)/p.length).toFixed(1):`—`;e.textContent=`${lu.find(e=>e.id===n.period)?.label||``} · ${i.length} sessioni · ${pu(s)}`;let h=new Map,g=0;for(let e of i)e.subject_id?h.set(e.subject_id,(h.get(e.subject_id)||0)+(e.duration_minutes||0)):g+=e.duration_minutes||0;let _=Math.max(g,...h.values(),1),v=new Map;for(let e of i)for(let t of e.activity_types||[]){let n=v.get(t)||{mins:0,count:0};v.set(t,{mins:n.mins+(e.duration_minutes||0),count:n.count+1})}let y=[...v.entries()].sort((e,t)=>t[1].mins-e[1].mins),b=Math.max(...y.map(([,e])=>e.mins),1),x=Array.from({length:7},(e,t)=>{let n=du(new Date,t-6),r=new Date(n+`T12:00:00`),i=[`dom`,`lun`,`mar`,`mer`,`gio`,`ven`,`sab`],a=o.filter(e=>fu(e)===n).reduce((e,t)=>e+(t.duration_minutes||0),0);return{label:mu(n),shortLabel:i[r.getDay()],minutes:a}}),ee=new Date,te=Array.from({length:6},(e,t)=>{let n=new Date(ee.getFullYear(),ee.getMonth()-(5-t),1),r=`${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,`0`)}`,i=o.filter(e=>fu(e).startsWith(r)).reduce((e,t)=>e+(t.duration_minutes||0),0);return{label:`${R[n.getMonth()]} ${n.getFullYear()}`,shortLabel:R[n.getMonth()].slice(0,3),minutes:i}}),S=new Set(o.flatMap(e=>(e.session_items||[]).map(e=>e.program_item_id))),ne=new Map(n.subjects.map(e=>[e.id,e])),re=n.items.filter(e=>(e.status===`not_started`||e.status===`in_progress`)&&!S.has(e.id)&&(!f.length||f.some(t=>t.id===e.subject_id))).slice(0,8),ie=new Map;for(let e of o)if(e.comprehension_rating!=null&&e.comprehension_rating<=2)for(let t of e.session_items||[])t.program_items?.title&&ie.set(t.program_item_id,{title:t.program_items.title,subject:e.subjects?.name||``,reason:`Comprensione ${e.comprehension_rating}/5`});for(let e of n.reviews)e.status===`completed`&&e.rating!=null&&e.rating<=2&&e.program_items?.title&&ie.set(e.program_item_id,{title:e.program_items.title,subject:e.program_items.subjects?.name||``,reason:`Ripasso ${e.rating}/5`});let ae=[...ie.values()].slice(0,8);t.innerHTML=`
-    <div class="st-periods" role="group" aria-label="Periodo">
-      ${lu.map(e=>`<button type="button" class="${e.id===n.period?``:`ghost`}" data-period="${e.id}">${e.label}</button>`).join(``)}
+  `;let t=e.querySelector(`#st-status`),n=e.querySelector(`#st-context`),r=e.querySelector(`#st-periods-slot`),i=e.querySelector(`#st-body`);try{let{data:{session:e}}=await I.auth.getSession(),a=e?.user?.id,[o,s,c,l,u,d,f,p]=await Promise.all([Co(),co(),So(),_o().catch(()=>[]),Xo().catch(()=>[]),us().catch(()=>[]),ms().catch(()=>[]),a?No(a).catch(()=>null):Promise.resolve(null)]),m=o.find(e=>e.is_current)||o[0]||null,h=m?await Do(m.id):[],g=h[0]||null,_=new Set(s.filter(e=>e.semester_id===g?.id).map(e=>e.id)),v=new Set(h.map(e=>e.id));Du(t,n,r,i,{period:`week`,years:o,currentYear:m,semesters:h,currentSemester:g,semesterSubjectIds:_,yearSubjectIds:new Set(s.filter(e=>v.has(e.semester_id)).map(e=>e.id)),subjects:s,items:c,sessions:l,reviews:u,dailyActivities:d,dailyLogs:f,dailyLogMap:ws(f),dailyOffset:0,editingDailyId:null,dailyGoalMinutes:p?.daily_goal_minutes??180})}catch(e){t.textContent=`Errore: `+e.message}}function Du(e,t,n,r,i){let a={year:i.currentYear,semester:i.currentSemester,semesterSubjectIds:i.semesterSubjectIds,yearSubjectIds:i.yearSubjectIds},o=_u(i.sessions,i.period,a),s=vu(i.reviews,i.period,a),c=i.sessions.filter(e=>e.status===`completed`),l=o.reduce((e,t)=>e+(t.duration_minutes||0),0),u=du(),d=i.reviews.filter(e=>e.status===`pending`&&e.due_date<u),f=new Set(o.map(pu)),p=gu(new Set(c.map(pu))),m=i.period===`semester`&&i.semesterSubjectIds.size?i.subjects.filter(e=>i.semesterSubjectIds.has(e.id)):i.period===`year`&&i.yearSubjectIds.size?i.subjects.filter(e=>i.yearSubjectIds.has(e.id)):i.subjects,h=o.filter(e=>e.comprehension_rating!=null),g=h.length?(h.reduce((e,t)=>e+t.comprehension_rating,0)/h.length).toFixed(1):`—`,_=uu.find(e=>e.id===i.period)?.label||``;e.textContent=`${_} · ${o.length} sessioni · ${mu(l)}`;let v=[];i.currentYear?.label&&v.push(`Anno ${i.currentYear.label}`),i.currentSemester?.name&&v.push(i.currentSemester.name),t.textContent=v.length?`• ${v.join(` · `)}`:``,n.innerHTML=`
+    <div class="bento-nav-pill st-periods" role="group" aria-label="Periodo">
+      ${uu.map(e=>`<button type="button" class="bento-nav-item st-period-btn${e.id===i.period?` active`:``}" data-period="${e.id}">${e.label}</button>`).join(``)}
     </div>
-
+  `,n.querySelectorAll(`[data-period]`).forEach(a=>a.addEventListener(`click`,()=>{i.period=a.dataset.period,i.dailyOffset=0,Du(e,t,n,r,i)}));let y=new Map,b=0;for(let e of o)e.subject_id?y.set(e.subject_id,(y.get(e.subject_id)||0)+(e.duration_minutes||0)):b+=e.duration_minutes||0;let x=Math.max(b,...y.values(),1),ee=[...m].sort((e,t)=>(y.get(t.id)||0)-(y.get(e.id)||0)),te=new Map;for(let e of o)for(let t of e.activity_types||[]){let n=te.get(t)||{mins:0,count:0};te.set(t,{mins:n.mins+(e.duration_minutes||0),count:n.count+1})}let S=[...te.entries()].sort((e,t)=>t[1].mins-e[1].mins),ne=Math.max(...S.map(([,e])=>e.mins),1),re=Array.from({length:7},(e,t)=>{let n=fu(new Date,t-6),r=new Date(n+`T12:00:00`),i=[`dom`,`lun`,`mar`,`mer`,`gio`,`ven`,`sab`],a=c.filter(e=>pu(e)===n).reduce((e,t)=>e+(t.duration_minutes||0),0);return{label:hu(n),shortLabel:i[r.getDay()],minutes:a,isCurrent:n===u}}),ie=new Date,ae=`${ie.getFullYear()}-${String(ie.getMonth()+1).padStart(2,`0`)}`,oe=Array.from({length:6},(e,t)=>{let n=new Date(ie.getFullYear(),ie.getMonth()-(5-t),1),r=`${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,`0`)}`,i=c.filter(e=>pu(e).startsWith(r)).reduce((e,t)=>e+(t.duration_minutes||0),0);return{label:`${R[n.getMonth()]} ${n.getFullYear()}`,shortLabel:R[n.getMonth()].slice(0,3),minutes:i,isCurrent:r===ae}}),se=new Set(c.flatMap(e=>(e.session_items||[]).map(e=>e.program_item_id))),ce=new Map(i.subjects.map(e=>[e.id,e])),le=i.items.filter(e=>(e.status===`not_started`||e.status===`in_progress`)&&!se.has(e.id)&&(!m.length||m.some(t=>t.id===e.subject_id))).slice(0,8),ue=new Map;for(let e of c)if(e.comprehension_rating!=null&&e.comprehension_rating<=2){for(let t of e.session_items||[])if(t.program_items?.title){let n=e.subject_id||``;ue.set(t.program_item_id,{title:t.program_items.title,subject:e.subjects?.name||ce.get(n)?.name||``,subjectId:n,color:e.subjects?.color||ce.get(n)?.color||`#ff6b5e`,reason:`Comprensione ${e.comprehension_rating}/5`})}}for(let e of i.reviews)if(e.status===`completed`&&e.rating!=null&&e.rating<=2&&e.program_items?.title){let t=e.program_items?.subject_id||``;ue.set(e.program_item_id,{title:e.program_items.title,subject:e.program_items.subjects?.name||ce.get(t)?.name||``,subjectId:t,color:e.program_items.subjects?.color||ce.get(t)?.color||`#ff6b5e`,reason:`Ripasso ${e.rating}/5`})}let de=[...ue.values()].slice(0,8),fe=g===`—`?0:Math.round(Number(g)/5*100),pe=i.period===`day`&&i.dailyGoalMinutes>0?Math.min(100,Math.round(l/i.dailyGoalMinutes*100)):null;r.innerHTML=`
     <div class="st-kpis">
       <div class="card st-kpi">
-        <span class="muted">Ore di studio</span>
-        <strong>${pu(s)}</strong>
-        <small class="muted">${i.length} sessioni</small>
+        <div class="st-kpi-head">
+          <span class="muted">Ore di studio</span>
+          <span class="badge">${o.length} sessioni</span>
+        </div>
+        <strong>${mu(l)}</strong>
+        ${pe==null?`<small class="muted">Nel periodo: ${H(_.toLowerCase())}</small>`:`<div class="bento-progress-track"><div class="bento-progress-fill" style="width:${pe}%"></div></div>
+               <small class="muted">${pe}% dell'obiettivo (${mu(i.dailyGoalMinutes)})</small>`}
       </div>
+
       <div class="card st-kpi">
-        <span class="muted">Costanza</span>
-        <strong>${u.size} g</strong>
-        <small class="muted">Serie attuale: ${d.current} g · Record: ${d.best} g</small>
+        <div class="st-kpi-head">
+          <span class="muted">Costanza</span>
+          <span class="badge">Serie ${p.current} g</span>
+        </div>
+        <strong>${f.size} g</strong>
+        <small class="muted">Record personale: ${p.best} g</small>
       </div>
+
       <div class="card st-kpi">
-        <span class="muted">Ripassi</span>
-        <strong>${a.length} svolti</strong>
-        <small class="${l.length?`st-warn`:`muted`}">${l.length} in ritardo</small>
+        <div class="st-kpi-head">
+          <span class="muted">Ripassi</span>
+          <a href="#ripassi" class="home-ov-link">Apri ›</a>
+        </div>
+        <strong>${s.length} svolti</strong>
+        <small class="${d.length?`st-warn`:`muted`}">${d.length} in ritardo</small>
       </div>
+
       <div class="card st-kpi">
-        <span class="muted">Comprensione media</span>
-        <strong>${m===`—`?`—`:`${m}/5`}</strong>
-        <small class="muted">su ${p.length} valutazioni</small>
+        <div class="st-kpi-head">
+          <span class="muted">Comprensione media</span>
+          <span class="badge">${h.length} valutazioni</span>
+        </div>
+        <strong>${g===`—`?`—`:`${g}/5`}</strong>
+        <div class="bento-progress-track"><div class="bento-progress-fill" style="width:${fe}%"></div></div>
       </div>
     </div>
 
-    <section class="card">
-      <h2>Andamento ultimi 7 giorni</h2>
-      ${yu(x,n.dailyGoalMinutes)}
-    </section>
+    <div class="st-charts-row">
+      <section class="card st-panel">
+        <div class="home-ov-head">
+          <h2>Andamento ultimi 7 giorni</h2>
+          ${i.dailyGoalMinutes?`<span class="badge">Obiettivo ${mu(i.dailyGoalMinutes)}/g</span>`:``}
+        </div>
+        ${bu(re,i.dailyGoalMinutes)}
+      </section>
 
-    <section class="card">
-      <h2>Andamento mensile (ultimi 6 mesi)</h2>
-      ${yu(te)}
-    </section>
+      <section class="card st-panel">
+        <div class="home-ov-head">
+          <h2>Andamento mensile</h2>
+          <span class="badge">Ultimi 6 mesi</span>
+        </div>
+        ${bu(oe)}
+      </section>
 
-    ${wu(n,r)}
+      <section class="card st-panel">
+        <div class="home-ov-head">
+          <h2>Tipologia di attività</h2>
+          <a href="#sessioni" class="home-ov-link">Sessioni ›</a>
+        </div>
+        ${S.length?`<div class="st-bars-list">
+                ${S.map(([e,t])=>{let n=Math.round(t.mins/ne*100);return`
+                      <div class="st-hrow st-hrow-tile">
+                        <span class="st-hlabel" title="${H(e)}">${H(e)}</span>
+                        <span class="badge">${t.count}</span>
+                        <div class="pb"><i style="width:${n}%;background:var(--home-accent)"></i></div>
+                        <span class="st-hval">${mu(t.mins)}</span>
+                      </div>
+                    `}).join(``)}
+              </div>`:`<p class="muted st-empty">Nessuna attività classificata nelle sessioni del periodo.</p>`}
+      </section>
+    </div>
 
-    <section class="card">
-      <h2>Ore di studio per materia</h2>
-      ${f.length||g?`<div class="stack">
-              ${f.map(e=>{let t=h.get(e.id)||0,n=Math.round(t/_*100);return`
-                    <div class="st-hrow">
-                      <span class="dot" style="background:${H(e.color)}"></span>
-                      <span class="st-hlabel">${H(e.name)}</span>
-                      <div class="pb"><i style="width:${n}%;background:${H(e.color)}"></i></div>
-                      <span class="st-hval">${pu(t)}</span>
-                    </div>
-                  `}).join(``)}
-              ${g?`<div class="st-hrow">
-                       <span class="dot" style="background:var(--muted)"></span>
-                       <span class="st-hlabel">Sessioni libere</span>
-                       <div class="pb"><i style="width:${Math.round(g/_*100)}%;background:var(--muted)"></i></div>
-                       <span class="st-hval">${pu(g)}</span>
-                     </div>`:``}
-            </div>`:`<p class="muted">Nessuna materia disponibile.</p>`}
-    </section>
+    ${Tu(i,a)}
 
-    <section class="card">
-      <h2>Programma vs Preparazione effettiva</h2>
-      <p class="muted">Il completamento del programma indica gli argomenti affrontati; la preparazione effettiva combina padronanza, esercitazione e valutazioni di sessioni e ripassi.</p>
-      ${f.length?`<div class="stack">
-              ${f.map(e=>{let t=n.items.filter(t=>t.subject_id===e.id),r=Ms(Ds(t)),i=vu(t,o.filter(t=>t.subject_id===e.id),n.reviews.filter(t=>t.status===`completed`&&t.program_items?.subject_id===e.id));return`
-                    <div class="st-prep-card">
-                      <div class="st-prep-head">
+    <div class="st-subjects-row">
+      <section class="card st-panel">
+        <div class="home-ov-head">
+          <h2>Ore di studio per materia</h2>
+          <span class="badge">${m.length} materie</span>
+        </div>
+        ${ee.length||b?`<div class="st-bars-list">
+                ${ee.map(e=>{let t=y.get(e.id)||0,n=Math.round(t/x*100);return`
+                      <div class="st-hrow st-hrow-tile">
                         <span class="dot" style="background:${H(e.color)}"></span>
-                        <strong>${H(e.name)}</strong>
+                        <span class="st-hlabel" title="${H(e.name)}">${H(e.name)}</span>
+                        <div class="pb"><i style="width:${n}%;background:${H(e.color)}"></i></div>
+                        <span class="st-hval">${mu(t)}</span>
                       </div>
-                      <div class="st-prep-bars">
-                        <div class="st-hrow">
-                          <span class="muted st-sub-lbl">Programma</span>
-                          <div class="pb"><i style="width:${r??0}%;background:${Ns(r??0)}"></i></div>
-                          <span class="st-hval">${r==null?`—`:r+`%`}</span>
-                        </div>
-                        <div class="st-hrow">
-                          <span class="muted st-sub-lbl">Preparazione</span>
-                          <div class="pb"><i style="width:${i??0}%;background:${Ns(i??0)}"></i></div>
-                          <span class="st-hval">${i==null?`—`:i+`%`}</span>
-                        </div>
-                      </div>
-                    </div>
-                  `}).join(``)}
-            </div>`:`<p class="muted">Nessuna materia configurata.</p>`}
-    </section>
+                    `}).join(``)}
+                ${b?`<div class="st-hrow st-hrow-tile">
+                         <span class="dot" style="background:var(--muted)"></span>
+                         <span class="st-hlabel">Sessioni libere</span>
+                         <div class="pb"><i style="width:${Math.round(b/x*100)}%;background:var(--muted)"></i></div>
+                         <span class="st-hval">${mu(b)}</span>
+                       </div>`:``}
+              </div>`:`<p class="muted st-empty">Nessuna materia disponibile.</p>`}
+      </section>
 
-    <section class="card">
-      <h2>Tempo per tipologia di attività</h2>
-      ${y.length?`<div class="stack">
-              ${y.map(([e,t])=>{let n=Math.round(t.mins/b*100);return`
-                    <div class="st-hrow">
-                      <span class="st-hlabel">${H(e)} (${t.count})</span>
-                      <div class="pb"><i style="width:${n}%"></i></div>
-                      <span class="st-hval">${pu(t.mins)}</span>
-                    </div>
-                  `}).join(``)}
-            </div>`:`<p class="muted">Nessuna attività classificata nelle sessioni del periodo.</p>`}
-    </section>
+      <section class="card st-panel">
+        <div class="home-ov-head">
+          <h2>Programma vs Preparazione effettiva</h2>
+          <a href="#programma" class="home-ov-link">Programma ›</a>
+        </div>
+        <p class="muted st-panel-desc">Il completamento del programma indica gli argomenti affrontati; la preparazione effettiva combina padronanza, esercitazione e valutazioni di sessioni e ripassi.</p>
+        ${m.length?`<div class="st-prep-grid">
+                ${m.map(e=>{let t=i.items.filter(t=>t.subject_id===e.id),n=Ms(Ds(t)),r=yu(t,c.filter(t=>t.subject_id===e.id),i.reviews.filter(t=>t.status===`completed`&&t.program_items?.subject_id===e.id));return`
+                      <div class="st-prep-card" style="--c:${H(e.color)}">
+                        <div class="st-prep-head">
+                          <span class="dot" style="background:${H(e.color)}"></span>
+                          <a href="#programma/${e.id}" class="st-prep-link" title="${H(e.name)}">${H(e.name)}</a>
+                        </div>
+                        <div class="st-prep-bars">
+                          <div class="st-hrow">
+                            <span class="muted st-sub-lbl">Programma</span>
+                            <div class="pb"><i style="width:${n??0}%;background:${Ns(n??0)}"></i></div>
+                            <span class="st-hval">${n==null?`—`:n+`%`}</span>
+                          </div>
+                          <div class="st-hrow">
+                            <span class="muted st-sub-lbl">Preparazione</span>
+                            <div class="pb"><i style="width:${r??0}%;background:${Ns(r??0)}"></i></div>
+                            <span class="st-hval">${r==null?`—`:r+`%`}</span>
+                          </div>
+                        </div>
+                      </div>
+                    `}).join(``)}
+              </div>`:`<p class="muted st-empty">Nessuna materia configurata.</p>`}
+      </section>
+    </div>
 
     <div class="st-two-col">
-      <section class="card">
-        <h2>Argomenti trascurati</h2>
-        ${re.length?`<ul class="st-list">
-                ${re.map(e=>{let t=ne.get(e.subject_id);return`<li><strong>${H(e.title)}</strong>${t?` <span class="muted">· ${H(t.name)}</span>`:``}</li>`}).join(``)}
-              </ul>`:`<p class="muted">Nessun argomento trascurato rilevato.</p>`}
+      <section class="card st-panel">
+        <div class="home-ov-head">
+          <h2>Argomenti trascurati</h2>
+          <span class="badge">${le.length}</span>
+        </div>
+        ${le.length?`<div class="st-focus-grid">
+                ${le.map(e=>{let t=ce.get(e.subject_id),n=e.status===`in_progress`?`In corso`:`Non iniziato`;return`
+                      <a href="#programma/${e.subject_id}" class="home-ov-item st-focus-item">
+                        <span class="dot" style="background:${H(t?.color||`var(--home-accent)`)}"></span>
+                        <div class="home-ov-main">
+                          <strong>${H(e.title)}</strong>
+                          ${t?`<small class="muted">${H(t.name)}</small>`:``}
+                        </div>
+                        <span class="badge home-ov-badge">${n}</span>
+                      </a>
+                    `}).join(``)}
+              </div>`:`<p class="muted st-empty">Nessun argomento trascurato rilevato.</p>`}
       </section>
 
-      <section class="card">
-        <h2>Argomenti difficili</h2>
-        ${ae.length?`<ul class="st-list">
-                ${ae.map(e=>`<li><strong>${H(e.title)}</strong> <span class="muted">· ${e.subject?`${H(e.subject)} · `:``}${H(e.reason)}</span></li>`).join(``)}
-              </ul>`:`<p class="muted">Nessun argomento critico segnalato (valutazione ≤ 2).</p>`}
+      <section class="card st-panel">
+        <div class="home-ov-head">
+          <h2>Argomenti difficili</h2>
+          <span class="badge">${de.length}</span>
+        </div>
+        ${de.length?`<div class="st-focus-grid">
+                ${de.map(e=>`
+                      <a href="${e.subjectId?`#programma/${e.subjectId}`:`#annotazioni`}" class="home-ov-item st-focus-item">
+                        <span class="dot" style="background:${H(e.color)}"></span>
+                        <div class="home-ov-main">
+                          <strong>${H(e.title)}</strong>
+                          ${e.subject?`<small class="muted">${H(e.subject)}</small>`:``}
+                        </div>
+                        <span class="badge home-ov-badge st-warn-badge">${H(e.reason)}</span>
+                      </a>
+                    `).join(``)}
+              </div>`:`<p class="muted st-empty">Nessun argomento critico segnalato (valutazione ≤ 2).</p>`}
       </section>
     </div>
-  `,t.querySelectorAll(`[data-period]`).forEach(r=>r.addEventListener(`click`,()=>{n.period=r.dataset.period,n.dailyOffset=0,Eu(e,t,n)}));let oe=()=>{let r=t.querySelector(`#st-da-scroll`)?.scrollLeft||0;Eu(e,t,n);let i=t.querySelector(`#st-da-scroll`);i&&(i.scrollLeft=r)};t.querySelector(`#st-da-prev`)?.addEventListener(`click`,()=>{n.dailyOffset+=1,Eu(e,t,n)}),t.querySelector(`#st-da-next`)?.addEventListener(`click`,()=>{n.dailyOffset>0&&--n.dailyOffset,Eu(e,t,n)}),t.querySelector(`#st-da-today`)?.addEventListener(`click`,()=>{n.dailyOffset=0,Eu(e,t,n)}),t.querySelectorAll(`[data-st-da-toggle]`).forEach(e=>e.addEventListener(`click`,async()=>{let t=e.dataset.stDaToggle,r=e.dataset.date,i=e.dataset.done!==`1`;try{await hs(t,r,i),n.dailyLogs=await ms(),n.dailyLogMap=ws(n.dailyLogs),oe()}catch(e){alert(`Errore: `+e.message)}})),t.querySelectorAll(`[data-st-da-edit]`).forEach(e=>e.addEventListener(`click`,()=>{n.editingDailyId=n.editingDailyId===e.dataset.stDaEdit?null:e.dataset.stDaEdit,oe(),t.querySelector(`#st-da-edit-form input[name="title"]`)?.focus()})),t.querySelector(`#st-da-edit-cancel`)?.addEventListener(`click`,()=>{n.editingDailyId=null,oe()}),t.querySelector(`#st-da-edit-form`)?.addEventListener(`submit`,async e=>{e.preventDefault();let t=e.target,r=t.elements.title.value.trim();if(!r)return;let i=[...t.querySelectorAll(`input[name="st_edit_days"]:checked`)].map(e=>Number(e.value));try{await fs(t.dataset.id,{title:r,color:t.elements.color.value||`#7fd6a0`,days_of_week:i.length?i:[...vs]}),n.editingDailyId=null,n.dailyActivities=await us(),oe()}catch(e){alert(`Errore: `+e.message)}})}var Du=[`domenica`,`lunedì`,`martedì`,`mercoledì`,`giovedì`,`venerdì`,`sabato`];function Ou(e){let[t,n,r]=e.split(`-`).map(Number);return`${Du[new Date(t,n-1,r,12,0,0).getDay()]} ${r} ${R[n-1].toLowerCase()} ${t}`}function ku(e,t=`days`){let n=new Set(xs(e));return`
+  `;let me=()=>{let a=r.querySelector(`#st-da-scroll`)?.scrollLeft||0;Du(e,t,n,r,i);let o=r.querySelector(`#st-da-scroll`);o&&(o.scrollLeft=a)};r.querySelector(`#st-da-prev`)?.addEventListener(`click`,()=>{i.dailyOffset+=1,Du(e,t,n,r,i)}),r.querySelector(`#st-da-next`)?.addEventListener(`click`,()=>{i.dailyOffset>0&&--i.dailyOffset,Du(e,t,n,r,i)}),r.querySelector(`#st-da-today`)?.addEventListener(`click`,()=>{i.dailyOffset=0,Du(e,t,n,r,i)}),r.querySelectorAll(`[data-st-da-toggle]`).forEach(e=>e.addEventListener(`click`,async()=>{let t=e.dataset.stDaToggle,n=e.dataset.date,r=e.dataset.done!==`1`;try{await hs(t,n,r),i.dailyLogs=await ms(),i.dailyLogMap=ws(i.dailyLogs),me()}catch(e){alert(`Errore: `+e.message)}})),r.querySelectorAll(`[data-st-da-edit]`).forEach(e=>e.addEventListener(`click`,()=>{i.editingDailyId=i.editingDailyId===e.dataset.stDaEdit?null:e.dataset.stDaEdit,me(),r.querySelector(`#st-da-edit-form input[name="title"]`)?.focus()})),r.querySelector(`#st-da-edit-cancel`)?.addEventListener(`click`,()=>{i.editingDailyId=null,me()}),r.querySelector(`#st-da-edit-form`)?.addEventListener(`submit`,async e=>{e.preventDefault();let t=e.target,n=t.elements.title.value.trim();if(!n)return;let r=[...t.querySelectorAll(`input[name="st_edit_days"]:checked`)].map(e=>Number(e.value));try{await fs(t.dataset.id,{title:n,color:t.elements.color.value||`#7fd6a0`,days_of_week:r.length?r:[...vs]}),i.editingDailyId=null,i.dailyActivities=await us(),me()}catch(e){alert(`Errore: `+e.message)}})}var Ou=[`domenica`,`lunedì`,`martedì`,`mercoledì`,`giovedì`,`venerdì`,`sabato`];function ku(e){let[t,n,r]=e.split(`-`).map(Number);return`${Ou[new Date(t,n-1,r,12,0,0).getDay()]} ${r} ${R[n-1].toLowerCase()} ${t}`}function Au(e,t=`days`){let n=new Set(xs(e));return`
     <div class="da-days-picker">
       ${_s.map((e,r)=>`
         <label class="da-day-pill">
@@ -1991,7 +2118,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         </label>
       `).join(``)}
     </div>
-  `}function Au(e,t=`days`){let n=[...e.querySelectorAll(`input[name="${t}"]:checked`)].map(e=>Number(e.value));return n.length?n:[...vs]}function ju(e,t,n=`days`){let r=t===`weekdays`?new Set([0,1,2,3,4]):t===`weekend`?new Set([5,6]):new Set(vs);e.querySelectorAll(`input[name="${n}"]`).forEach(e=>{e.checked=r.has(Number(e.value))})}async function Mu(e){e.innerHTML=`
+  `}function ju(e,t=`days`){let n=[...e.querySelectorAll(`input[name="${t}"]:checked`)].map(e=>Number(e.value));return n.length?n:[...vs]}function Mu(e,t,n=`days`){let r=t===`weekdays`?new Set([0,1,2,3,4]):t===`weekend`?new Set([5,6]):new Set(vs);e.querySelectorAll(`input[name="${n}"]`).forEach(e=>{e.checked=r.has(Number(e.value))})}async function Nu(e){e.innerHTML=`
     <main>
       <header class="topbar">
         <a href="#home" class="back">‹ Home</a>
@@ -2001,11 +2128,11 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       <p id="da-status" class="muted">Caricamento…</p>
       <div id="da-body"></div>
     </main>
-  `;let t=e.querySelector(`#da-status`),n=e.querySelector(`#da-body`);try{let e={selectedDate:ys(),activities:[],logs:[],logMap:new Map,showUnscheduled:!1,editingId:null,error:``};await Nu(e),Pu(t,e),$(t,n,e)}catch(e){let r=e.message||String(e);t.textContent=`Errore: `+r,/daily_activit/i.test(r)&&(n.innerHTML=`
+  `;let t=e.querySelector(`#da-status`),n=e.querySelector(`#da-body`);try{let e={selectedDate:ys(),activities:[],logs:[],logMap:new Map,showUnscheduled:!1,editingId:null,error:``};await Pu(e),Fu(t,e),$(t,n,e)}catch(e){let r=e.message||String(e);t.textContent=`Errore: `+r,/daily_activit/i.test(r)&&(n.innerHTML=`
         <section class="card">
           <p class="muted">Tabella <code>daily_activities</code> non ancora creata su Supabase. Esegui lo script <code>supabase/daily_activities.sql</code> nell’SQL Editor di Supabase e ricarica la pagina.</p>
         </section>
-      `)}}async function Nu(e){let[t,n]=await Promise.all([us(),ms()]);e.activities=t,e.logs=n,e.logMap=ws(n)}function Pu(e,t){let n=ys(),r=t.activities.filter(e=>Ss(e,n)),i=r.filter(e=>V(t.logMap,e.id,n)).length,a=t.activities.filter(e=>e.is_active!==!1).length;e.textContent=`Oggi: ${i}/${r.length} completate · ${a} attività attive`}function $(e,t,n){let r=n.selectedDate,i=r===ys(),a=n.activities.filter(e=>e.is_active!==!1),o=a.filter(e=>Ss(e,r)),s=a.filter(e=>!Ss(e,r)),c=n.activities.filter(e=>!Ss(e,r)&&V(n.logMap,e.id,r)),l=n.showUnscheduled?[...o,...s,...c.filter(e=>e.is_active===!1)]:[...o,...c],u=o.filter(e=>V(n.logMap,e.id,r)).length,d=o.length?Math.round(u/o.length*100):0;t.innerHTML=`
+      `)}}async function Pu(e){let[t,n]=await Promise.all([us(),ms()]);e.activities=t,e.logs=n,e.logMap=ws(n)}function Fu(e,t){let n=ys(),r=t.activities.filter(e=>Ss(e,n)),i=r.filter(e=>V(t.logMap,e.id,n)).length,a=t.activities.filter(e=>e.is_active!==!1).length;e.textContent=`Oggi: ${i}/${r.length} completate · ${a} attività attive`}function $(e,t,n){let r=n.selectedDate,i=r===ys(),a=n.activities.filter(e=>e.is_active!==!1),o=a.filter(e=>Ss(e,r)),s=a.filter(e=>!Ss(e,r)),c=n.activities.filter(e=>!Ss(e,r)&&V(n.logMap,e.id,r)),l=n.showUnscheduled?[...o,...s,...c.filter(e=>e.is_active===!1)]:[...o,...c],u=o.filter(e=>V(n.logMap,e.id,r)).length,d=o.length?Math.round(u/o.length*100):0;t.innerHTML=`
     ${n.error?`<p class="muted tt-err">${H(n.error)}</p>`:``}
 
     <section class="card">
@@ -2020,7 +2147,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       </div>
 
       <div class="da-day-head">
-        <h2>${i?`Oggi · `:``}${H(Ou(r))}</h2>
+        <h2>${i?`Oggi · `:``}${H(ku(r))}</h2>
         <span class="badge">${u}/${o.length} previste</span>
       </div>
 
@@ -2059,7 +2186,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         </div>
         <div class="da-days-row">
           <span class="muted da-days-lbl">Giorni:</span>
-          ${ku(vs,`days`)}
+          ${Au(vs,`days`)}
           <div class="da-presets">
             <button type="button" class="ghost day-mini-btn" data-preset="all">Tutti</button>
             <button type="button" class="ghost day-mini-btn" data-preset="weekdays">Lun–Ven</button>
@@ -2080,7 +2207,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
                         </div>
                         <div class="da-days-row">
                           <span class="muted da-days-lbl">Giorni:</span>
-                          ${ku(e.days_of_week,`edit_days`)}
+                          ${Au(e.days_of_week,`edit_days`)}
                           <div class="da-presets">
                             <button type="button" class="ghost day-mini-btn" data-edit-preset="all">Tutti</button>
                             <button type="button" class="ghost day-mini-btn" data-edit-preset="weekdays">Lun–Ven</button>
@@ -2110,7 +2237,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
                   `).join(``)}
             </div>`:`<p class="muted">Nessuna attività configurata finora.</p>`}
     </section>
-  `,t.querySelector(`#da-prev-day`).addEventListener(`click`,()=>{n.selectedDate=B(n.selectedDate,-1),$(e,t,n)}),t.querySelector(`#da-next-day`).addEventListener(`click`,()=>{n.selectedDate=B(n.selectedDate,1),$(e,t,n)}),t.querySelector(`#da-today`)?.addEventListener(`click`,()=>{n.selectedDate=ys(),$(e,t,n)}),t.querySelector(`#da-date`).addEventListener(`change`,r=>{r.target.value&&(n.selectedDate=r.target.value,$(e,t,n))}),t.querySelector(`#da-show-unscheduled`)?.addEventListener(`change`,r=>{n.showUnscheduled=r.target.checked,$(e,t,n)}),t.querySelectorAll(`[data-da-toggle]`).forEach(r=>r.addEventListener(`change`,async()=>{n.error=``;try{await hs(r.dataset.daToggle,n.selectedDate,r.checked),await Nu(n),Pu(e,n),$(e,t,n)}catch(r){n.error=`Errore: `+r.message,$(e,t,n)}}));let f=t.querySelector(`#da-add-form`);f.querySelectorAll(`[data-preset]`).forEach(e=>e.addEventListener(`click`,()=>ju(f,e.dataset.preset,`days`))),f.addEventListener(`submit`,async r=>{r.preventDefault();let i=f.elements.title.value.trim();if(i){n.error=``;try{await ds({title:i,color:f.elements.color.value||`#7fd6a0`,days_of_week:Au(f,`days`),position:n.activities.length}),await Nu(n),Pu(e,n),$(e,t,n)}catch(r){n.error=`Errore: `+r.message,$(e,t,n)}}}),t.querySelectorAll(`[data-da-edit]`).forEach(r=>r.addEventListener(`click`,()=>{n.editingId=r.dataset.daEdit,$(e,t,n),t.querySelector(`[data-da-edit-form] input[name="title"]`)?.focus()})),t.querySelector(`[data-da-cancel-edit]`)?.addEventListener(`click`,()=>{n.editingId=null,$(e,t,n)});let p=t.querySelector(`[data-da-edit-form]`);p&&(p.querySelectorAll(`[data-edit-preset]`).forEach(e=>e.addEventListener(`click`,()=>ju(p,e.dataset.editPreset,`edit_days`))),p.addEventListener(`submit`,async r=>{r.preventDefault();let i=p.dataset.daEditForm,a=p.elements.title.value.trim();if(a){n.error=``;try{await fs(i,{title:a,color:p.elements.color.value||`#7fd6a0`,days_of_week:Au(p,`edit_days`)}),n.editingId=null,await Nu(n),Pu(e,n),$(e,t,n)}catch(r){n.error=`Errore: `+r.message,$(e,t,n)}}})),t.querySelectorAll(`[data-da-active]`).forEach(r=>r.addEventListener(`click`,async()=>{n.error=``;try{await fs(r.dataset.daActive,{is_active:r.dataset.val===`1`}),await Nu(n),Pu(e,n),$(e,t,n)}catch(r){n.error=`Errore: `+r.message,$(e,t,n)}})),t.querySelectorAll(`[data-da-move]`).forEach(r=>r.addEventListener(`click`,async()=>{let i=r.dataset.daMove,a=Number(r.dataset.dir),o=n.activities.findIndex(e=>e.id===i),s=o+a;if(o<0||s<0||s>=n.activities.length)return;let c=[...n.activities],[l]=c.splice(o,1);c.splice(s,0,l),n.error=``;try{await Promise.all(c.map((e,t)=>e.position===t?null:fs(e.id,{position:t}))),await Nu(n),$(e,t,n)}catch(r){n.error=`Errore: `+r.message,$(e,t,n)}})),t.querySelectorAll(`[data-da-del]`).forEach(r=>r.addEventListener(`click`,async()=>{if(confirm(`Eliminare questa attività giornaliera e tutto il suo storico?`)){n.error=``;try{await ps(r.dataset.daDel),await Nu(n),Pu(e,n),$(e,t,n)}catch(r){n.error=`Errore: `+r.message,$(e,t,n)}}}))}var Fu=[{id:`home`,label:`Home`,color:`var(--home-accent)`},{id:`orario`,label:`Orario`,color:`#a8c8f0`},{id:`programma`,label:`Programma`,color:`#e0a0dc`},{id:`sessioni`,label:`Sessioni`,color:`#b4b4b4`},{id:`cose-da-fare`,label:`Cose da fare`,color:`#9fe3b4`},{id:`ripassi`,label:`Ripassi`,color:`#f7a6a6`},{id:`esami`,label:`Esami`,color:`#f4c6aa`},{id:`annotazioni`,label:`Annotazioni`,color:`#b8d8f8`},{id:`statistiche`,label:`Statistiche`,color:`#fbfb9c`}],Iu=document.getElementById(`app`);n(t());var Lu=null,Ru=!1,zu=null;function Bu(e){e&&document.documentElement.style.setProperty(`--navbar-h`,`${Math.ceil(e.getBoundingClientRect().height)}px`)}function Vu(){let e=Iu.querySelector(`#app-navbar`),t=Iu.querySelector(`#app-view`);return e&&t||(Iu.innerHTML=`<header id="app-navbar" class="app-navbar"></header><div id="app-view"></div>`,e=Iu.querySelector(`#app-navbar`),t=Iu.querySelector(`#app-view`),zu&&zu.disconnect(),typeof ResizeObserver<`u`&&(zu=new ResizeObserver(()=>Bu(e)),zu.observe(e))),{navbar:e,view:t}}function Hu(e,t){let n=t||`home`;e.innerHTML=`
+  `,t.querySelector(`#da-prev-day`).addEventListener(`click`,()=>{n.selectedDate=B(n.selectedDate,-1),$(e,t,n)}),t.querySelector(`#da-next-day`).addEventListener(`click`,()=>{n.selectedDate=B(n.selectedDate,1),$(e,t,n)}),t.querySelector(`#da-today`)?.addEventListener(`click`,()=>{n.selectedDate=ys(),$(e,t,n)}),t.querySelector(`#da-date`).addEventListener(`change`,r=>{r.target.value&&(n.selectedDate=r.target.value,$(e,t,n))}),t.querySelector(`#da-show-unscheduled`)?.addEventListener(`change`,r=>{n.showUnscheduled=r.target.checked,$(e,t,n)}),t.querySelectorAll(`[data-da-toggle]`).forEach(r=>r.addEventListener(`change`,async()=>{n.error=``;try{await hs(r.dataset.daToggle,n.selectedDate,r.checked),await Pu(n),Fu(e,n),$(e,t,n)}catch(r){n.error=`Errore: `+r.message,$(e,t,n)}}));let f=t.querySelector(`#da-add-form`);f.querySelectorAll(`[data-preset]`).forEach(e=>e.addEventListener(`click`,()=>Mu(f,e.dataset.preset,`days`))),f.addEventListener(`submit`,async r=>{r.preventDefault();let i=f.elements.title.value.trim();if(i){n.error=``;try{await ds({title:i,color:f.elements.color.value||`#7fd6a0`,days_of_week:ju(f,`days`),position:n.activities.length}),await Pu(n),Fu(e,n),$(e,t,n)}catch(r){n.error=`Errore: `+r.message,$(e,t,n)}}}),t.querySelectorAll(`[data-da-edit]`).forEach(r=>r.addEventListener(`click`,()=>{n.editingId=r.dataset.daEdit,$(e,t,n),t.querySelector(`[data-da-edit-form] input[name="title"]`)?.focus()})),t.querySelector(`[data-da-cancel-edit]`)?.addEventListener(`click`,()=>{n.editingId=null,$(e,t,n)});let p=t.querySelector(`[data-da-edit-form]`);p&&(p.querySelectorAll(`[data-edit-preset]`).forEach(e=>e.addEventListener(`click`,()=>Mu(p,e.dataset.editPreset,`edit_days`))),p.addEventListener(`submit`,async r=>{r.preventDefault();let i=p.dataset.daEditForm,a=p.elements.title.value.trim();if(a){n.error=``;try{await fs(i,{title:a,color:p.elements.color.value||`#7fd6a0`,days_of_week:ju(p,`edit_days`)}),n.editingId=null,await Pu(n),Fu(e,n),$(e,t,n)}catch(r){n.error=`Errore: `+r.message,$(e,t,n)}}})),t.querySelectorAll(`[data-da-active]`).forEach(r=>r.addEventListener(`click`,async()=>{n.error=``;try{await fs(r.dataset.daActive,{is_active:r.dataset.val===`1`}),await Pu(n),Fu(e,n),$(e,t,n)}catch(r){n.error=`Errore: `+r.message,$(e,t,n)}})),t.querySelectorAll(`[data-da-move]`).forEach(r=>r.addEventListener(`click`,async()=>{let i=r.dataset.daMove,a=Number(r.dataset.dir),o=n.activities.findIndex(e=>e.id===i),s=o+a;if(o<0||s<0||s>=n.activities.length)return;let c=[...n.activities],[l]=c.splice(o,1);c.splice(s,0,l),n.error=``;try{await Promise.all(c.map((e,t)=>e.position===t?null:fs(e.id,{position:t}))),await Pu(n),$(e,t,n)}catch(r){n.error=`Errore: `+r.message,$(e,t,n)}})),t.querySelectorAll(`[data-da-del]`).forEach(r=>r.addEventListener(`click`,async()=>{if(confirm(`Eliminare questa attività giornaliera e tutto il suo storico?`)){n.error=``;try{await ps(r.dataset.daDel),await Pu(n),Fu(e,n),$(e,t,n)}catch(r){n.error=`Errore: `+r.message,$(e,t,n)}}}))}var Iu=[{id:`home`,label:`Home`,color:`var(--home-accent)`},{id:`orario`,label:`Orario`,color:`#a8c8f0`},{id:`programma`,label:`Programma`,color:`#e0a0dc`},{id:`sessioni`,label:`Sessioni`,color:`#b4b4b4`},{id:`cose-da-fare`,label:`Cose da fare`,color:`#9fe3b4`},{id:`ripassi`,label:`Ripassi`,color:`#f7a6a6`},{id:`esami`,label:`Esami`,color:`#f4c6aa`},{id:`annotazioni`,label:`Annotazioni`,color:`#b8d8f8`},{id:`statistiche`,label:`Statistiche`,color:`#fbfb9c`}],Lu=document.getElementById(`app`);n(t());var Ru=null,zu=!1,Bu=null;function Vu(e){e&&document.documentElement.style.setProperty(`--navbar-h`,`${Math.ceil(e.getBoundingClientRect().height)}px`)}function Hu(){let e=Lu.querySelector(`#app-navbar`),t=Lu.querySelector(`#app-view`);return e&&t||(Lu.innerHTML=`<header id="app-navbar" class="app-navbar"></header><div id="app-view"></div>`,e=Lu.querySelector(`#app-navbar`),t=Lu.querySelector(`#app-view`),Bu&&Bu.disconnect(),typeof ResizeObserver<`u`&&(Bu=new ResizeObserver(()=>Vu(e)),Bu.observe(e))),{navbar:e,view:t}}function Uu(e,t){let n=t||`home`;e.innerHTML=`
     <div class="bento-topbar">
       <a href="#home" class="bento-brand">
         <span class="bento-brand-dot"></span>
@@ -2118,7 +2245,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       </a>
 
       <nav class="bento-nav-pill" aria-label="Sezioni">
-        ${Fu.map(e=>`<a class="bento-nav-item${n===e.id?` active`:``}" href="#${e.id}"><span class="bento-tile-dot" style="background:${e.color}"></span><span>${e.label}</span></a>`).join(``)}
+        ${Iu.map(e=>`<a class="bento-nav-item${n===e.id?` active`:``}" href="#${e.id}"><span class="bento-tile-dot" style="background:${e.color}"></span><span>${e.label}</span></a>`).join(``)}
       </nav>
 
       <div class="bento-controls">
@@ -2126,4 +2253,4 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         <button type="button" id="global-logout" class="ghost">Esci</button>
       </div>
     </div>
-  `,e.querySelector(`#global-logout`).addEventListener(`click`,()=>Ha()),Bu(e)}function Uu(){if(!Lu)return Ga(Iu);let{navbar:e,view:t}=Vu(),[n,r]=location.hash.replace(`#`,``).split(`/`);Hu(e,Fu.some(e=>e.id===n)||n===`impostazioni`?n:`home`),n===`orario`?Xc(t):n===`esami`?ul(t):n===`sessioni`?El(t):n===`cose-da-fare`?Vl(t):n===`ripassi`?Ql(t):n===`annotazioni`?iu(t):n===`statistiche`?Tu(t):n===`attivita-giornaliere`?Mu(t):n===`impostazioni`?Pl(t,Lu):n===`programma`?jc(t,r||null):ic(t,Lu)}Ua(e=>{let t=(e?.user?.id??null)!==(Lu?.user?.id??null);Lu=e,(t||!Ru)&&(Ru=!0,setTimeout(Uu,0))}),window.addEventListener(`hashchange`,Uu);
+  `,e.querySelector(`#global-logout`).addEventListener(`click`,()=>Ha()),Vu(e)}function Wu(){if(!Ru)return Ga(Lu);let{navbar:e,view:t}=Hu(),[n,r]=location.hash.replace(`#`,``).split(`/`);Uu(e,Iu.some(e=>e.id===n)||n===`impostazioni`?n:`home`),n===`orario`?Xc(t):n===`esami`?ul(t):n===`sessioni`?El(t):n===`cose-da-fare`?Vl(t):n===`ripassi`?Ql(t):n===`annotazioni`?au(t):n===`statistiche`?Eu(t):n===`attivita-giornaliere`?Nu(t):n===`impostazioni`?Pl(t,Ru):n===`programma`?jc(t,r||null):ic(t,Ru)}Ua(e=>{let t=(e?.user?.id??null)!==(Ru?.user?.id??null);Ru=e,(t||!zu)&&(zu=!0,setTimeout(Wu,0))}),window.addEventListener(`hashchange`,Wu);
