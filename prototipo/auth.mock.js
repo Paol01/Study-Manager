@@ -1,3 +1,4 @@
+/* global location, setTimeout */
 // Prototipo: utente finto, nessun login
 const session = { user: { id: 'demo-user', email: 'demo@example.com' } }
 export const sendMagicLink = async () => ({})

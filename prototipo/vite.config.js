@@ -1,3 +1,4 @@
+/* global URL */
 // Prototipo "liquid glass": stessa app, ma con dati di prova e senza login.
 // Avvio: npx vite --config prototipo/vite.config.js
 import { defineConfig } from 'vite'
