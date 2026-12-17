@@ -20,14 +20,13 @@ html.liquid-glass body {
   border-radius: 50%;
   opacity: var(--o, 0.6);
   background: radial-gradient(circle at 50% 50%, var(--c) 0%, color-mix(in srgb, var(--c) 55%, transparent) 34%, transparent 68%);
-  filter: saturate(1.2);
   animation: lg-drift var(--t, 38s) ease-in-out infinite alternate;
   will-change: transform;
 }
-.lg-backdrop i:nth-child(1) { --c: var(--home-accent); --o: 0.85; width: 60vmax; height: 60vmax; left: -14vmax; top: -20vmax; }
-.lg-backdrop i:nth-child(2) { --c: #4b5cff; --o: 0.75; width: 54vmax; height: 54vmax; right: -14vmax; top: 4vh; --t: 46s; animation-direction: alternate-reverse; }
-.lg-backdrop i:nth-child(3) { --c: #e0418f; --o: 0.6; width: 48vmax; height: 48vmax; left: 22vw; bottom: -26vmax; --t: 52s; }
-.lg-backdrop i:nth-child(4) { --c: #19c3b0; --o: 0.5; width: 30vmax; height: 30vmax; left: 46vw; top: 18vh; --t: 34s; animation-direction: alternate-reverse; }
+.lg-backdrop i:nth-child(1) { --c: var(--home-accent); --o: 0.55; width: 60vmax; height: 60vmax; left: -18vmax; top: -24vmax; }
+.lg-backdrop i:nth-child(2) { --c: var(--home-accent); --o: 0.28; width: 50vmax; height: 50vmax; right: -20vmax; top: 20vh; --t: 46s; animation-direction: alternate-reverse; }
+.lg-backdrop i:nth-child(3) { --c: var(--home-accent); --o: 0.22; width: 46vmax; height: 46vmax; left: 20vw; bottom: -28vmax; --t: 52s; }
+.lg-backdrop i:nth-child(4) { display: none; }
 .lg-backdrop::after {
   /* grana leggera, evita le bande nei gradienti */
   content: '';
