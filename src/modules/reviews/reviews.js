@@ -15,6 +15,8 @@ import {
   listStudySessions,
   listExams,
   listAnnotations,
+  listProgramPoints,
+  completeReview,
   getSettings,
   REVIEW_ELIGIBLE_STATUSES,
 } from '../../services/database.js'
@@ -23,30 +25,22 @@ import { shiftISO } from '../../utils/daily.js'
 import { MESI, toISO } from '../../utils/dates.js'
 import {
   MAX_REVIEWS_PER_DAY,
-  balancedDate,
+  RATINGS,
   buildTopicIndex,
-  daysBetween,
   estimateMemory,
   localDate,
   nextExamBySubject,
-  nextInterval,
+  planNextReview,
   planTopics,
   reviewLoad,
   suggestTopics,
 } from '../../utils/reviews.js'
 import { esc } from '../../utils/html.js'
+import { groupPoints, pointsUnder, recallHTML } from '../../utils/points.js'
 
 const REVIEW_TYPES = [
   { id: 'theory', label: 'Ripasso teorico', short: 'Teoria' },
   { id: 'exercises', label: 'Consolidamento tramite esercizi', short: 'Esercizi' },
-]
-
-const RATINGS = [
-  { value: 1, label: 'Difficile' },
-  { value: 2, label: 'Da rivedere' },
-  { value: 3, label: 'Discreto' },
-  { value: 4, label: 'Buono' },
-  { value: 5, label: 'Ottimo' },
 ]
 
 const HISTORY_VISIBLE = 6
@@ -123,6 +117,7 @@ export async function renderReviews(root) {
       sessions: [],
       exams: [],
       annotations: [],
+      points: [],
       showAllSuggestions: false,
       previewPlan: false,
       intervals: { low: 1, mid: 3, high: 7 },
@@ -137,7 +132,7 @@ export async function renderReviews(root) {
 }
 
 async function reload(state) {
-  const [subjects, items, selections, reviews, sessions, exams, annotations, settings] = await Promise.all([
+  const [subjects, items, selections, reviews, sessions, exams, annotations, points, settings] = await Promise.all([
     listAllSubjects(),
     listAllProgramItems(),
     listReviewSelections(),
@@ -145,6 +140,7 @@ async function reload(state) {
     listStudySessions().catch(() => []),
     listExams().catch(() => []),
     listAnnotations().catch(() => []),
+    listProgramPoints().catch(() => []),
     state.userId ? getSettings(state.userId).catch(() => null) : Promise.resolve(null),
   ])
   state.intervals = {
@@ -170,6 +166,7 @@ async function reload(state) {
   state.sessions = sessions
   state.exams = exams
   state.annotations = annotations
+  state.points = points
   state.items = items
   state.selections = generatedAny ? await listReviewSelections() : selections
   state.reviews = generatedAny ? await listReviews() : reviews
@@ -218,28 +215,15 @@ function buildEngine(state) {
     load,
     today
   )
-  return { today, index, load, suggestions, examDates: nextExamBySubject(state.exams, today) }
+  const pointsByItem = groupPoints(state.points)
+  const pointsOf = (itemId) => pointsUnder(itemId, state.items, pointsByItem)
+  return { today, index, load, suggestions, pointsOf, examDates: nextExamBySubject(state.exams, today) }
 }
 
-// Data del prossimo ripasso per un voto, con la spiegazione da mostrare
-function planNext(review, rating, state, engine) {
-  const { today, index, load, examDates } = engine
-  const last = index.reviewsOf(review.program_item_id).at(-1)
-  const gapDays = daysBetween(last?.date || localDate(review.created_at), today)
+function planNext(review, rating, state, { today, index, load, examDates }) {
   const examDate = examDates.get(review.program_items?.subject_id)
-  const examDays = examDate ? daysBetween(today, examDate) : null
-  const free = nextInterval({ rating, gapDays, intervals: state.intervals })
-  const days = nextInterval({ rating, gapDays, intervals: state.intervals, examDays })
-  const date = balancedDate(today, days, load)
-  const why =
-    days < free
-      ? `ravvicinato per l’esame tra ${examDays} g`
-      : rating <= 2
-        ? 'lo rivedi presto'
-        : days > state.intervals.high
-          ? 'lo ricordi bene, quindi l’intervallo si allunga'
-          : ''
-  return { date, text: `Prossimo ripasso: ${formatDateIT(date)} (tra ${daysBetween(today, date)} g)${why ? ` · ${why}` : ''}` }
+  const { date, days, why } = planNextReview({ review, rating, index, load, examDate, intervals: state.intervals, today })
+  return { date, text: `Prossimo ripasso: ${formatDateIT(date)} (tra ${days} g)${why ? ` · ${why}` : ''}` }
 }
 
 function memoryHTML(memory) {
@@ -376,6 +360,7 @@ function pendingCardHTML(r, pastRatings, engine) {
             </div>`
           : ''
       }
+      ${recallHTML(engine.pointsOf(r.program_item_id), r.program_item_id)}
       <form class="rev-complete-form" data-rev-complete="${r.id}">
         <fieldset class="rev-rate">
           <legend class="muted">Com'è andata?</legend>
@@ -732,21 +717,7 @@ function draw(root, body, state) {
       const notes = f.notes.value.trim() || null
       // Evita di creare due volte il ripasso successivo con un doppio clic
       f.querySelector('button[type="submit"]').disabled = true
-      run(async () => {
-        await updateReview(review.id, {
-          status: 'completed',
-          rating,
-          notes,
-          completed_at: new Date().toISOString(),
-        })
-        await addReview({
-          selection_id: review.selection_id || null,
-          program_item_id: review.program_item_id,
-          review_type: review.review_type,
-          due_date: planNext(review, rating, state, engine).date,
-          status: 'pending',
-        })
-      })
+      run(() => completeReview(review, { rating, notes, nextDate: planNext(review, rating, state, engine).date }))
     })
   })
 }

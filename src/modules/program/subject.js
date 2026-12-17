@@ -1,13 +1,8 @@
 import { nodeProgress, leafPct, pctColor, STATUSES, KINDS } from '../../utils/calculations.js'
-import { toISO } from '../../utils/dates.js'
+import { todayISO } from '../../utils/daily.js'
 import { esc } from '../../utils/html.js'
-
-export const LIST_PREFIX = '• '
-
-export function todayISO() {
-  const d = new Date()
-  return toISO(d.getFullYear(), d.getMonth(), d.getDate())
-}
+import { recallHTML } from '../../utils/points.js'
+import { RATINGS, daysBetween } from '../../utils/reviews.js'
 
 export function kindOptions(selected) {
   return KINDS.map(
@@ -19,12 +14,18 @@ function kindLabel(id) {
   return KINDS.find((k) => k.id === id)?.label || ''
 }
 
+function statusOptions(selected) {
+  return STATUSES.map(
+    (s) => `<option value="${s.id}" ${s.id === selected ? 'selected' : ''}>${s.label}</option>`
+  ).join('')
+}
+
 export function collectLeafDescendants(node) {
   if (!node.children?.length) return [node]
   return node.children.flatMap(collectLeafDescendants)
 }
 
-export function ciambellinaSVG(pct) {
+function ciambellinaSVG(pct) {
   const val = Math.max(0, Math.min(100, pct ?? 0))
   const color = pctColor(val)
   return `
@@ -65,191 +66,348 @@ export function saveCollapsed(subjectId, set) {
   } catch {}
 }
 
-function splitItemAnnotations(anns) {
-  let personalNote = null
-  const listItems = []
-  const extraNotes = []
-
-  for (const a of anns) {
-    if (a.kind === 'general' && a.content?.startsWith(LIST_PREFIX)) {
-      listItems.push(a)
-    } else if (a.kind === 'general' && !personalNote) {
-      personalNote = a
-    } else {
-      extraNotes.push(a)
-    }
-  }
-  return { personalNote, listItems, extraNotes }
+// La prima annotazione generica di un argomento è la sua nota personale
+function splitNotes(anns) {
+  const personalNote = anns.find((a) => a.kind === 'general') || null
+  return { personalNote, extraNotes: anns.filter((a) => a !== personalNote) }
 }
 
-function inlineMetaHTML(n, personalNote, listItems, extraNotes, isSub) {
-  if (!personalNote && !listItems.length && !extraNotes.length) return ''
+const ANN_LABELS = { deepen: 'Da approfondire', lesson: 'Lezione', general: 'Nota' }
+
+function dueText(days) {
+  if (days < 0) return `in ritardo di ${-days} g`
+  if (days === 0) return 'oggi'
+  if (days === 1) return 'domani'
+  return `tra ${days} g`
+}
+
+// Situazione di un argomento nei ripassi, in un solo pulsante
+function reviewChipHTML(node, ctx) {
+  const pending = ctx.index.pendingOf(node.id)
+  if (pending) {
+    const days = daysBetween(todayISO(), pending.due_date)
+    const tone = days < 0 ? ' is-late' : days === 0 ? ' is-today' : ''
+    return `<button type="button" class="sub-rev${tone}" data-open-review="${node.id}" title="Ripasso ${dueText(days)}: apri">↻ ${days < 0 ? `${-days} g fa` : dueText(days)}</button>`
+  }
+  const selection = ctx.selectionByItem.get(node.id)
+  if (selection) {
+    return `<button type="button" class="sub-rev" data-open-review="${node.id}" title="${
+      selection.first_review_generated ? 'Nessun ripasso in programma' : 'Il primo ripasso parte quando lo segni come «Studiato»'
+    }">↻ ${selection.first_review_generated ? 'fermo' : 'in attesa'}</button>`
+  }
+  const suggestion = ctx.suggestionByItem.get(node.id)
+  if (suggestion) {
+    return `<button type="button" class="sub-rev is-new" data-start-review="${node.id}" title="${esc(`${suggestion.reasons.join(', ')}. Primo ripasso ${dueText(daysBetween(todayISO(), suggestion.due_date))}`)}">+ Ripasso</button>`
+  }
+  return ''
+}
+
+function pointsHTML(node, points, ctx) {
+  const isAdding = ctx.addingPointTo === node.id
+  if (!points.length && !isAdding) return ''
   return `
-    <div class="sub-inline-meta${isSub ? ' is-sub' : ''}" data-inline-meta="${n.id}">
-      ${personalNote ? `<p class="sub-inline-note">${esc(personalNote.content)}</p>` : ''}
+    <ul class="sub-points">
+      ${points
+        .map(
+          (p) => `
+        <li class="${p.is_known ? 'known' : ''}">
+          <label title="Spunta quando la sai">
+            <input type="checkbox" data-point-known="${p.id}" ${p.is_known ? 'checked' : ''} />
+            <span>${esc(p.text)}</span>
+          </label>
+        </li>`
+        )
+        .join('')}
       ${
-        listItems.length
-          ? `<ul class="sub-inline-list">
-              ${listItems
-                .map((item) => {
-                  const label = item.content.slice(LIST_PREFIX.length)
-                  return `
-                    <li class="sub-inline-li${item.is_resolved ? ' done' : ''}">
-                      <label>
-                        <input type="checkbox" data-toggle-ann="${item.id}" ${item.is_resolved ? 'checked' : ''} />
-                        <span>${esc(label)}</span>
-                      </label>
-                    </li>`
-                })
-                .join('')}
-            </ul>`
+        isAdding
+          ? `<li>
+              <form class="sub-point-add" data-add-point-form="${node.id}">
+                <input type="text" name="text" placeholder="Es. Definizione di massimo" aria-label="Nuova voce dell’elenco" required />
+                <button type="submit" class="ghost">Aggiungi</button>
+                <button type="button" class="ghost" data-add-point-close>Fine</button>
+              </form>
+            </li>`
           : ''
       }
-      ${
-        extraNotes.length
-          ? `<div class="sub-inline-extras">
-              ${extraNotes
-                .map(
-                  (a) =>
-                    `<div class="sub-inline-extra${a.is_resolved ? ' done' : ''}"><span class="badge">${a.kind === 'deepen' ? 'Da approfondire' : 'Lezione'}</span> <span>${esc(a.content)}</span></div>`
-                )
-                .join('')}
-            </div>`
-          : ''
-      }
-    </div>
+    </ul>
   `
 }
 
-function rowHTML(n, collapsed, selectedReviewIds, annotationsByItem, editMode, depth = 0) {
+function rowHTML(n, ctx, depth = 0) {
+  if (ctx.visible && !ctx.visible.has(n.id)) return ''
   const isGroup = n.children.length > 0
-  const isSub = depth > 0
   const pct = isGroup ? nodeProgress(n) : leafPct(n)
-  const toggle = isGroup
-    ? `<button type="button" class="ghost toggle" data-toggle="${n.id}" aria-label="Apri o chiudi">▾</button>`
-    : `<span class="toggle-spacer"></span>`
-
-  const isRev = selectedReviewIds.has(n.id)
-  const itemAnns = annotationsByItem.get(n.id) || []
-  const { personalNote, listItems, extraNotes } = splitItemAnnotations(itemAnns)
-  const noteCount = (personalNote ? 1 : 0) + listItems.length + extraNotes.length
+  const points = ctx.pointsByItem.get(n.id) || []
+  const { personalNote, extraNotes } = splitNotes(ctx.annotationsByItem.get(n.id) || [])
+  const hasDetails = points.length > 0 || !!personalNote || extraNotes.length > 0
+  const isCollapsed = !ctx.visible && ctx.addingPointTo !== n.id && ctx.collapsed.has(n.id)
+  const known = points.filter((p) => p.is_known).length
+  const countText = points.length ? (known ? `${known}/${points.length}` : points.length) : '+'
 
   return `
-    <li class="${isGroup && collapsed.has(n.id) ? 'collapsed' : ''}">
-      <div class="node-row${isSub ? ' is-sub' : ''}${editMode ? ' is-editing' : ''}" ${editMode ? 'draggable="true"' : ''} data-id="${n.id}">
-        ${editMode ? '<span class="grip" title="Trascina per spostare">⠿</span>' : ''}
-        ${toggle}
-        <span class="node-title">${esc(n.title)}</span>
-        ${n.kind !== 'topic' ? `<span class="badge sub-kind-badge">${esc(kindLabel(n.kind))}</span>` : ''}
-        ${isRev ? '<span class="badge sub-rev-badge" title="Incluso nei ripassi">↻</span>' : ''}
+    <li class="${isCollapsed ? 'collapsed' : ''}">
+      <div class="node-row${depth ? ' is-sub' : ''}" ${ctx.isEditing ? 'draggable="true"' : ''} data-id="${n.id}">
+        ${ctx.isEditing ? '<span class="grip" title="Trascina per spostare">⠿</span>' : ''}
+        ${
+          isGroup || hasDetails
+            ? `<button type="button" class="ghost toggle" data-toggle="${n.id}" aria-label="Apri o chiudi">▾</button>`
+            : '<span class="toggle-spacer"></span>'
+        }
+        <button type="button" class="node-title" data-open-item="${n.id}">
+          ${esc(n.title)}${n.kind !== 'topic' ? ` <small>${esc(kindLabel(n.kind))}</small>` : ''}
+        </button>
         <div class="sub-row-right">
+          ${reviewChipHTML(n, ctx)}
+          <button type="button" class="sub-count${points.length ? ' has-points' : ''}" data-add-point="${n.id}" title="${points.length ? `${points.length} voci nell’elenco, ${known} già sapute. Aggiungine un’altra` : 'Crea un elenco (es. le definizioni)'}" aria-label="Aggiungi voce all’elenco di ${esc(n.title)}">☰ ${countText}</button>
           ${
-            noteCount
-              ? `<button type="button" class="ghost sub-note-btn has-notes" data-open-notes="${n.id}" title="Modifica note ed elenco (${noteCount})">📝 ${noteCount}</button>`
-              : editMode
-                ? ''
-                : `<button type="button" class="ghost sub-note-btn" data-open-notes="${n.id}" title="Aggiungi note o elenco">📝</button>`
+            isGroup
+              ? ciambellinaSVG(pct)
+              : `${n.completion_pct != null ? `<span class="sub-pct" title="Percentuale impostata a mano">${pct}%</span>` : ''}
+                <select class="sub-status-select" data-status="${n.id}" style="--sc:${pctColor(pct)}" aria-label="Stato di ${esc(n.title)}">${statusOptions(n.status)}</select>`
           }
           ${
-            !isGroup
-              ? `<select class="sub-status-select" data-status="${n.id}" style="--sc:${pctColor(pct)}" aria-label="Stato">
-                  ${STATUSES.map(
-                    (s) => `<option value="${s.id}" ${s.id === n.status ? 'selected' : ''}>${s.label}</option>`
-                  ).join('')}
-                </select>`
+            ctx.isEditing
+              ? `<button type="button" class="ghost sub-row-btn" data-add="${n.id}" title="Aggiungi sotto-argomento">+</button>
+                 <button type="button" class="ghost sub-row-btn" data-del="${n.id}" title="Elimina">✕</button>`
               : ''
           }
-          ${
-            editMode
-              ? `
-                <button type="button" class="ghost sub-row-btn" data-open-settings="${n.id}" title="Modifica argomento">✎</button>
-                <button type="button" class="ghost sub-row-btn" data-add="${n.id}" title="Aggiungi sotto-elemento">+</button>
-                <button type="button" class="ghost sub-row-btn" data-del="${n.id}" title="Elimina">✕</button>
-              `
-              : ''
-          }
-          <button type="button" class="sub-donut-btn" data-open-settings="${n.id}" title="${pct}% · Apri dettagli">
-            ${ciambellinaSVG(pct)}
-          </button>
         </div>
       </div>
-      ${inlineMetaHTML(n, personalNote, listItems, extraNotes, isSub)}
-      ${
-        n.children.length
-          ? `<ul class="tree">${n.children
-              .map((c) => rowHTML(c, collapsed, selectedReviewIds, annotationsByItem, editMode, depth + 1))
-              .join('')}</ul>`
-          : ''
-      }
+      <div class="sub-details">
+        ${personalNote ? `<button type="button" class="sub-note" data-open-item="${n.id}" title="Modifica la nota">${esc(personalNote.content.trim())}</button>` : ''}
+        ${pointsHTML(n, points, ctx)}
+        ${extraNotes
+          .map(
+            (a) =>
+              `<a class="sub-note${a.is_resolved ? ' done' : ''}" href="#annotazioni" title="Apri le annotazioni"><span class="badge">${ANN_LABELS[a.kind]}</span> ${esc(a.content)}</a>`
+          )
+          .join('')}
+      </div>
+      ${isGroup ? `<ul class="tree">${n.children.map((c) => rowHTML(c, ctx, depth + 1)).join('')}</ul>` : ''}
     </li>`
 }
 
 /**
- * Renderizza il form inline di aggiunta argomento e l'albero gerarchico per una materia.
+ * Renderizza il form di aggiunta argomento e l'albero gerarchico di una materia.
+ * ctx.visible è l'insieme degli argomenti da mostrare con un filtro attivo, altrimenti null.
  */
-export function subjectTreeHTML({
-  subject,
-  roots,
-  collapsed,
-  selectedReviewIds,
-  annotationsByItem,
-  isEditing,
-  showAddRoot,
-}) {
+export function subjectTreeHTML({ subject, roots, showAddRoot, ctx }) {
+  const tree = roots.map((n) => rowHTML(n, ctx)).join('')
   return `
     ${
-      showAddRoot || isEditing
-        ? `<div class="prog-inline-add-box sub-add-card">
-            <div class="sub-add-head">
-              <span class="sub-field-lbl">Nuovo argomento</span>
-              ${
-                showAddRoot && !isEditing
-                  ? `<button type="button" class="ghost day-mini-btn" data-close-add-root="${subject.id}">Chiudi</button>`
-                  : ''
-              }
-            </div>
-            <form class="row" data-parent="" data-subject-id="${subject.id}">
-              <input name="title" placeholder="Titolo (es. Limiti)" required />
-              <select name="kind">${kindOptions('topic')}</select>
-              <button type="submit">Aggiungi</button>
-            </form>
-          </div>`
+      showAddRoot || ctx.isEditing
+        ? `<form class="prog-inline-add-box prog-add-root" data-parent="" data-subject-id="${subject.id}">
+            <input name="title" placeholder="Nuovo argomento (es. Limiti)" aria-label="Nuovo argomento" required />
+            <select name="kind" aria-label="Tipo">${kindOptions('topic')}</select>
+            <button type="submit">Aggiungi</button>
+          </form>`
         : ''
     }
-
     ${
-      roots.length
-        ? `<ul class="tree root">${roots
-            .map((n) => rowHTML(n, collapsed, selectedReviewIds, annotationsByItem, isEditing))
-            .join('')}</ul>`
-        : '<p class="muted prog-empty">Nessun argomento. Premi <strong>+</strong> in alto sulla materia per aggiungerne uno.</p>'
+      tree.trim()
+        ? `<ul class="tree root">${tree}</ul>`
+        : `<p class="muted prog-empty">${roots.length ? 'Nessun argomento con questo filtro.' : 'Nessun argomento. Premi <strong>+ Argomento</strong> per aggiungere il primo.'}</p>`
     }
   `
 }
 
-/**
- * Renderizza il modale opaco (senza glass effect) per note, elenco e impostazioni di un argomento.
- */
-export function subjectModalHTML({
-  node,
-  subject,
-  modalTab,
-  editingAnnId,
-  selectedReviewIds,
-  annotationsByItem,
-}) {
-  if (!node || !subject) return ''
+function modalPointsHTML(node, points, editingId) {
+  return `
+    <div class="sub-list-box">
+      <span class="sub-field-lbl">Elenco (definizioni, proprietà, funzioni…)</span>
+      ${
+        points.length
+          ? `<ul class="sub-checklist">
+              ${points
+                .map((p) =>
+                  editingId === p.id
+                    ? `<li class="sub-check-item">
+                        <form class="row sub-inline-edit-form" data-edit-point-form="${p.id}">
+                          <input type="text" name="text" value="${esc(p.text)}" required aria-label="Modifica voce" />
+                          <button type="submit" class="day-mini-btn">Salva</button>
+                          <button type="button" class="ghost day-mini-btn" data-cancel-edit>Annulla</button>
+                        </form>
+                      </li>`
+                    : `<li class="sub-check-item${p.is_known ? ' known' : ''}">
+                        <label title="Spunta quando la sai">
+                          <input type="checkbox" data-point-known="${p.id}" ${p.is_known ? 'checked' : ''} />
+                          <span>${esc(p.text)}</span>
+                        </label>
+                        <button type="button" class="ghost day-mini-btn" data-edit="${p.id}" aria-label="Modifica voce">✎</button>
+                        <button type="button" class="ghost day-mini-btn" data-del-point="${p.id}" aria-label="Elimina voce">✕</button>
+                      </li>`
+                )
+                .join('')}
+            </ul>`
+          : '<p class="muted sub-empty-note">Nessuna voce. Resta solo nel Programma e ti viene riproposta durante i ripassi.</p>'
+      }
+      <form id="sub-points-form" class="sub-points-form" data-item="${node.id}">
+        <textarea name="text" rows="2" placeholder="Una voce per riga: puoi incollare un elenco intero" aria-label="Nuove voci" required></textarea>
+        <button type="submit" class="ghost">+ Aggiungi</button>
+      </form>
+    </div>
+  `
+}
+
+function modalNotesHTML(node, personalNote, extraNotes) {
+  return `
+    <form id="sub-personal-note-form" class="stack" data-note-item="${node.id}" data-note-id="${personalNote?.id || ''}">
+      <label class="sub-field-lbl" for="sub-personal-note-input">Nota personale</label>
+      <textarea id="sub-personal-note-input" name="content" rows="3" placeholder="Scrivi qui le tue note per questo argomento…">${esc(personalNote?.content || '')}</textarea>
+      <div class="row"><button type="submit">Salva nota</button></div>
+    </form>
+    ${
+      extraNotes.length
+        ? `<div class="sub-list-box">
+            <span class="sub-field-lbl">Annotazioni collegate</span>
+            <ul class="sub-checklist">
+              ${extraNotes
+                .map(
+                  (a) => `
+                <li class="sub-check-item${a.is_resolved ? ' known' : ''}">
+                  <span class="sub-extra-text"><span class="badge">${ANN_LABELS[a.kind]}</span> ${esc(a.content)}</span>
+                  ${a.kind === 'deepen' ? `<button type="button" class="ghost day-mini-btn" data-resolve="${a.id}" data-resolved="${a.is_resolved ? '1' : ''}">${a.is_resolved ? 'Risolto ✓' : 'Risolvi'}</button>` : ''}
+                </li>`
+                )
+                .join('')}
+            </ul>
+            <a href="#annotazioni" class="home-ov-link">Modificale nelle Annotazioni ›</a>
+          </div>`
+        : ''
+    }
+  `
+}
+
+function modalReviewHTML(node, ctx) {
+  const pending = ctx.index.pendingOf(node.id)
+  const selection = ctx.selectionByItem.get(node.id)
+  const { memory, recall, startDate, canStart } = ctx.reviewOf(node)
+  const ratings = ctx.index
+    .reviewsOf(node.id)
+    .map((r) => r.rating)
+    .filter((r) => r != null)
+  const days = pending ? daysBetween(todayISO(), pending.due_date) : null
+  const facts = [
+    pending && `Prossimo ripasso ${dueText(days)}`,
+    memory && `memoria stimata ${memory.pct}%`,
+    ratings.length ? `voti: ${ratings.slice(-5).join(', ')}` : 'mai ripassato',
+  ].filter(Boolean)
+
+  return `
+    <p class="muted sub-rev-facts">${esc(facts.join(' · '))}</p>
+    ${recallHTML(recall, node.id)}
+    ${
+      pending
+        ? `<form class="rev-complete-form" data-rev-complete="${pending.id}">
+            <fieldset class="rev-rate">
+              <legend class="muted">Com’è andata?</legend>
+              ${RATINGS.map(
+                (x) => `
+                <label>
+                  <input type="radio" name="rating" value="${x.value}" required />
+                  <span><b>${x.value}</b> ${x.label}</span>
+                </label>`
+              ).join('')}
+            </fieldset>
+            <div class="rev-finish">
+              <input type="text" name="notes" placeholder="Note (facoltative)" aria-label="Note" />
+              <button type="submit">Completa</button>
+            </div>
+            <small class="muted" data-rev-next aria-live="polite">Il voto decide la data del prossimo ripasso.</small>
+          </form>`
+        : canStart || selection?.first_review_generated
+          ? `<form class="row sub-rev-start" data-rev-start="${node.id}">
+              <label class="sub-field-col"><span class="sub-field-lbl">Primo ripasso</span>
+                <input type="date" name="due_date" value="${startDate}" min="${todayISO()}" required />
+              </label>
+              <button type="submit">Metti nei ripassi</button>
+            </form>`
+          : selection
+            ? '<p class="muted">È tra gli argomenti seguiti: il primo ripasso parte da solo quando lo segni come «Studiato».</p>'
+            : `<p class="muted">Non risulta ancora studiato. Puoi seguirlo da ora: il primo ripasso parte da solo quando lo segni come «Studiato».</p>
+               <button type="button" data-follow="${node.id}">Segui nei ripassi</button>`
+    }
+    <div class="row sub-rev-end">
+      <a href="#ripassi" class="home-ov-link">Tutti i ripassi ›</a>
+      ${selection ? `<button type="button" class="ghost sub-danger-btn" data-unfollow="${node.id}">Togli dai ripassi</button>` : ''}
+    </div>
+  `
+}
+
+function modalSettingsHTML(node, subject, pct) {
   const isGroup = node.children.length > 0
-  const pct = isGroup ? nodeProgress(node) : leafPct(node)
   const autoPct = STATUSES.find((s) => s.id === node.status)?.pct ?? 0
-  const isRev = selectedReviewIds.has(node.id)
-  const { personalNote, listItems, extraNotes } = splitItemAnnotations(
-    annotationsByItem.get(node.id) || []
-  )
+  return `
+    <form id="sub-rename-form" class="row" data-rename="${node.id}">
+      <input type="text" name="title" value="${esc(node.title)}" placeholder="Titolo argomento" aria-label="Titolo" required />
+      <select name="kind" aria-label="Tipo">${kindOptions(node.kind)}</select>
+      <button type="submit">Salva</button>
+    </form>
+
+    ${
+      isGroup
+        ? `<div class="sub-list-box">
+            <span class="sub-field-lbl">Segna tutti i sotto-argomenti come (ora ${pct}%)</span>
+            <div class="sub-quick-pills">
+              ${STATUSES.map(
+                (s) =>
+                  `<button type="button" class="ghost sub-qpill" data-bulk-status="${node.id}" data-val="${s.id}" style="--qc:${pctColor(s.pct)}">${esc(s.label)}</button>`
+              ).join('')}
+            </div>
+          </div>`
+        : `<div class="sub-status-grid">
+            <label class="sub-field-col">
+              <span class="sub-field-lbl">Stato</span>
+              <select data-status="${node.id}" aria-label="Stato">${statusOptions(node.status)}</select>
+            </label>
+            <label class="sub-field-col">
+              <span class="sub-field-lbl">Percentuale manuale (%)</span>
+              <input class="pct-input" type="number" min="0" max="100" step="5"
+                     data-pct="${node.id}" value="${node.completion_pct ?? ''}" placeholder="Auto (${autoPct}%)"
+                     aria-label="Percentuale" />
+            </label>
+          </div>`
+    }
+
+    <div class="sub-list-box">
+      <span class="sub-field-lbl">Aggiungi sotto-argomento</span>
+      <form class="row sub-list-form" data-parent="${node.id}" data-subject-id="${subject.id}">
+        <input name="title" placeholder="Titolo del sotto-argomento" required />
+        <select name="kind" aria-label="Tipo">${kindOptions('topic')}</select>
+        <button type="submit" class="ghost">+ Aggiungi</button>
+      </form>
+    </div>
+
+    <div class="sub-danger-row">
+      <button type="button" class="ghost sub-danger-btn" data-del="${node.id}">Elimina argomento</button>
+    </div>
+  `
+}
+
+const MODAL_TABS = [
+  { id: 'notes', label: 'Elenco e note' },
+  { id: 'review', label: 'Ripasso' },
+  { id: 'settings', label: 'Modifica e stato' },
+]
+
+/**
+ * Renderizza il modale opaco (senza glass effect) di un argomento.
+ */
+export function subjectModalHTML({ node, subject, modalTab, editingId, ctx }) {
+  if (!node || !subject) return ''
+  const pct = node.children.length ? nodeProgress(node) : leafPct(node)
+  const { personalNote, extraNotes } = splitNotes(ctx.annotationsByItem.get(node.id) || [])
+  const content =
+    modalTab === 'review'
+      ? modalReviewHTML(node, ctx)
+      : modalTab === 'settings'
+        ? modalSettingsHTML(node, subject, pct)
+        : modalPointsHTML(node, ctx.pointsByItem.get(node.id) || [], editingId) +
+          modalNotesHTML(node, personalNote, extraNotes)
 
   return `
     <div class="sub-modal-backdrop" data-modal-backdrop>
-      <div class="sub-modal card" role="dialog" aria-modal="true" aria-labelledby="sub-modal-title" style="border-color:${esc(subject.color)}">
+      <div class="sub-modal card" role="dialog" aria-modal="true" aria-labelledby="sub-modal-title" style="--subj:${esc(subject.color)};border-color:${esc(subject.color)}">
         <div class="sub-modal-head">
           <div class="sub-modal-title-wrap">
             <h2 id="sub-modal-title">${esc(node.title)}</h2>
@@ -261,182 +419,14 @@ export function subjectModalHTML({
             <button type="button" class="ghost sub-row-btn" data-modal-close aria-label="Chiudi">✕</button>
           </div>
         </div>
-
-        <div class="sub-tabs" role="tablist">
-          <button type="button" class="ghost sub-tab${modalTab === 'notes' ? ' active' : ''}" data-tab="notes">
-            Note & Elenco
-          </button>
-          <button type="button" class="ghost sub-tab${modalTab === 'settings' ? ' active' : ''}" data-tab="settings">
-            Modifica & Stato
-          </button>
+        <div class="sub-tabs">
+          ${MODAL_TABS.map(
+            (t) =>
+              `<button type="button" class="ghost sub-tab${modalTab === t.id ? ' active' : ''}" data-tab="${t.id}" aria-pressed="${modalTab === t.id}">${t.label}</button>`
+          ).join('')}
         </div>
-
-        ${
-          modalTab === 'notes'
-            ? `
-              <div class="sub-modal-body stack">
-                <form id="sub-personal-note-form" class="stack" data-note-item="${node.id}" data-note-id="${personalNote?.id || ''}">
-                  <label class="sub-field-lbl" for="sub-personal-note-input">Nota personale</label>
-                  <textarea id="sub-personal-note-input" name="content" rows="4" placeholder="Scrivi qui le tue note personali per questo argomento...">${esc(personalNote?.content || '')}</textarea>
-                  <div class="row">
-                    <button type="submit">Salva nota</button>
-                    ${
-                      personalNote
-                        ? `<button type="button" class="ghost" data-del-ann="${personalNote.id}">Svuota nota</button>`
-                        : ''
-                    }
-                  </div>
-                </form>
-
-                <div class="sub-list-box">
-                  <span class="sub-field-lbl">Elenco</span>
-                  ${
-                    listItems.length
-                      ? `<ul class="sub-checklist">
-                          ${listItems
-                            .map((item) => {
-                              const label = item.content.slice(LIST_PREFIX.length)
-                              if (editingAnnId === item.id) {
-                                return `
-                                  <li class="sub-check-item">
-                                    <form class="row sub-inline-edit-form" data-edit-ann-form="${item.id}" data-is-list="1">
-                                      <input type="text" name="content" value="${esc(label)}" required aria-label="Modifica voce elenco" />
-                                      <button type="submit" class="day-mini-btn">Salva</button>
-                                      <button type="button" class="ghost day-mini-btn" data-cancel-edit-ann>Annulla</button>
-                                    </form>
-                                  </li>
-                                `
-                              }
-                              return `
-                                <li class="sub-check-item${item.is_resolved ? ' done' : ''}">
-                                  <label>
-                                    <input type="checkbox" data-toggle-ann="${item.id}" data-resolved="${item.is_resolved ? '1' : '0'}" ${item.is_resolved ? 'checked' : ''} />
-                                    <span>${esc(label)}</span>
-                                  </label>
-                                  <button type="button" class="ghost day-mini-btn" data-edit-ann="${item.id}" aria-label="Modifica voce">✎</button>
-                                  <button type="button" class="ghost day-mini-btn" data-del-ann="${item.id}" aria-label="Elimina voce">✕</button>
-                                </li>
-                              `
-                            })
-                            .join('')}
-                        </ul>`
-                      : '<p class="muted sub-empty-note">Nessuna voce nell’elenco.</p>'
-                  }
-                  <form id="sub-list-add-form" class="row sub-list-form" data-list-item="${node.id}">
-                    <input type="text" name="item_text" placeholder="Aggiungi punto all’elenco..." required />
-                    <button type="submit" class="ghost">+ Aggiungi</button>
-                  </form>
-                </div>
-
-                ${
-                  extraNotes.length
-                    ? `<div class="sub-list-box">
-                        <span class="sub-field-lbl">Altre annotazioni collegate</span>
-                        <ul class="sub-checklist">
-                          ${extraNotes
-                            .map((a) => {
-                              if (editingAnnId === a.id) {
-                                return `
-                                  <li class="sub-check-item">
-                                    <form class="stack sub-inline-edit-form" data-edit-ann-form="${a.id}" data-is-list="0">
-                                      <div class="row">
-                                        <input type="date" name="note_date" value="${esc(a.note_date || todayISO())}" required aria-label="Data" />
-                                        <select name="kind" aria-label="Tipo">
-                                          <option value="lesson" ${a.kind === 'lesson' ? 'selected' : ''}>Lezione</option>
-                                          <option value="deepen" ${a.kind === 'deepen' ? 'selected' : ''}>Da approfondire</option>
-                                          <option value="general" ${a.kind === 'general' ? 'selected' : ''}>Nota</option>
-                                        </select>
-                                      </div>
-                                      <textarea name="content" rows="2" required aria-label="Testo annotazione">${esc(a.content)}</textarea>
-                                      <div class="row">
-                                        <button type="submit" class="day-mini-btn">Salva</button>
-                                        <button type="button" class="ghost day-mini-btn" data-cancel-edit-ann>Annulla</button>
-                                      </div>
-                                    </form>
-                                  </li>
-                                `
-                              }
-                              return `
-                                <li class="sub-check-item${a.is_resolved ? ' done' : ''}">
-                                  <span class="sub-extra-text">
-                                    <span class="badge">${a.kind === 'deepen' ? 'Da approfondire' : 'Lezione'}</span>
-                                    ${esc(a.content)}
-                                  </span>
-                                  ${
-                                    a.kind === 'deepen'
-                                      ? `<button type="button" class="ghost day-mini-btn" data-toggle-ann="${a.id}" data-resolved="${a.is_resolved ? '1' : '0'}">${a.is_resolved ? '✓' : 'Risolvi'}</button>`
-                                      : ''
-                                  }
-                                  <button type="button" class="ghost day-mini-btn" data-edit-ann="${a.id}" aria-label="Modifica">✎</button>
-                                  <button type="button" class="ghost day-mini-btn" data-del-ann="${a.id}" aria-label="Elimina">✕</button>
-                                </li>
-                              `
-                            })
-                            .join('')}
-                        </ul>
-                      </div>`
-                    : ''
-                }
-              </div>
-            `
-            : `
-              <div class="sub-modal-body stack">
-                <form id="sub-rename-form" class="row" data-rename="${node.id}">
-                  <input type="text" name="title" value="${esc(node.title)}" placeholder="Titolo argomento" required />
-                  <select name="kind" aria-label="Tipo">${kindOptions(node.kind)}</select>
-                  <button type="submit">Salva</button>
-                </form>
-
-                ${
-                  isGroup
-                    ? `<div class="sub-list-box">
-                        <span class="sub-field-lbl">Avanzamento gruppo (${pct}% dalla media dei sotto-argomenti)</span>
-                        <div class="sub-quick-pills">
-                          ${STATUSES.map(
-                            (s) =>
-                              `<button type="button" class="ghost sub-qpill" data-bulk-status="${node.id}" data-val="${s.id}" style="--qc:${pctColor(s.pct)}">Segna tutti: ${esc(s.label)}</button>`
-                          ).join('')}
-                        </div>
-                      </div>`
-                    : `<div class="sub-status-grid">
-                        <label class="sub-field-col">
-                          <span class="sub-field-lbl">Stato</span>
-                          <select data-status="${node.id}" aria-label="Stato">
-                            ${STATUSES.map(
-                              (s) => `<option value="${s.id}" ${s.id === node.status ? 'selected' : ''}>${s.label}</option>`
-                            ).join('')}
-                          </select>
-                        </label>
-                        <label class="sub-field-col">
-                          <span class="sub-field-lbl">Percentuale manuale (%)</span>
-                          <input class="pct-input" type="number" min="0" max="100" step="5"
-                                 data-pct="${node.id}" value="${node.completion_pct ?? ''}" placeholder="Auto (${autoPct}%)"
-                                 aria-label="Percentuale" />
-                        </label>
-                      </div>`
-                }
-
-                <div class="row sub-modal-actions">
-                  <button type="button" class="ghost rev-toggle${isRev ? ' active' : ''}" data-rev-toggle="${node.id}" aria-pressed="${isRev}">
-                    ↻ ${isRev ? 'Incluso nei ripassi' : 'Includi nei ripassi'}
-                  </button>
-                </div>
-
-                <div class="sub-list-box">
-                  <span class="sub-field-lbl">Aggiungi sotto-argomento</span>
-                  <form class="row sub-list-form" data-parent="${node.id}" data-subject-id="${subject.id}">
-                    <input name="title" placeholder="Titolo sotto-elemento" required />
-                    <select name="kind">${kindOptions('topic')}</select>
-                    <button type="submit" class="ghost">+ Aggiungi</button>
-                  </form>
-                </div>
-
-                <div class="sub-danger-row">
-                  <button type="button" class="ghost sub-danger-btn" data-del="${node.id}">Elimina argomento</button>
-                </div>
-              </div>
-            `
-        }
+        ${ctx.error ? `<p class="tt-err" role="alert">${esc(ctx.error)}</p>` : ''}
+        <div class="sub-modal-body stack">${content}</div>
       </div>
     </div>
   `

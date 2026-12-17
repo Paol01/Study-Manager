@@ -15,9 +15,6 @@ import {
   updateAnnotation,
   deleteAnnotation,
   listCalendarEvents,
-  addCalendarEvent,
-  updateCalendarEvent,
-  deleteCalendarEvent,
   listAllTimetableBlocks,
   listDailyActivities,
   listDailyActivityLogs,
@@ -33,11 +30,11 @@ import {
   createAnnotationDraft,
   annotationEditFormHTML,
   bindAnnotationEditForm,
+  splitInlineList,
 } from '../../utils/annotations.js'
 import { renderCalendar } from '../calendar/calendar.js'
+import { parsePeriod } from '../calendar/periods.js'
 import { applyTheme, getSavedTheme } from '../../utils/theme.js'
-
-const PERIOD_PALETTE = ['#c5c9d3', '#5fd0d0', '#4f8cff', '#e0a0dc', '#ffa545', '#7fd6a0', '#ff7b7b', '#ffd23f']
 
 const WEEKDAYS_IT = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato']
 
@@ -67,146 +64,6 @@ function formatHours(mins) {
   if (!mins) return '0 h'
   const h = mins / 60
   return h >= 10 ? `${Math.round(h)} h` : `${h.toFixed(1).replace(/\.0$/, '')} h`
-}
-
-function defaultEventColor(kind) {
-  return kind === 'holiday' ? '#c5c9d3' : '#5fd0d0'
-}
-
-function parseEventMeta(ev) {
-  const raw = ev.notes || ''
-  const m = raw.match(/^\[color:(#[0-9a-f]{6})\]\s*(.*)$/is)
-  if (m) {
-    return {
-      ...ev,
-      color: m[1].toLowerCase(),
-      noteText: m[2].trim(),
-    }
-  }
-  return {
-    ...ev,
-    color: defaultEventColor(ev.kind),
-    noteText: raw.trim(),
-  }
-}
-
-function encodeEventNotes(color, noteText) {
-  const cleanColor = /^#[0-9a-f]{6}$/i.test(color || '') ? color.toLowerCase() : '#5fd0d0'
-  const cleanNote = String(noteText || '').trim()
-  return cleanNote ? `[color:${cleanColor}] ${cleanNote}` : `[color:${cleanColor}]`
-}
-
-function shiftISO(iso, deltaDays) {
-  const [y, m, d] = iso.split('-').map(Number)
-  const dt = new Date(y, m - 1, d + deltaDays, 12, 0, 0)
-  return toISO(dt.getFullYear(), dt.getMonth(), dt.getDate())
-}
-
-function samePeriodGroup(a, b) {
-  return (
-    a.kind === b.kind &&
-    (a.title || '').trim().toLowerCase() === (b.title || '').trim().toLowerCase() &&
-    (a.color || '').toLowerCase() === (b.color || '').toLowerCase()
-  )
-}
-
-function periodsTouchOrOverlap(aStart, aEnd, bStart, bEnd) {
-  return aStart <= shiftISO(bEnd, 1) && aEnd >= shiftISO(bStart, -1)
-}
-
-function hasMergeablePeriods(events) {
-  for (let i = 0; i < events.length; i++) {
-    for (let j = i + 1; j < events.length; j++) {
-      if (
-        samePeriodGroup(events[i], events[j]) &&
-        periodsTouchOrOverlap(
-          events[i].start_date,
-          events[i].end_date,
-          events[j].start_date,
-          events[j].end_date
-        )
-      ) {
-        return true
-      }
-    }
-  }
-  return false
-}
-
-async function saveOrMergePeriod(state, { id = null, title, kind, start_date, end_date, color, noteText = '' }) {
-  const cleanTitle = (title || '').trim() || (kind === 'holiday' ? 'Vacanza' : 'Periodo')
-  const candidate = { id, title: cleanTitle, kind, start_date, end_date, color, noteText }
-
-  // Assorbe eventuali periodi adiacenti/sovrapposti dello stesso gruppo (stesso nome, tipo e colore)
-  let mergedStart = start_date
-  let mergedEnd = end_date
-  let mergedNote = (noteText || '').trim()
-  const absorbed = []
-
-  let changed = true
-  while (changed) {
-    changed = false
-    for (const ev of state.events) {
-      if (ev.id === id || absorbed.some((a) => a.id === ev.id)) continue
-      if (
-        samePeriodGroup(candidate, ev) &&
-        periodsTouchOrOverlap(mergedStart, mergedEnd, ev.start_date, ev.end_date)
-      ) {
-        if (ev.start_date < mergedStart) mergedStart = ev.start_date
-        if (ev.end_date > mergedEnd) mergedEnd = ev.end_date
-        if (!mergedNote && ev.noteText) mergedNote = ev.noteText
-        absorbed.push(ev)
-        changed = true
-      }
-    }
-  }
-
-  const payload = {
-    title: cleanTitle,
-    kind,
-    start_date: mergedStart,
-    end_date: mergedEnd,
-    notes: encodeEventNotes(color, mergedNote),
-  }
-
-  if (id) {
-    await updateCalendarEvent(id, payload)
-    for (const o of absorbed) await deleteCalendarEvent(o.id)
-  } else if (absorbed.length) {
-    const keeper = absorbed[0]
-    await updateCalendarEvent(keeper.id, payload)
-    for (const o of absorbed.slice(1)) await deleteCalendarEvent(o.id)
-  } else {
-    await addCalendarEvent(payload)
-  }
-}
-
-async function mergeAllAdjacentPeriods(events) {
-  const sorted = [...events].sort((a, b) => a.start_date.localeCompare(b.start_date))
-  const groups = []
-  for (const ev of sorted) {
-    const target = groups.find(
-      (g) => samePeriodGroup(g, ev) && periodsTouchOrOverlap(g.start_date, g.end_date, ev.start_date, ev.end_date)
-    )
-    if (target) {
-      if (ev.start_date < target.start_date) target.start_date = ev.start_date
-      if (ev.end_date > target.end_date) target.end_date = ev.end_date
-      if (!target.noteText && ev.noteText) target.noteText = ev.noteText
-      target.absorbed.push(ev)
-    } else {
-      groups.push({ ...ev, absorbed: [] })
-    }
-  }
-
-  for (const g of groups) {
-    if (!g.absorbed.length) continue
-    await updateCalendarEvent(g.id, {
-      start_date: g.start_date,
-      end_date: g.end_date,
-      notes: encodeEventNotes(g.color, g.noteText),
-    })
-    for (const o of g.absorbed) await deleteCalendarEvent(o.id)
-  }
 }
 
 export async function renderHome(root, session) {
@@ -257,8 +114,6 @@ export async function renderHome(root, session) {
           </div>
         </div>
       </div>
-
-      <div id="periods-modal-root"></div>
     </main>
   `
 
@@ -268,7 +123,6 @@ export async function renderHome(root, session) {
     session,
     selectedDate: today,
     selectedSemesterId: 'all',
-    periodsModalOpen: false,
     dayNoteSubjectId: '',
     editingAnn: null,
     year: null,
@@ -287,18 +141,6 @@ export async function renderHome(root, session) {
     dailyLogMap: new Map(),
     calCtrl: null,
   }
-
-  const onEsc = (e) => {
-    if (!root.isConnected) {
-      window.removeEventListener('keydown', onEsc)
-      return
-    }
-    if (e.key === 'Escape' && state.periodsModalOpen) {
-      state.periodsModalOpen = false
-      renderPeriodsModal(root, state)
-    }
-  }
-  window.addEventListener('keydown', onEsc)
 
   await loadAll(root, state)
 }
@@ -350,7 +192,7 @@ async function loadAll(root, state) {
   state.tasks = tasks
   state.reviews = reviews
   state.annotations = annotations
-  state.events = events.map(parseEventMeta)
+  state.events = events.map(parsePeriod)
   state.timetable = timetable
   state.dailyActivities = dailyActivities
   state.dailyLogs = dailyLogs
@@ -366,40 +208,29 @@ async function loadAll(root, state) {
   renderUpcomingOverview(root, state)
   renderHomeAnnotations(root, state)
 
-  state.calCtrl = renderCalendar(root.querySelector('#calendar'), {
-    initialDate: state.selectedDate,
-    getDayMeta: (iso) => getDayMeta(iso, state),
-    onSelect: (iso) => {
-      state.selectedDate = iso
-      renderDayDetail(root, state)
-    },
-    onManagePeriods: () => {
-      state.periodsModalOpen = true
-      renderPeriodsModal(root, state)
-    },
-    onPeriodRange: async (start, end, draft) => {
-      try {
-        const kind = draft?.kind || 'event'
-        const color = draft?.color || defaultEventColor(kind)
-        await saveOrMergePeriod(state, {
-          id: draft?.eventId || null,
-          title: draft?.title,
-          kind,
-          start_date: start,
-          end_date: end,
-          color,
-          noteText: draft?.noteText || '',
-        })
-        state.selectedDate = start
-        await loadAll(root, state)
-      } catch (err) {
-        alert('Errore: ' + err.message)
-      }
-    },
-  })
+  if (state.calCtrl) {
+    state.calCtrl.refresh()
+  } else {
+    state.calCtrl = renderCalendar(root.querySelector('#calendar'), {
+      initialDate: state.selectedDate,
+      getDayMeta: (iso) => getDayMeta(iso, state),
+      getPeriods: () => state.events,
+      onSelect: (iso) => {
+        state.selectedDate = iso
+        renderDayDetail(root, state)
+      },
+      // Ricarica anche dopo un errore: una parte delle modifiche può essere già salvata
+      onChange: async (action) => {
+        try {
+          return await action()
+        } finally {
+          await loadAll(root, state)
+        }
+      },
+    })
+  }
 
   renderDayDetail(root, state)
-  renderPeriodsModal(root, state)
 }
 
 function getDayMeta(iso, state) {
@@ -725,22 +556,12 @@ function renderUpcomingOverview(root, state) {
   `
 }
 
-// Mostra su righe separate gli elenchi scritti di seguito ("- Uno - Due"). Va a capo solo
-// prima di una parola con la maiuscola, per non spezzare formule come "a - b".
-function splitInlineList(text) {
-  const value = String(text || '')
-  return /^\s*- /.test(value) ? value.replace(/[ \t]+- +(?=\p{Lu}\p{L})/gu, '\n- ') : value
-}
-
 function renderHomeAnnotations(root, state) {
   const el = root.querySelector('#home-annotations')
   if (!el) return
 
-  const visible = state.annotations.filter(
-    (a) => !(a.program_item_id && a.content?.startsWith('• '))
-  )
-  const openDeepen = visible.filter((a) => a.kind === 'deepen' && !a.is_resolved)
-  const recent = visible.filter((a) => !(a.kind === 'deepen' && !a.is_resolved)).slice(0, 5)
+  const openDeepen = state.annotations.filter((a) => a.kind === 'deepen' && !a.is_resolved)
+  const recent = state.annotations.filter((a) => !(a.kind === 'deepen' && !a.is_resolved)).slice(0, 5)
 
   el.innerHTML = `
     <div class="home-ov-head home-ann-head">
@@ -870,224 +691,6 @@ function renderHomeAnnotations(root, state) {
   }
 }
 
-function renderPeriodsModal(root, state) {
-  const modalRoot = root.querySelector('#periods-modal-root')
-  if (!modalRoot) return
-  if (!state.periodsModalOpen) {
-    modalRoot.innerHTML = ''
-    return
-  }
-
-  const iso = state.selectedDate || todayISO()
-  const showMergeAll = hasMergeablePeriods(state.events)
-
-  modalRoot.innerHTML = `
-    <div class="sub-modal-backdrop" data-per-backdrop>
-      <div class="sub-modal card per-modal" role="dialog" aria-modal="true" aria-labelledby="per-modal-title">
-        <div class="sub-modal-head">
-          <div class="sub-modal-title-wrap">
-            <h2 id="per-modal-title">Periodi e impegni</h2>
-          </div>
-          <button type="button" class="ghost sub-row-btn" data-per-close aria-label="Chiudi">✕</button>
-        </div>
-
-        <div class="sub-modal-body stack">
-          <form id="per-add-form" class="per-box stack">
-            <span class="sub-field-lbl">Nuovo periodo</span>
-            <div class="per-row">
-              <input type="color" name="color" value="#5fd0d0" aria-label="Colore riquadro" title="Colore riquadro" />
-              <input type="text" name="title" placeholder="Nome (es. Vacanza, Sessione)" required />
-              <select name="kind" aria-label="Tipo">
-                <option value="event">Periodo / Impegno</option>
-                <option value="holiday">Vacanza (sospende lezioni)</option>
-              </select>
-            </div>
-            <div class="per-swatches">
-              ${PERIOD_PALETTE.map(
-                (c) =>
-                  `<button type="button" class="per-swatch" style="background:${c}" data-pick-color="${c}" aria-label="Colore ${c}"></button>`
-              ).join('')}
-            </div>
-            <div class="per-date-line">
-              <span class="sub-field-lbl">Dal</span>
-              <input type="date" name="start_date" value="${iso}" required aria-label="Data inizio" />
-              <span class="muted">→</span>
-              <span class="sub-field-lbl">Al</span>
-              <input type="date" name="end_date" value="${iso}" required aria-label="Data fine" />
-            </div>
-            <div class="per-row">
-              <input type="text" name="note_text" placeholder="Note (facoltative)" />
-              <button type="submit" class="per-btn-sm">Aggiungi</button>
-              <button type="button" class="ghost per-btn-sm" id="per-pick-calendar" title="Scegli inizio e fine cliccando sul calendario">Sul calendario</button>
-            </div>
-          </form>
-
-          <div class="stack">
-            <div class="per-list-head">
-              <span class="sub-field-lbl">Gruppi salvati (${state.events.length})</span>
-              ${
-                showMergeAll
-                  ? '<button type="button" class="ghost day-mini-btn" id="per-merge-all">Unisci adiacenti</button>'
-                  : ''
-              }
-            </div>
-            ${
-              state.events.length
-                ? state.events
-                    .map(
-                      (ev) => `
-                  <form class="per-edit-card" data-per-edit="${ev.id}" style="border-left: 4px solid ${esc(ev.color)}">
-                    <div class="per-row">
-                      <input type="color" name="color" value="${esc(ev.color)}" aria-label="Colore" />
-                      <input type="text" name="title" value="${esc(ev.title)}" required aria-label="Nome periodo" />
-                      <select name="kind" aria-label="Tipo">
-                        <option value="event" ${ev.kind === 'event' ? 'selected' : ''}>Periodo</option>
-                        <option value="holiday" ${ev.kind === 'holiday' ? 'selected' : ''}>Vacanza</option>
-                      </select>
-                    </div>
-                    <div class="per-date-line">
-                      <input type="date" name="start_date" value="${ev.start_date}" required aria-label="Dal" />
-                      <span class="muted">→</span>
-                      <input type="date" name="end_date" value="${ev.end_date}" required aria-label="Al" />
-                      <button type="button" class="ghost day-mini-btn" data-per-pick="${ev.id}" title="Estendi o ridimensiona cliccando sul calendario">📅</button>
-                    </div>
-                    <div class="per-row">
-                      <input type="text" name="note_text" value="${esc(ev.noteText)}" placeholder="Note" aria-label="Note" />
-                      <button type="submit" class="ghost day-mini-btn">Salva</button>
-                      <button type="button" class="ghost day-mini-btn sub-danger-btn" data-per-del="${ev.id}" aria-label="Elimina">✕</button>
-                    </div>
-                  </form>`
-                    )
-                    .join('')
-                : '<p class="muted">Nessun periodo salvato.</p>'
-            }
-          </div>
-        </div>
-      </div>
-    </div>
-  `
-
-  const close = () => {
-    state.periodsModalOpen = false
-    renderPeriodsModal(root, state)
-  }
-
-  modalRoot.querySelector('[data-per-backdrop]').addEventListener('click', (e) => {
-    if (e.target.matches('[data-per-backdrop]') || e.target.closest('[data-per-close]')) {
-      close()
-    }
-  })
-
-  const addForm = modalRoot.querySelector('#per-add-form')
-  addForm.querySelector('select[name="kind"]').addEventListener('change', (e) => {
-    addForm.elements.color.value = defaultEventColor(e.target.value)
-  })
-  addForm.querySelectorAll('[data-pick-color]').forEach((btn) =>
-    btn.addEventListener('click', () => {
-      addForm.elements.color.value = btn.dataset.pickColor
-    })
-  )
-
-  modalRoot.querySelector('#per-pick-calendar').addEventListener('click', () => {
-    const draft = {
-      title: addForm.elements.title.value.trim() || (addForm.elements.kind.value === 'holiday' ? 'Vacanza' : 'Periodo'),
-      kind: addForm.elements.kind.value,
-      color: addForm.elements.color.value,
-      noteText: addForm.elements.note_text.value.trim(),
-    }
-    close()
-    state.calCtrl?.startPeriodRange(draft)
-    root.querySelector('#calendar')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-  })
-
-  modalRoot.querySelectorAll('[data-per-pick]').forEach((btn) =>
-    btn.addEventListener('click', () => {
-      const form = btn.closest('form')
-      const id = btn.dataset.perPick
-      const draft = {
-        eventId: id,
-        title: form.elements.title.value.trim(),
-        kind: form.elements.kind.value,
-        color: form.elements.color.value,
-        noteText: form.elements.note_text.value.trim(),
-      }
-      close()
-      state.calCtrl?.startPeriodRange(draft)
-      root.querySelector('#calendar')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-    })
-  )
-
-  modalRoot.querySelector('#per-merge-all')?.addEventListener('click', async () => {
-    try {
-      await mergeAllAdjacentPeriods(state.events)
-      await loadAll(root, state)
-    } catch (err) {
-      alert('Errore: ' + err.message)
-    }
-  })
-
-  addForm.addEventListener('submit', async (e) => {
-    e.preventDefault()
-    const start = addForm.elements.start_date.value || iso
-    const end =
-      addForm.elements.end_date.value && addForm.elements.end_date.value >= start
-        ? addForm.elements.end_date.value
-        : start
-    try {
-      await saveOrMergePeriod(state, {
-        title: addForm.elements.title.value.trim(),
-        kind: addForm.elements.kind.value,
-        start_date: start,
-        end_date: end,
-        color: addForm.elements.color.value,
-        noteText: addForm.elements.note_text.value,
-      })
-      state.selectedDate = start
-      await loadAll(root, state)
-    } catch (err) {
-      alert('Errore: ' + err.message)
-    }
-  })
-
-  modalRoot.querySelectorAll('[data-per-edit]').forEach((form) =>
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault()
-      const id = form.dataset.perEdit
-      const start = form.elements.start_date.value
-      const end =
-        form.elements.end_date.value && form.elements.end_date.value >= start
-          ? form.elements.end_date.value
-          : start
-      try {
-        await saveOrMergePeriod(state, {
-          id,
-          title: form.elements.title.value.trim(),
-          kind: form.elements.kind.value,
-          start_date: start,
-          end_date: end,
-          color: form.elements.color.value,
-          noteText: form.elements.note_text.value,
-        })
-        await loadAll(root, state)
-      } catch (err) {
-        alert('Errore: ' + err.message)
-      }
-    })
-  )
-
-  modalRoot.querySelectorAll('[data-per-del]').forEach((btn) =>
-    btn.addEventListener('click', async () => {
-      if (!confirm('Eliminare questo periodo?')) return
-      try {
-        await deleteCalendarEvent(btn.dataset.perDel)
-        await loadAll(root, state)
-      } catch (err) {
-        alert('Errore: ' + err.message)
-      }
-    })
-  )
-}
-
 function renderDayDetail(root, state) {
   const el = root.querySelector('#day-detail')
   if (!el) return
@@ -1095,9 +698,7 @@ function renderDayDetail(root, state) {
   const today = todayISO()
   const meta = getDayMeta(iso, state)
 
-  const dayAnnotations = meta.annotations.filter(
-    (a) => !(a.program_item_id && a.content?.startsWith('• '))
-  )
+  const dayAnnotations = meta.annotations
   const overdueReviewsForToday =
     iso === today ? state.reviews.filter((r) => r.status === 'pending' && r.due_date < today) : []
   const allDayReviews = [...overdueReviewsForToday, ...meta.reviews]

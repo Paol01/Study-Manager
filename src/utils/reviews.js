@@ -5,6 +5,15 @@ import { toISO } from './dates.js'
 // (stato degli argomenti, sessioni, voti, annotazioni, esami), senza salvare nulla.
 
 export const MAX_REVIEWS_PER_DAY = 4
+
+export const RATINGS = [
+  { value: 1, label: 'Difficile' },
+  { value: 2, label: 'Da rivedere' },
+  { value: 3, label: 'Discreto' },
+  { value: 4, label: 'Buono' },
+  { value: 5, label: 'Ottimo' },
+]
+
 const MAX_INTERVAL = 90
 
 // Giorni dopo i quali la memoria stimata scende al 90%, se non ci sono ancora ripassi
@@ -41,7 +50,7 @@ export function nextExamBySubject(exams, today) {
 
 // Voto -> giorni al prossimo ripasso. L'intervallo cresce a ogni ripasso riuscito e, se c'è
 // un esame, non supera metà del tempo che manca: i ripassi si infittiscono avvicinandosi.
-export function nextInterval({ rating, gapDays, intervals, examDays = null }) {
+function nextInterval({ rating, gapDays, intervals, examDays = null }) {
   let days
   if (rating <= 2) days = intervals.low
   else {
@@ -53,8 +62,27 @@ export function nextInterval({ rating, gapDays, intervals, examDays = null }) {
   return Math.max(1, days)
 }
 
+// Data del prossimo ripasso per un voto, con il motivo da mostrare
+export function planNextReview({ review, rating, index, load, examDate, intervals, today }) {
+  const last = index.reviewsOf(review.program_item_id).at(-1)
+  const gapDays = daysBetween(last?.date || localDate(review.created_at), today)
+  const examDays = examDate ? daysBetween(today, examDate) : null
+  const free = nextInterval({ rating, gapDays, intervals })
+  const planned = nextInterval({ rating, gapDays, intervals, examDays })
+  const date = balancedDate(today, planned, load)
+  const why =
+    planned < free
+      ? `ravvicinato per l’esame tra ${examDays} g`
+      : rating <= 2
+        ? 'lo rivedi presto'
+        : planned > intervals.high
+          ? 'lo ricordi bene, quindi l’intervallo si allunga'
+          : ''
+  return { date, days: daysBetween(today, date), why }
+}
+
 // Se l'intervallo è di almeno 4 giorni, sposta di un giorno per evitare giornate troppo piene
-export function balancedDate(today, days, load) {
+function balancedDate(today, days, load) {
   const target = shiftISO(today, days)
   if (days < 4) return target
   return [target, shiftISO(target, -1), shiftISO(target, 1)].reduce((best, iso) =>

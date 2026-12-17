@@ -1,4 +1,5 @@
 import { supabase } from '../config/supabase.js'
+import { POINT_PREFIX, isPointRow, toPoint } from '../utils/points.js'
 
 function check({ data, error }) {
   if (error) throw new Error(error.message)
@@ -82,13 +83,14 @@ export async function listFullItemsForSubjects(ids) {
 
 export async function listAnnotationsForSubjects(ids) {
   if (!ids.length) return []
-  return check(
+  const rows = check(
     await supabase
       .from('annotations')
       .select('id,note_date,subject_id,program_item_id,kind,content,is_resolved,created_at')
       .in('subject_id', ids)
       .order('created_at')
   )
+  return rows.filter((r) => !isPointRow(r))
 }
 
 export async function addItem(subjectId, parentId, title, kind = 'topic', position = 0) {
@@ -342,6 +344,21 @@ export async function getSettings(userId) {
   )
 }
 
+// Giorni al ripasso successivo scelti nelle Impostazioni (RLS restituisce solo la propria riga)
+export async function getReviewIntervals() {
+  const row = check(
+    await supabase
+      .from('settings')
+      .select('review_interval_low,review_interval_mid,review_interval_high')
+      .maybeSingle()
+  )
+  return {
+    low: row?.review_interval_low ?? 1,
+    mid: row?.review_interval_mid ?? 3,
+    high: row?.review_interval_high ?? 7,
+  }
+}
+
 export async function upsertSettings(userId, patch) {
   return check(
     await supabase
@@ -539,6 +556,23 @@ export async function updateReview(id, patch) {
   return check(await supabase.from('reviews').update(patch).eq('id', id).select().single())
 }
 
+// Chiude un ripasso con il voto e programma il successivo
+export async function completeReview(review, { rating, notes, nextDate }) {
+  await updateReview(review.id, {
+    status: 'completed',
+    rating,
+    notes,
+    completed_at: new Date().toISOString(),
+  })
+  await addReview({
+    selection_id: review.selection_id || null,
+    program_item_id: review.program_item_id,
+    review_type: review.review_type,
+    due_date: nextDate,
+    status: 'pending',
+  })
+}
+
 export async function deleteReview(id) {
   check(await supabase.from('reviews').delete().eq('id', id))
 }
@@ -601,8 +635,9 @@ export async function startReviews(rows) {
 
 /* --- Annotazioni --- */
 
+// Le voci degli elenchi del programma stanno nella stessa tabella ma non sono annotazioni
 export async function listAnnotations() {
-  return check(
+  const rows = check(
     await supabase
       .from('annotations')
       .select(
@@ -611,28 +646,72 @@ export async function listAnnotations() {
       .order('note_date', { ascending: false })
       .order('created_at', { ascending: false })
   )
+  return rows.filter((r) => !isPointRow(r))
 }
 
-export async function listAnnotationsBySubject(subjectId) {
-  return check(
-    await supabase
-      .from('annotations')
-      .select('id,note_date,subject_id,program_item_id,kind,content,is_resolved,created_at')
-      .eq('subject_id', subjectId)
-      .order('created_at')
-  )
+// Un'annotazione che inizia con il prefisso delle voci verrebbe scambiata per una di loro
+function cleanAnnotation(row) {
+  return row.content?.startsWith(POINT_PREFIX)
+    ? { ...row, content: '- ' + row.content.slice(POINT_PREFIX.length) }
+    : row
 }
 
 export async function addAnnotation(annotation) {
-  return check(await supabase.from('annotations').insert(annotation).select().single())
+  return check(await supabase.from('annotations').insert(cleanAnnotation(annotation)).select().single())
 }
 
 export async function updateAnnotation(id, patch) {
-  return check(await supabase.from('annotations').update(patch).eq('id', id).select().single())
+  return check(
+    await supabase.from('annotations').update(cleanAnnotation(patch)).eq('id', id).select().single()
+  )
 }
 
 export async function deleteAnnotation(id) {
   check(await supabase.from('annotations').delete().eq('id', id))
+}
+
+/* --- Elenchi del programma (voci degli argomenti) --- */
+
+export async function listProgramPoints() {
+  const rows = check(
+    await supabase
+      .from('annotations')
+      .select('id,subject_id,program_item_id,kind,content,is_resolved')
+      .eq('kind', 'general')
+      .not('program_item_id', 'is', null)
+      .like('content', POINT_PREFIX + '%')
+      .order('created_at')
+  )
+  return rows.map(toPoint)
+}
+
+export async function addProgramPoints(subjectId, itemId, texts) {
+  if (!texts.length) return
+  // Righe inserite insieme avrebbero lo stesso istante: lo si distanzia per conservare l'ordine
+  const now = Date.now()
+  check(
+    await supabase.from('annotations').insert(
+      texts.map((text, i) => ({
+        subject_id: subjectId,
+        program_item_id: itemId,
+        kind: 'general',
+        content: POINT_PREFIX + text,
+        created_at: new Date(now + i).toISOString(),
+      }))
+    )
+  )
+}
+
+export async function updateProgramPoint(id, { text, is_known }) {
+  const patch = {}
+  if (text !== undefined) patch.content = POINT_PREFIX + text
+  if (is_known !== undefined) patch.is_resolved = is_known
+  check(await supabase.from('annotations').update(patch).eq('id', id))
+}
+
+export async function deleteProgramPoints(ids) {
+  if (!ids.length) return
+  check(await supabase.from('annotations').delete().in('id', ids))
 }
 
 /* --- Eventi calendario e vacanze --- */

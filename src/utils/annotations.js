@@ -1,9 +1,17 @@
 import { esc } from './html.js'
+import { subjectOptions, topicOptions } from './options.js'
 
 export const ANN_KINDS = {
   lesson: 'Lezione',
   deepen: 'Da approfondire',
   general: 'Nota',
+}
+
+// Mostra su righe separate gli elenchi scritti di seguito ("- Uno - Due"). Va a capo solo
+// prima di una parola con la maiuscola, per non spezzare formule come "a - b".
+export function splitInlineList(text) {
+  const value = String(text || '')
+  return /^\s*- /.test(value) ? value.replace(/[ \t]+- +(?=\p{Lu}\p{L})/gu, '\n- ') : value
 }
 
 export function createAnnotationDraft(ann, extra = {}) {
@@ -19,9 +27,6 @@ export function createAnnotationDraft(ann, extra = {}) {
 }
 
 export function annotationEditFormHTML(draft, subjects, items, formId) {
-  const subjItems = draft.subject_id
-    ? items.filter((i) => i.subject_id === draft.subject_id)
-    : []
   return `
     <form id="${esc(formId)}" class="ann-edit-form stack" data-ann-edit-id="${esc(draft.id)}">
       <div class="row">
@@ -35,22 +40,10 @@ export function annotationEditFormHTML(draft, subjects, items, formId) {
             .join('')}
         </select>
         <select name="subject_id" aria-label="Materia">
-          <option value="">Nessuna materia</option>
-          ${subjects
-            .map(
-              (s) =>
-                `<option value="${s.id}" ${s.id === draft.subject_id ? 'selected' : ''}>${esc(s.name)}</option>`
-            )
-            .join('')}
+          ${subjectOptions(subjects, draft.subject_id)}
         </select>
         <select name="program_item_id" aria-label="Argomento">
-          <option value="">Argomento (facoltativo)</option>
-          ${subjItems
-            .map(
-              (i) =>
-                `<option value="${i.id}" ${i.id === draft.program_item_id ? 'selected' : ''}>${esc(i.title)}</option>`
-            )
-            .join('')}
+          ${topicOptions(items, draft.subject_id, draft.program_item_id)}
         </select>
       </div>
       <textarea name="content" rows="3" required aria-label="Testo annotazione">${esc(draft.content)}</textarea>
