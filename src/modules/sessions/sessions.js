@@ -162,20 +162,15 @@ export async function renderSessions(root) {
   root.innerHTML = `
     <main class="ses-page">
       <div class="bento-grid">
-        <section class="card bento-hero ses-hero">
+        <section class="card bento-hero">
           <div class="bento-hero-inner">
             <div class="bento-hero-left">
-              <div class="bento-date-badge ses-hero-badge">Sessioni</div>
+              <div class="bento-date-badge st-hero-badge">Sessioni</div>
               <div class="bento-hero-sub">
                 <span id="ses-status" class="muted">Caricamento…</span>
               </div>
             </div>
-            <div class="pill stats ses-hero-stats" id="ses-hero-stats">
-              <span><strong>0</strong> svolte</span>
-              <span><strong>0 min</strong> totali</span>
-              <span><strong>0</strong> programmate</span>
-              <span><strong>Pronto</strong> timer</span>
-            </div>
+            <div class="pill stats" id="ses-hero-stats" hidden></div>
           </div>
         </section>
         <div id="ses-body" class="ses-body"></div>
@@ -230,7 +225,14 @@ function updateStatusLine(status, heroStats, state) {
   const completed = state.sessions.filter((s) => s.status === 'completed')
   const totalMins = completed.reduce((sum, s) => sum + (s.duration_minutes || 0), 0)
   const plannedCount = state.sessions.filter((s) => s.status === 'planned').length
-  status.textContent = `${completed.length} svolte (${formatDuration(totalMins)}) · ${plannedCount} programmate`
+  // La riga sotto il titolo dice quanto si è studiato negli ultimi 7 giorni: i totali sono già nella pillola
+  const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000
+  const weekMins = completed
+    .filter((s) => new Date(s.ended_at || s.started_at || s.created_at).getTime() >= weekAgo)
+    .reduce((sum, s) => sum + (s.duration_minutes || 0), 0)
+  status.textContent = completed.length
+    ? `Ultimi 7 giorni: ${formatDuration(weekMins)} di studio`
+    : 'Nessuna sessione svolta finora'
   if (heroStats) {
     const timerState =
       state.active?.status === 'running'
@@ -246,6 +248,7 @@ function updateStatusLine(status, heroStats, state) {
       <span><strong>${plannedCount}</strong> programmate</span>
       <span><strong>${timerState}</strong> timer</span>
     `
+    heroStats.hidden = false
   }
 }
 

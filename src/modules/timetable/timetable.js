@@ -133,15 +133,21 @@ function layoutDayBlocks(blocks) {
 export async function renderTimetable(root) {
   root.innerHTML = `
     <main class="tt-page">
-      <header class="topbar tt-topbar">
-        <a href="#home" class="back">‹ Home</a>
-        <div class="tt-title-wrap">
-          <strong>Orario</strong>
-          <span id="tt-status" class="muted">Caricamento…</span>
-        </div>
-        <button type="button" id="tt-add-quick">+ Nuovo blocco</button>
-      </header>
-      <div id="tt-body"></div>
+      <div class="bento-grid">
+        <section class="card bento-hero">
+          <div class="bento-hero-inner">
+            <div class="bento-hero-left">
+              <div class="bento-date-badge st-hero-badge">Orario</div>
+              <div class="bento-hero-sub"><span id="tt-status" class="muted">Caricamento…</span></div>
+            </div>
+            <div class="tt-hero-right">
+              <div class="pill stats" id="tt-stats" hidden></div>
+              <button type="button" class="bento-primary-btn" id="tt-add-quick" hidden>+ Nuovo blocco</button>
+            </div>
+          </div>
+        </section>
+        <div id="tt-body"></div>
+      </div>
     </main>
   `
 
@@ -153,7 +159,6 @@ export async function renderTimetable(root) {
     const year = await getCurrentYear()
     if (!year) {
       status.textContent = 'Prima crea l’anno accademico dalla Home.'
-      quickAddBtn.hidden = true
       return
     }
     const semester = await getOrCreateSemester(year.id)
@@ -211,6 +216,7 @@ export async function renderTimetable(root) {
       }
     }
 
+    quickAddBtn.hidden = false
     quickAddBtn.onclick = () => createBlockFromTemplate({}, true)
 
     draw(body, state, createBlockFromTemplate)
@@ -512,7 +518,35 @@ function renderPanelHTML(block, state) {
   `
 }
 
+function formatHours(mins) {
+  const h = Math.floor(mins / 60)
+  const m = Math.round(mins % 60)
+  return m ? `${h}h ${m}m` : `${h}h`
+}
+
+// Numeri del riquadro in alto: le lezioni ogni due settimane contano per metà
+function updateStats(body, state) {
+  const stats = body.closest('.tt-page')?.querySelector('#tt-stats')
+  if (!stats) return
+  const weight = { weekly: 1, biweekly: 0.5, once: 0 }
+  const weeklyMins = state.blocks.reduce(
+    (sum, b) => sum + (b.end_minutes - b.start_minutes) * (weight[b.recurrence] ?? 1),
+    0
+  )
+  const subjects = new Set(state.blocks.map((b) => b.subject_id).filter(Boolean)).size
+  const busyDays = new Set(state.blocks.map((b) => b.day_of_week))
+  const freeDays = [0, 1, 2, 3, 4].filter((d) => !busyDays.has(d)).length
+  stats.innerHTML = `
+    <span><strong>${formatHours(weeklyMins)}</strong> a settimana</span>
+    <span><strong>${state.blocks.length}</strong> blocchi</span>
+    <span><strong>${subjects}</strong> materie</span>
+    <span><strong>${freeDays}</strong> giorni liberi</span>
+  `
+  stats.hidden = false
+}
+
 function draw(body, state, createBlockFromTemplate) {
+  updateStats(body, state)
   const selectedBlock =
     state.selectedId != null
       ? state.blocks.find((b) => String(b.id) === String(state.selectedId)) || null

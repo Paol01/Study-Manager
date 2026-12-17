@@ -50,3 +50,35 @@ export function buildLogMap(logs) {
 export function isLogDone(logMap, activityId, iso) {
   return Boolean(logMap.get(`${activityId}|${iso}`))
 }
+
+// Giorni previsti consecutivi completati fino a oggi. Se oggi non è ancora
+// spuntata la serie non si interrompe: si conta da ieri.
+export function activityStreak(activity, logMap, today, maxDays = 366) {
+  if (activity.is_active === false) return 0
+  let streak = 0
+  for (let i = 0; i < maxDays; i++) {
+    const iso = shiftISO(today, -i)
+    if (activity.created_at && iso < String(activity.created_at).slice(0, 10)) break
+    if (!isActivityScheduledOn(activity, iso)) continue
+    if (isLogDone(logMap, activity.id, iso)) streak++
+    else if (i > 0) break
+  }
+  return streak
+}
+
+// Quota delle attività previste negli ultimi `days` giorni (oggi compreso) che è stata completata
+export function completionRate(activities, logMap, today, days = 7) {
+  let planned = 0
+  let done = 0
+  for (let i = 0; i < days; i++) {
+    const iso = shiftISO(today, -i)
+    for (const act of activities) {
+      // I giorni prima della creazione non contano come mancati
+      if (act.created_at && iso < String(act.created_at).slice(0, 10)) continue
+      if (!isActivityScheduledOn(act, iso)) continue
+      planned++
+      if (isLogDone(logMap, act.id, iso)) done++
+    }
+  }
+  return planned ? Math.round((done / planned) * 100) : null
+}

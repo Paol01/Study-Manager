@@ -22,14 +22,19 @@ import { THEMES, getSavedTheme, applyTheme } from '../../utils/theme.js'
 
 export async function renderSettings(root, session) {
   root.innerHTML = `
-    <main>
-      <header class="topbar">
-        <a href="#home" class="back">‹ Home</a>
-        <strong>Impostazioni</strong>
-        <span></span>
-      </header>
-      <p id="set-status" class="muted">Caricamento…</p>
-      <div id="set-body"></div>
+    <main class="set-page">
+      <div class="bento-grid">
+        <section class="card bento-hero">
+          <div class="bento-hero-inner">
+            <div class="bento-hero-left">
+              <div class="bento-date-badge st-hero-badge">Impostazioni</div>
+              <div class="bento-hero-sub"><span id="set-status" class="muted">Caricamento…</span></div>
+            </div>
+            <div class="pill stats" id="set-stats" hidden></div>
+          </div>
+        </section>
+        <div id="set-body"></div>
+      </div>
     </main>
   `
 
@@ -43,7 +48,8 @@ export async function renderSettings(root, session) {
   }
 }
 
-async function refresh(status, body, session) {
+// msg sopravvive al ricaricamento, così le conferme restano visibili
+async function refresh(status, body, session, msg = '') {
   const userId = session.user.id
   const [years, profile, settingsRow] = await Promise.all([
     listAcademicYears(),
@@ -62,6 +68,19 @@ async function refresh(status, body, session) {
     ? `Anno attivo: ${currentYear.label}`
     : 'Nessun anno accademico configurato'
 
+  const stats = status.closest('.set-page')?.querySelector('#set-stats')
+  if (stats) {
+    const subjects = Object.values(subjectsBySemester).flat()
+    const cfu = subjects.reduce((sum, s) => sum + (Number(s.cfu) || 0), 0)
+    stats.innerHTML = `
+      <span><strong>${years.length}</strong> anni</span>
+      <span><strong>${semesters.length}</strong> semestri</span>
+      <span><strong>${subjects.length}</strong> materie</span>
+      <span><strong>${cfu.toLocaleString('it-IT')}</strong> CFU</span>
+    `
+    stats.hidden = !currentYear
+  }
+
   draw(status, body, session, {
     years,
     currentYear,
@@ -74,7 +93,7 @@ async function refresh(status, body, session) {
       review_interval_high: 7,
       daily_goal_minutes: 180,
     },
-    msg: '',
+    msg,
   })
 }
 
@@ -87,6 +106,8 @@ function draw(status, body, session, state) {
   body.innerHTML = `
     ${state.msg ? `<p class="muted set-msg">${esc(state.msg)}</p>` : ''}
 
+    <div class="bento-main-split set-split">
+      <div class="bento-col">
     <section class="card">
       <h2>Account</h2>
       <p class="muted">Accesso effettuato come <strong>${esc(session.user.email)}</strong></p>
@@ -102,7 +123,6 @@ function draw(status, body, session, state) {
         <button type="button" class="ghost" id="set-logout">Esci</button>
       </form>
     </section>
-
     <section class="card">
       <h2>Aspetto</h2>
       <div class="set-row">
@@ -114,7 +134,44 @@ function draw(status, body, session, state) {
         </select>
       </div>
     </section>
-
+    <section class="card">
+      <h2>Ripassi e obiettivo giornaliero</h2>
+      <p class="muted">I giorni qui sotto sono la base: con voti buoni l’intervallo si allunga a ogni ripasso, mentre vicino all’esame si accorcia.</p>
+      <form id="set-pref-form" class="stack">
+        <div class="set-pref-grid">
+          <label class="ex-date-field">
+            <span class="muted">Valutazione bassa (giorni)</span>
+            <input type="number" name="review_interval_low" min="1" value="${settings.review_interval_low}" required />
+          </label>
+          <label class="ex-date-field">
+            <span class="muted">Valutazione media (giorni)</span>
+            <input type="number" name="review_interval_mid" min="1" value="${settings.review_interval_mid}" required />
+          </label>
+          <label class="ex-date-field">
+            <span class="muted">Valutazione alta (giorni)</span>
+            <input type="number" name="review_interval_high" min="1" value="${settings.review_interval_high}" required />
+          </label>
+          <label class="ex-date-field">
+            <span class="muted">Obiettivo giornaliero (min)</span>
+            <input type="number" name="daily_goal_minutes" min="0" step="15" value="${settings.daily_goal_minutes}" required />
+          </label>
+        </div>
+        <button type="submit">Salva preferenze</button>
+      </form>
+    </section>
+    <section class="card">
+      <h2>Backup e ripristino dati</h2>
+      <p class="muted">Esporta tutti i dati (materie, programmi, orario, esami, sessioni) in un file JSON o ripristina un backup precedente.</p>
+      <div class="row">
+        <button type="button" id="set-export">Esporta backup (.json)</button>
+        <label class="ghost set-import-btn">
+          <span>Ripristina da backup (.json)</span>
+          <input type="file" id="set-import" accept="application/json,.json" hidden />
+        </label>
+      </div>
+    </section>
+      </div>
+      <div class="bento-col">
     <section class="card">
       <h2>Anni accademici</h2>
       ${
@@ -149,7 +206,6 @@ function draw(status, body, session, state) {
         <button type="submit">+ Anno</button>
       </form>
     </section>
-
     ${
       currentYear
         ? `<section class="card">
@@ -176,8 +232,10 @@ function draw(status, body, session, state) {
            </section>`
         : ''
     }
+      </div>
+    </div>
 
-    <section class="card">
+    <section class="card set-subjects">
       <h2>Materie e colori</h2>
       ${
         allCurrentSubjects.length
@@ -199,44 +257,6 @@ function draw(status, body, session, state) {
           : '<p class="muted">Nessuna materia nell’anno corrente. Aggiungile dalla sezione Programma.</p>'
       }
     </section>
-
-    <section class="card">
-      <h2>Ripassi e obiettivo giornaliero</h2>
-      <p class="muted">I giorni qui sotto sono la base: con voti buoni l’intervallo si allunga a ogni ripasso, mentre vicino all’esame si accorcia.</p>
-      <form id="set-pref-form" class="stack">
-        <div class="set-pref-grid">
-          <label class="ex-date-field">
-            <span class="muted">Valutazione bassa (giorni)</span>
-            <input type="number" name="review_interval_low" min="1" value="${settings.review_interval_low}" required />
-          </label>
-          <label class="ex-date-field">
-            <span class="muted">Valutazione media (giorni)</span>
-            <input type="number" name="review_interval_mid" min="1" value="${settings.review_interval_mid}" required />
-          </label>
-          <label class="ex-date-field">
-            <span class="muted">Valutazione alta (giorni)</span>
-            <input type="number" name="review_interval_high" min="1" value="${settings.review_interval_high}" required />
-          </label>
-          <label class="ex-date-field">
-            <span class="muted">Obiettivo giornaliero (min)</span>
-            <input type="number" name="daily_goal_minutes" min="0" step="15" value="${settings.daily_goal_minutes}" required />
-          </label>
-        </div>
-        <button type="submit">Salva preferenze</button>
-      </form>
-    </section>
-
-    <section class="card">
-      <h2>Backup e ripristino dati</h2>
-      <p class="muted">Esporta tutti i dati (materie, programmi, orario, esami, sessioni) in un file JSON o ripristina un backup precedente.</p>
-      <div class="row">
-        <button type="button" id="set-export">Esporta backup (.json)</button>
-        <label class="ghost set-import-btn">
-          <span>Ripristina da backup (.json)</span>
-          <input type="file" id="set-import" accept="application/json,.json" hidden />
-        </label>
-      </div>
-    </section>
   `
 
   body.querySelector('#set-logout').addEventListener('click', () => signOut())
@@ -249,8 +269,7 @@ function draw(status, body, session, state) {
     e.preventDefault()
     try {
       await upsertProfile(session.user.id, e.target.display_name.value.trim() || null)
-      state.msg = 'Profilo salvato.'
-      await refresh(status, body, session)
+      await refresh(status, body, session, 'Profilo salvato.')
     } catch (err) {
       state.msg = 'Errore profilo: ' + err.message
       draw(status, body, session, state)
@@ -401,8 +420,12 @@ function draw(status, body, session, state) {
       const summary = Object.entries(counts)
         .map(([k, v]) => `${k}: ${v}`)
         .join(', ')
-      state.msg = summary ? `Ripristino completato (${summary}).` : 'Nessun dato da ripristinare.'
-      await refresh(status, body, session)
+      await refresh(
+        status,
+        body,
+        session,
+        summary ? `Ripristino completato (${summary}).` : 'Nessun dato da ripristinare.'
+      )
     } catch (err) {
       state.msg = 'Errore ripristino: ' + err.message
       draw(status, body, session, state)

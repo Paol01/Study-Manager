@@ -16,6 +16,8 @@ import {
   formatDaysSummary,
   buildLogMap,
   isLogDone,
+  activityStreak,
+  completionRate,
 } from '../../utils/daily.js'
 import { MESI } from '../../utils/dates.js'
 import { esc } from '../../utils/html.js'
@@ -65,14 +67,22 @@ function applyDayPreset(form, preset, inputName = 'days') {
 
 export async function renderDailyActivities(root) {
   root.innerHTML = `
-    <main>
-      <header class="topbar">
-        <a href="#home" class="back">‹ Home</a>
-        <strong>Attività giornaliere</strong>
-        <a href="#statistiche" class="home-ov-link">Statistiche ›</a>
-      </header>
-      <p id="da-status" class="muted">Caricamento…</p>
-      <div id="da-body"></div>
+    <main class="da-page">
+      <div class="bento-grid">
+        <section class="card bento-hero">
+          <div class="bento-hero-inner">
+            <div class="bento-hero-left">
+              <div class="bento-date-badge st-hero-badge">Attività giornaliere</div>
+              <div class="bento-hero-sub">
+                <span id="da-status" class="muted">Caricamento…</span>
+                <a href="#statistiche" class="home-ov-link">Statistiche ›</a>
+              </div>
+            </div>
+            <div class="pill stats" id="da-stats" hidden></div>
+          </div>
+        </section>
+        <div id="da-body"></div>
+      </div>
     </main>
   `
 
@@ -119,8 +129,28 @@ function updateStatus(status, state) {
   const today = todayISO()
   const scheduledToday = state.activities.filter((a) => isActivityScheduledOn(a, today))
   const doneToday = scheduledToday.filter((a) => isLogDone(state.logMap, a.id, today)).length
-  const activeCount = state.activities.filter((a) => a.is_active !== false).length
-  status.textContent = `Oggi: ${doneToday}/${scheduledToday.length} completate · ${activeCount} attività attive`
+  const active = state.activities.filter((a) => a.is_active !== false)
+  const paused = state.activities.length - active.length
+  status.textContent = state.activities.length
+    ? `${active.length} attive${paused ? ` · ${paused} in pausa` : ''}`
+    : 'Nessuna attività: creane una qui sotto'
+
+  const stats = status.closest('.da-page')?.querySelector('#da-stats')
+  if (!stats) return
+  stats.hidden = !state.activities.length
+  if (stats.hidden) return
+  const week = completionRate(state.activities, state.logMap, today, 7)
+  const bestStreak = Math.max(0, ...active.map((a) => activityStreak(a, state.logMap, today)))
+  stats.innerHTML = `
+    <span><strong>${doneToday}/${scheduledToday.length}</strong> oggi</span>
+    <span><strong>${week == null ? '—' : week + '%'}</strong> ultimi 7 giorni</span>
+    <span><strong>${bestStreak}</strong> serie migliore</span>
+  `
+}
+
+function streakBadge(act, state) {
+  const n = activityStreak(act, state.logMap, todayISO())
+  return n >= 2 ? `<span class="badge da-streak" title="Giorni previsti completati di fila">${n} di fila</span>` : ''
 }
 
 function draw(status, body, state) {
@@ -144,7 +174,8 @@ function draw(status, body, state) {
 
   body.innerHTML = `
     ${state.error ? `<p class="muted tt-err">${esc(state.error)}</p>` : ''}
-
+    <div class="bento-main-split">
+    <div class="bento-col">
     <section class="card">
       <div class="da-date-bar">
         <div class="da-date-nav">
@@ -153,7 +184,6 @@ function draw(status, body, state) {
           <button type="button" class="ghost day-mini-btn" id="da-next-day" aria-label="Giorno successivo">›</button>
           ${!isToday ? '<button type="button" class="ghost day-mini-btn" id="da-today">Oggi</button>' : ''}
         </div>
-        <a href="#statistiche" class="home-ov-link">Tabella statistiche ›</a>
       </div>
 
       <div class="da-day-head">
@@ -185,6 +215,7 @@ function draw(status, body, state) {
                         <span class="da-item-title">${esc(act.title)}</span>
                       </label>
                       ${!isSched ? '<span class="badge">Fuori programma</span>' : ''}
+                      ${isToday ? streakBadge(act, state) : ''}
                       <span class="muted da-days-badge">${esc(formatDaysSummary(act.days_of_week))}</span>
                     </li>
                   `
@@ -203,9 +234,11 @@ function draw(status, body, state) {
           : ''
       }
     </section>
+    </div>
 
+    <div class="bento-col">
     <section class="card">
-      <h2>Nuova attività giornaliera</h2>
+      <h2>Nuova attività</h2>
       <form id="da-add-form" class="stack">
         <div class="row">
           <input type="color" name="color" value="#7fd6a0" class="da-color-inp" aria-label="Colore" title="Colore" />
@@ -262,6 +295,7 @@ function draw(status, body, state) {
                         <strong>${esc(act.title)}</strong>
                         <span class="muted">${esc(formatDaysSummary(act.days_of_week))}${act.is_active === false ? ' · In pausa' : ''}</span>
                       </div>
+                      ${streakBadge(act, state)}
                       <div class="da-manage-actions">
                         <button type="button" class="ghost day-mini-btn" data-da-move="${act.id}" data-dir="-1" ${idx === 0 ? 'disabled' : ''} aria-label="Sposta su">↑</button>
                         <button type="button" class="ghost day-mini-btn" data-da-move="${act.id}" data-dir="1" ${idx === state.activities.length - 1 ? 'disabled' : ''} aria-label="Sposta giù">↓</button>
@@ -277,6 +311,8 @@ function draw(status, body, state) {
           : '<p class="muted">Nessuna attività configurata finora.</p>'
       }
     </section>
+    </div>
+    </div>
   `
 
   body.querySelector('#da-prev-day').addEventListener('click', () => {

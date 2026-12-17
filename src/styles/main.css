@@ -384,6 +384,8 @@ button:disabled { opacity: 0.6; cursor: default; }
   .td-page,
   .ex-page,
   .ann-page,
+  .da-page,
+  .set-page,
   .ses-page { padding: 12px 16px 20px; }
   .bento-daily-list,
   .bento-day-detail .day-sections {
@@ -1081,9 +1083,7 @@ select optgroup {
 
 /* Orario */
 .tt-page { max-width: 1480px; width: 100%; padding: 12px 28px 28px; }
-.tt-topbar { gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
-.tt-title-wrap { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-.tt-title-wrap strong { font-size: 1.15rem; }
+.tt-hero-right { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .tt-err { color: #ff6b5e; margin: 0 0 10px; }
 
 .tt-layout {
@@ -1416,7 +1416,6 @@ textarea {
 
 /* Sessioni (Bento Home Style) */
 .ses-page { max-width: 1560px; width: 100%; padding: 12px 28px 28px; }
-.ses-hero-badge { font-size: 1.65rem; }
 .ses-body { display: flex; flex-direction: column; gap: 14px; }
 .ses-main-split {
   display: grid;
@@ -1523,11 +1522,16 @@ textarea {
 }
 
 /* Impostazioni */
-.set-msg { color: var(--accent); font-weight: 600; }
+.set-page { max-width: 1560px; width: 100%; padding: 12px 28px 28px; }
+.set-page h2 { margin: 0 0 8px; font-size: 1rem; }
+.set-page .card + .card { margin-top: 0; }
+#set-body,
+#da-body { display: flex; flex-direction: column; gap: 14px; }
+.set-msg { margin: 0; color: var(--home-accent); font-weight: 600; }
 .set-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 0; }
 .set-row input { flex: 1 1 180px; padding: 8px 10px; }
 .set-spacer { flex: 1; }
-.set-active-badge { color: var(--accent); border-color: var(--accent); }
+.set-active-badge { color: var(--home-accent); border-color: var(--border-accent); }
 .set-check { display: inline-flex; align-items: center; gap: 6px; font-size: 0.9rem; color: var(--muted); cursor: pointer; }
 .set-check input { flex: none; width: 18px; height: 18px; padding: 0; }
 
@@ -1537,17 +1541,20 @@ textarea {
   gap: 8px;
   flex-wrap: wrap;
   padding: 8px 10px;
-  background: #222227;
+  background: var(--card-elevated);
+  border: 1px solid var(--border);
   border-radius: 10px;
 }
 .set-subj input[type='color'] { flex: none; width: 40px; height: 36px; padding: 2px; border-radius: 8px; cursor: pointer; }
 .set-subj input[type='text'] { flex: 1 1 160px; padding: 8px 10px; }
-.set-subj .set-cfu { flex: 0 1 80px; padding: 8px 10px; }
+.set-subj .set-cfu { flex: 0 0 90px; width: 90px; padding: 8px 10px; }
 .set-subj input[type='url'] { flex: 1 1 180px; padding: 8px 10px; }
-.set-link { color: var(--accent); font-size: 0.88rem; text-decoration: none; font-weight: 600; }
+.set-link { color: var(--home-accent); font-size: 0.88rem; text-decoration: none; font-weight: 600; }
 .set-link:hover { text-decoration: underline; }
 
 .set-pref-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+/* In una colonna che va a capo la griglia calcola l'altezza con una colonna sola */
+#set-pref-form { flex-wrap: nowrap; }
 .set-import-btn {
   display: inline-flex;
   align-items: center;
@@ -2089,6 +2096,10 @@ a.st-focus-item:hover {
 .sub-inline-edit-form textarea { width: 100%; padding: 7px 9px; font-size: 0.86rem; }
 
 /* Attività giornaliere */
+.da-page { max-width: 1560px; width: 100%; padding: 12px 28px 28px; }
+.da-page .card + .card { margin-top: 0; }
+.da-page h2 { margin: 0 0 8px; font-size: 1rem; }
+.da-streak { flex: none; color: var(--home-accent); border-color: var(--border-accent); }
 .da-date-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
 .da-date-nav { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .da-date-nav input[type='date'] { flex: none; padding: 6px 10px; font-size: 0.88rem; }
@@ -2101,7 +2112,7 @@ a.st-focus-item:hover {
   gap: 8px;
   flex-wrap: wrap;
   padding: 10px 12px;
-  background: #222227;
+  background: var(--card-elevated);
   border: 1px solid var(--border);
   border-left: 4px solid var(--c, #7fd6a0);
   border-radius: 10px;
@@ -2114,6 +2125,9 @@ a.st-focus-item:hover {
 .da-show-extra { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; cursor: pointer; font-size: 0.85rem; }
 .da-show-extra input { flex: none; width: 16px; height: 16px; margin: 0; }
 
+.da-page .row { align-items: center; }
+.da-page .row > * { flex-basis: auto; }
+.da-page .row > input[type='text'] { flex: 1 1 220px; }
 .da-color-inp { flex: none; width: 42px; height: 40px; padding: 2px; border-radius: 8px; cursor: pointer; }
 .da-days-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .da-days-lbl { font-size: 0.84rem; }
@@ -2130,14 +2144,14 @@ a.st-focus-item:hover {
   padding: 4px 8px;
   border-radius: 999px;
   border: 1px solid var(--border);
-  background: #222227;
+  background: var(--card-elevated);
   font-size: 0.78rem;
   color: var(--muted);
   user-select: none;
 }
 .da-day-pill input:checked + span {
-  background: rgba(79, 140, 255, 0.22);
-  border-color: var(--accent);
+  background: var(--border-accent);
+  border-color: var(--home-accent);
   color: var(--text);
   font-weight: 600;
 }
@@ -2149,7 +2163,7 @@ a.st-focus-item:hover {
   gap: 10px;
   flex-wrap: wrap;
   padding: 10px 12px;
-  background: #222227;
+  background: var(--card-elevated);
   border: 1px solid var(--border);
   border-left: 4px solid var(--c, #7fd6a0);
   border-radius: 10px;
@@ -2161,7 +2175,7 @@ a.st-focus-item:hover {
 .da-manage-card {
   margin: 0 0 10px;
   padding: 10px 12px;
-  background: #222227;
+  background: var(--card-elevated);
   border: 1px solid var(--accent);
   border-radius: 10px;
 }
