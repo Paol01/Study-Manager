@@ -17,7 +17,6 @@ import {
   DOW_SHORT,
   ALL_DAYS,
   shiftISO,
-  isoDow,
   normalizeDays,
   isActivityScheduledOn,
   formatDaysSummary,

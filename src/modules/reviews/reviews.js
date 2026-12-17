@@ -23,11 +23,6 @@ const REVIEW_TYPES = [
   { id: 'exercises', label: 'Consolidamento tramite esercizi' },
 ]
 
-function todayISO() {
-  const d = new Date()
-  return toISO(d.getFullYear(), d.getMonth(), d.getDate())
-}
-
 function addDays(days) {
   const d = new Date()
   d.setDate(d.getDate() + days)
@@ -138,7 +133,6 @@ function nextIntervalDays(rating, intervals) {
 }
 
 function draw(status, body, state) {
-  const today = todayISO()
   const pending = state.reviews
     .filter((r) => r.status === 'pending')
     .sort((a, b) => a.due_date.localeCompare(b.due_date))

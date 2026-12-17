@@ -11,17 +11,18 @@ Study Manager: web app per organizzare lo studio universitario (orario, programm
 ```
 npm run dev       # server di sviluppo Vite (http://localhost:5173/Study-Manager/)
 npm run build     # build in dist/
+npm run lint      # ESLint, stampa solo gli errori
 npm run preview   # anteprima della build
 npm run deploy    # build + pubblicazione su GitHub Pages (gh-pages -d dist)
 ```
 
-Non ci sono test, linter o formatter configurati. Per verificare una modifica: `npm run build` e prova nel browser.
+Non ci sono test né formatter. Per verificare una modifica usa la skill `verifica` (lint, build, browser); per aggiungere una sezione o una tabella usa la skill `nuova-sezione`.
 
 `npm run deploy` pubblica il sito: eseguilo solo se richiesto esplicitamente.
 
 ## Configurazione
 
-- Variabili d'ambiente richieste da `src/config/supabase.js`: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`. Vanno messe in un file `.env.local`, che git ignora; nella cartella oggi non c'è nessun file `.env*`.
+- Variabili d'ambiente richieste da `src/config/supabase.js`: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`. Stanno in `.env.local`, che esiste in locale ed è ignorato da git: non leggerlo né stamparne il contenuto.
 - `vite.config.js` imposta `base: '/Study-Manager/'` per GitHub Pages. Il redirect del magic link usa `import.meta.env.BASE_URL`.
 
 ## Architettura
