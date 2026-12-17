@@ -73,7 +73,11 @@ export function renderCalendar(
         }
       }
 
-      for (const p of rowPeriods.values()) {
+      // Le vacanze sono solo uno sfondo tenue: vanno disegnate prima dei bordi degli altri periodi
+      const ordered = [...rowPeriods.values()].sort(
+        (a, b) => (b.kind === 'holiday') - (a.kind === 'holiday')
+      )
+      for (const p of ordered) {
         let c = 0
         while (c < 7) {
           const iso = dayEls[r * 7 + c]?.dataset?.date
@@ -94,6 +98,11 @@ export function renderCalendar(
           const cEnd = c
           c++
 
+          if (p.kind === 'holiday') {
+            rowRuns.push({ p, cStart, cEnd, level: -1 })
+            continue
+          }
+
           // Calcola l'inset solo se questo tratto si sovrappone ad altri periodi già posizionati nella stessa riga
           let overlapLevel = 0
           for (const prev of rowRuns) {
@@ -108,7 +117,8 @@ export function renderCalendar(
       for (const { p, cStart, cEnd, level } of rowRuns) {
         const firstEl = dayEls[r * 7 + cStart]
         const lastEl = dayEls[r * 7 + cEnd]
-        const inset = Math.min(level, 2) * 2.5
+        const isHoliday = p.kind === 'holiday'
+        const inset = Math.min(Math.max(level, 0), 2) * 2.5
         const pad = 2
         const rx = Math.max(6, 11 - inset)
         const x = firstEl.offsetLeft - pad + inset
@@ -118,7 +128,11 @@ export function renderCalendar(
 
         const color = p.color || (p.kind === 'holiday' ? '#c5c9d3' : '#5fd0d0')
         rects.push(
-          `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${rw.toFixed(1)}" height="${rh.toFixed(1)}" rx="${rx}" fill="none" stroke="${esc(color)}" stroke-width="2" />`
+          `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${rw.toFixed(1)}" height="${rh.toFixed(1)}" rx="${rx}" ${
+            isHoliday
+              ? `fill="${hexToRgba(color, 0.1)}"`
+              : `fill="none" stroke="${esc(color)}" stroke-width="1.5" stroke-opacity="0.8"`
+          } />`
         )
       }
 
@@ -220,7 +234,6 @@ export function renderCalendar(
             const cls = ['cal-cell']
             if (iso === todayISO) cls.push('today')
             if (iso === selected) cls.push('selected')
-            if (periods.length) cls.push('has-period')
             if (meta.isHoliday) cls.push('holiday')
             if (pStart && pEnd && iso >= pStart && iso <= pEnd) cls.push('holiday-preview')
             if (rangeMode && rangeStart && iso === rangeStart) cls.push('holiday-anchor')

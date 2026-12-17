@@ -232,7 +232,7 @@ export async function renderHome(root, session) {
             <div class="pill stats" id="home-stats">
               <span><strong>0 h</strong> studiate</span>
               <span><strong>0%</strong> programma</span>
-              <span><strong>0</strong> attività</span>
+              <span><strong>0</strong> cose da fare</span>
               <span><strong>0</strong> ripassi</span>
               <span><strong>0</strong> sessioni</span>
             </div>
@@ -245,15 +245,15 @@ export async function renderHome(root, session) {
               <div id="calendar"></div>
             </section>
 
-            <section class="card bento-day-detail">
-              <div id="day-detail" class="day-detail"></div>
-            </section>
+            <section class="card home-ann-card bento-annotations" id="home-annotations"></section>
           </div>
 
           <div class="bento-col bento-col-right">
+            <section class="card bento-day-detail">
+              <div id="day-detail" class="day-detail"></div>
+            </section>
             <section class="card bento-daily" id="home-daily"></section>
             <section class="card home-upcoming bento-upcoming" id="home-upcoming"></section>
-            <section class="card home-ann-card bento-annotations" id="home-annotations"></section>
           </div>
         </div>
       </div>
@@ -548,7 +548,7 @@ function renderStatsBar(root, state) {
   statsEl.innerHTML = `
     <span><strong>${formatHours(totalMins)}</strong> studiate</span>
     <span><strong>${avgProg}%</strong> programma</span>
-    <span><strong>${doneTasks}/${relevantTasks.length}</strong> attività</span>
+    <span><strong>${doneTasks}/${relevantTasks.length}</strong> cose da fare</span>
     <span><strong class="${overdueReviews ? 'home-warn' : ''}">${overdueReviews}</strong> ripassi in ritardo</span>
     <span><strong>${completedSessions.length}</strong> sessioni</span>
   `
@@ -713,7 +713,7 @@ function renderUpcomingOverview(root, state) {
                       <strong>${esc(t.title)}</strong>
                       ${t.subjects ? `<small class="muted">${esc(t.subjects.name)}</small>` : ''}
                     </div>
-                    ${t.due_date ? `<span class="badge home-ov-badge">${formatDateShort(t.due_date)}</span>` : ''}
+                    ${t.due_date ? `<span class="badge home-ov-badge${t.due_date < today ? ' badge-late' : ''}">${t.due_date < today ? 'Scaduta · ' : ''}${formatDateShort(t.due_date)}</span>` : ''}
                   </div>`
                   )
                   .join('')}
@@ -723,6 +723,13 @@ function renderUpcomingOverview(root, state) {
       </div>
     </div>
   `
+}
+
+// Mostra su righe separate gli elenchi scritti di seguito ("- Uno - Due"). Va a capo solo
+// prima di una parola con la maiuscola, per non spezzare formule come "a - b".
+function splitInlineList(text) {
+  const value = String(text || '')
+  return /^\s*- /.test(value) ? value.replace(/[ \t]+- +(?=\p{Lu}\p{L})/gu, '\n- ') : value
 }
 
 function renderHomeAnnotations(root, state) {
@@ -764,7 +771,7 @@ function renderHomeAnnotations(root, state) {
                     ${
                       state.editingAnn?.location === 'home' && state.editingAnn?.id === a.id
                         ? annotationEditFormHTML(state.editingAnn, state.subjects, state.items, 'home-ann-edit-form')
-                        : `<p class="home-ann-text">${esc(a.content)}</p>`
+                        : `<p class="home-ann-text">${esc(splitInlineList(a.content))}</p>`
                     }
                   </div>`
                   )
@@ -795,7 +802,7 @@ function renderHomeAnnotations(root, state) {
                     ${
                       state.editingAnn?.location === 'home' && state.editingAnn?.id === a.id
                         ? annotationEditFormHTML(state.editingAnn, state.subjects, state.items, 'home-ann-edit-form')
-                        : `<p class="home-ann-text">${esc(a.content)}</p>`
+                        : `<p class="home-ann-text">${esc(splitInlineList(a.content))}</p>`
                     }
                   </div>`
                   )
@@ -806,6 +813,18 @@ function renderHomeAnnotations(root, state) {
       </div>
     </div>
   `
+
+  el.querySelectorAll('.home-ann-text').forEach((p) => {
+    if (p.scrollHeight <= p.clientHeight + 1) return
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.className = 'home-ann-more'
+    btn.textContent = 'Mostra tutto'
+    btn.addEventListener('click', () => {
+      btn.textContent = p.classList.toggle('expanded') ? 'Mostra meno' : 'Mostra tutto'
+    })
+    p.after(btn)
+  })
 
   el.querySelectorAll('[data-home-resolve]').forEach((btn) =>
     btn.addEventListener('click', async () => {
@@ -1082,6 +1101,24 @@ function renderDayDetail(root, state) {
   const overdueReviewsForToday =
     iso === today ? state.reviews.filter((r) => r.status === 'pending' && r.due_date < today) : []
   const allDayReviews = [...overdueReviewsForToday, ...meta.reviews]
+  const overdueTasksForToday =
+    iso === today
+      ? state.tasks
+          .filter((t) => !t.is_done && t.due_date && t.due_date < today)
+          .sort((a, b) => a.due_date.localeCompare(b.due_date))
+      : []
+  const allDayTasks = [...overdueTasksForToday, ...meta.tasks]
+  // Le attività giornaliere di oggi hanno già il loro riquadro nella home
+  const dayIsEmpty = ![
+    meta.exams,
+    meta.periods,
+    meta.lessons,
+    meta.plannedSessions,
+    allDayTasks,
+    allDayReviews,
+    meta.completedSessions,
+    iso === today ? [] : meta.dailyActivities,
+  ].some((list) => list.length)
   const formItems = state.dayNoteSubjectId
     ? state.items.filter((i) => i.subject_id === state.dayNoteSubjectId)
     : []
@@ -1106,11 +1143,12 @@ function renderDayDetail(root, state) {
     </div>
 
     <div class="day-sections">
-      <div class="day-block">
-        <h4>1. Impegni ed esami</h4>
-        ${
-          meta.exams.length || meta.periods.length
-            ? `<ul class="day-list">
+      ${dayIsEmpty ? '<p class="muted day-empty">Niente in programma per questa giornata.</p>' : ''}
+      ${
+        meta.exams.length || meta.periods.length
+          ? `<div class="day-block">
+        <h4>Impegni ed esami</h4>
+        <ul class="day-list">
                 ${meta.exams
                   .map(
                     (ex) => `
@@ -1133,16 +1171,37 @@ function renderDayDetail(root, state) {
                 `
                   )
                   .join('')}
-              </ul>`
-            : '<p class="muted">Nessun impegno o esame.</p>'
-        }
-      </div>
-
-      <div class="day-block">
-        <h4>2. Sessioni programmate</h4>
+              </ul>
+      </div>`
+          : ''
+      }
+      ${
+        meta.lessons.length
+          ? `<div class="day-block">
+        <h4>Orario</h4>
         ${
-          meta.plannedSessions.length
-            ? `<ul class="day-list">
+          meta.isHoliday
+            ? '<p class="muted">Giorno di vacanza: lezioni ordinarie sospese.</p>'
+            : `<div class="day-timetable">
+                  ${meta.lessons
+                    .map(
+                      (b) => `
+                    <span class="day-tt-pill" style="border-left:4px solid ${esc(b.color)}">
+                      <strong>${fromMinutes(b.start_minutes)}–${fromMinutes(b.end_minutes)}</strong> ${esc(b.title)}
+                    </span>
+                  `
+                    )
+                    .join('')}
+                </div>`
+        }
+      </div>`
+          : ''
+      }
+      ${
+        meta.plannedSessions.length
+          ? `<div class="day-block">
+        <h4>Sessioni programmate</h4>
+        <ul class="day-list">
                 ${meta.plannedSessions
                   .map(
                     (s) => `
@@ -1155,17 +1214,16 @@ function renderDayDetail(root, state) {
                 `
                   )
                   .join('')}
-              </ul>`
-            : '<p class="muted">Nessuna sessione programmata.</p>'
-        }
-      </div>
-
-      <div class="day-block">
-        <h4>3. Attività da completare</h4>
-        ${
-          meta.tasks.length
-            ? `<ul class="day-list">
-                ${meta.tasks
+              </ul>
+      </div>`
+          : ''
+      }
+      ${
+        allDayTasks.length
+          ? `<div class="day-block">
+        <h4>Attività da completare</h4>
+        <ul class="day-list">
+                ${allDayTasks
                   .map(
                     (t) => `
                   <li class="day-check-item${t.is_done ? ' done' : ''}">
@@ -1173,21 +1231,21 @@ function renderDayDetail(root, state) {
                       <input type="checkbox" data-day-task="${t.id}" ${t.is_done ? 'checked' : ''} />
                       <span>${esc(t.title)}</span>
                       ${t.subjects ? `<small class="muted">(${esc(t.subjects.name)})</small>` : ''}
+                      ${!t.is_done && t.due_date < today ? `<small class="badge badge-late">Scaduta · ${formatDateShort(t.due_date)}</small>` : ''}
                     </label>
                   </li>
                 `
                   )
                   .join('')}
-              </ul>`
-            : '<p class="muted">Nessuna attività in scadenza.</p>'
-        }
-      </div>
-
-      <div class="day-block">
-        <h4>4. Ripassi previsti</h4>
-        ${
-          allDayReviews.length
-            ? `<ul class="day-list">
+              </ul>
+      </div>`
+          : ''
+      }
+      ${
+        allDayReviews.length
+          ? `<div class="day-block">
+        <h4>Ripassi previsti</h4>
+        <ul class="day-list">
                 ${allDayReviews
                   .map((r) => {
                     const overdue = r.status === 'pending' && r.due_date < today
@@ -1201,14 +1259,59 @@ function renderDayDetail(root, state) {
                     `
                   })
                   .join('')}
-              </ul>`
-            : '<p class="muted">Nessun ripasso previsto.</p>'
-        }
-      </div>
-
+              </ul>
+      </div>`
+          : ''
+      }
+      ${
+        meta.completedSessions.length
+          ? `<div class="day-block">
+        <h4>Sessioni effettivamente svolte</h4>
+        <ul class="day-list">
+                ${meta.completedSessions
+                  .map(
+                    (s) => `
+                  <li>
+                    <strong>${esc(s.subjects?.name || 'Sessione libera')}</strong> · ${s.duration_minutes} min
+                    ${s.comprehension_rating ? `· ${s.comprehension_rating}/5` : ''}
+                    ${s.notes ? `<div class="muted">${esc(s.notes)}</div>` : ''}
+                  </li>
+                `
+                  )
+                  .join('')}
+              </ul>
+      </div>`
+          : ''
+      }
+      ${
+        iso !== today && meta.dailyActivities.length
+          ? `<div class="day-block">
+        <div class="day-ann-head">
+          <h4>Attività giornaliere (${meta.dailyActivities.filter((a) => isLogDone(state.dailyLogMap, a.id, iso)).length}/${meta.dailyActivities.length})</h4>
+          <a href="#attivita-giornaliere" class="home-ov-link">Gestisci ›</a>
+        </div>
+        <ul class="day-list">
+                ${meta.dailyActivities
+                  .map((a) => {
+                    const done = isLogDone(state.dailyLogMap, a.id, iso)
+                    return `
+                      <li class="day-check-item${done ? ' done' : ''}">
+                        <label>
+                          <input type="checkbox" data-day-daily-act="${a.id}" ${done ? 'checked' : ''} />
+                          <span class="dot" style="background:${esc(a.color || '#7fd6a0')}"></span>
+                          <span>${esc(a.title)}</span>
+                        </label>
+                      </li>
+                    `
+                  })
+                  .join('')}
+              </ul>
+      </div>`
+          : ''
+      }
       <div class="day-block day-block-wide day-ann-block">
         <div class="day-ann-head">
-          <h4>5. Annotazioni e cose da approfondire (${dayAnnotations.length})</h4>
+          <h4>Annotazioni e cose da approfondire (${dayAnnotations.length})</h4>
           <a href="#annotazioni" class="home-ov-link">Archivio completo ›</a>
         </div>
         ${
@@ -1235,13 +1338,13 @@ function renderDayDetail(root, state) {
                     ${
                       state.editingAnn?.location === 'day' && state.editingAnn?.id === n.id
                         ? annotationEditFormHTML(state.editingAnn, state.subjects, state.items, 'day-ann-edit-form')
-                        : `<p class="day-ann-text">${esc(n.content)}</p>`
+                        : `<p class="day-ann-text">${esc(splitInlineList(n.content))}</p>`
                     }
                   </div>`
                   )
                   .join('')}
               </div>`
-            : '<p class="muted">Nessuna annotazione per questa giornata.</p>'
+            : ''
         }
         <form id="day-note-form" class="day-note-form stack">
           <div class="row">
@@ -1269,75 +1372,6 @@ function renderDayDetail(root, state) {
             <button type="submit">Salva annotazione</button>
           </div>
         </form>
-      </div>
-
-      <div class="day-block">
-        <h4>6. Sessioni effettivamente svolte</h4>
-        ${
-          meta.completedSessions.length
-            ? `<ul class="day-list">
-                ${meta.completedSessions
-                  .map(
-                    (s) => `
-                  <li>
-                    <strong>${esc(s.subjects?.name || 'Sessione libera')}</strong> · ${s.duration_minutes} min
-                    ${s.comprehension_rating ? `· ${s.comprehension_rating}/5` : ''}
-                    ${s.notes ? `<div class="muted">${esc(s.notes)}</div>` : ''}
-                  </li>
-                `
-                  )
-                  .join('')}
-              </ul>`
-            : '<p class="muted">Nessuna sessione svolta in questa giornata.</p>'
-        }
-      </div>
-
-      <div class="day-block">
-        <h4>7. Orario giornaliero</h4>
-        ${
-          meta.isHoliday
-            ? '<p class="muted">Giorno di vacanza: lezioni ordinarie sospese.</p>'
-            : meta.lessons.length
-              ? `<div class="day-timetable">
-                  ${meta.lessons
-                    .map(
-                      (b) => `
-                    <span class="day-tt-pill" style="border-left:4px solid ${esc(b.color)}">
-                      <strong>${fromMinutes(b.start_minutes)}–${fromMinutes(b.end_minutes)}</strong> ${esc(b.title)}
-                    </span>
-                  `
-                    )
-                    .join('')}
-                </div>`
-              : '<p class="muted">Nessun blocco in orario per questo giorno.</p>'
-        }
-      </div>
-
-      <div class="day-block">
-        <div class="day-ann-head">
-          <h4>8. Attività giornaliere (${meta.dailyActivities.filter((a) => isLogDone(state.dailyLogMap, a.id, iso)).length}/${meta.dailyActivities.length})</h4>
-          <a href="#attivita-giornaliere" class="home-ov-link">Gestisci ›</a>
-        </div>
-        ${
-          meta.dailyActivities.length
-            ? `<ul class="day-list">
-                ${meta.dailyActivities
-                  .map((a) => {
-                    const done = isLogDone(state.dailyLogMap, a.id, iso)
-                    return `
-                      <li class="day-check-item${done ? ' done' : ''}">
-                        <label>
-                          <input type="checkbox" data-day-daily-act="${a.id}" ${done ? 'checked' : ''} />
-                          <span class="dot" style="background:${esc(a.color || '#7fd6a0')}"></span>
-                          <span>${esc(a.title)}</span>
-                        </label>
-                      </li>
-                    `
-                  })
-                  .join('')}
-              </ul>`
-            : '<p class="muted">Nessuna attività giornaliera per questo giorno.</p>'
-        }
       </div>
     </div>
   `
