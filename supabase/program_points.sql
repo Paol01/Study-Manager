@@ -43,6 +43,17 @@ where a.kind = 'general'
   and a.content like '• %'
 on conflict (id) do nothing;
 
+-- Copia di sicurezza delle vecchie righe, prima di toglierle da annotations (che altrimenti
+-- le mostrerebbe come annotazioni). Quando tutto funziona si può eliminare con:
+--   drop table public.annotations_voci_backup;
+create table if not exists public.annotations_voci_backup as
+select * from public.annotations
+where kind = 'general'
+  and program_item_id is not null
+  and content like '• %';
+
+alter table public.annotations_voci_backup enable row level security;
+
 delete from public.annotations
 where kind = 'general'
   and program_item_id is not null
