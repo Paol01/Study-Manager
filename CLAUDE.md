@@ -46,6 +46,20 @@ Non c'è uno stato globale né un virtual DOM: ogni navigazione rifà il render 
 
 **Stili** — Un unico `src/styles/main.css` con variabili CSS per i temi (`[data-theme=...]`) e uno stile "bento" (classi `bento-*`). `--navbar-h` viene aggiornata da `main.js` con un `ResizeObserver`.
 
+## Delega ai sub-agenti
+
+Regole per Claude principale. Gli agenti in `.claude/agents/` usano Haiku e servono a ridurre i token. Questa sezione è una richiesta esplicita e permanente dell'utente di usarli: quando un compito rientra qui sotto e richiederebbe più di tre chiamate dirette, delegalo subito, senza chiedere conferma e senza iniziare prima la ricerca da solo.
+
+- `code-reader`: ricerche circoscritte su più file. Preferiscilo a `Explore`, che usa un modello più costoso.
+- `code-checker`: convenzioni del progetto che ESLint non copre, dopo modifiche a più moduli o a `database.js`. Indica i file da controllare.
+- `repetitive-editor`: modifiche meccaniche e documentazione ordinaria. Indica sempre i file modificabili e la trasformazione esatta o, per la documentazione, cosa aggiornare. Se segnala altri file da toccare, decidi tu o chiedi all'utente.
+
+Non delegare a questi agenti progettazione, debugging complesso, architettura, sicurezza e modifiche al database o alle sue query: occupatene direttamente, oppure usa un agente più capace solo se c'è un vantaggio concreto. Esegui da solo anche ciò che si risolve con un comando (lint, build, un Grep) o con poche modifiche.
+
+- Un solo agente per problema; in parallelo solo compiti indipendenti, mai sugli stessi file.
+- Nell'incarico scrivi ciò che sai già (file, righe, nomi), così l'agente non lo cerca di nuovo, e chiedi una risposta breve.
+- Aspetta il risultato e non rifare la stessa ricerca. Verifica a campione, aprendo solo le due o tre righe citate da cui dipende la risposta; approfondisci solo se qualcosa non torna. Dopo `repetitive-editor` confronta `git status` e il diff con i file autorizzati.
+
 ## Note
 
 - `.agent/workflows/` contiene il framework generico "GSD" per l'agente Antigravity, non documentazione del progetto: non serve leggerlo.
