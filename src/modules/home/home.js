@@ -1,6 +1,6 @@
-import { supabase } from '../../config/supabase.js'
 import {
   getCurrentYear,
+  addAcademicYear,
   listSemesters,
   listAllSubjects,
   listAllProgramItems,
@@ -470,11 +470,13 @@ function renderYearHeader(root, state) {
     yearEl.innerHTML =
       '<button type="button" class="ghost" id="create-year">Crea anno accademico 2026/2027</button>'
     yearEl.querySelector('#create-year').addEventListener('click', async () => {
-      const { error } = await supabase
-        .from('academic_years')
-        .insert({ label: '2026/2027', is_current: true })
-      if (error) yearEl.textContent = 'Errore: ' + error.message
-      else loadAll(root, state)
+      try {
+        await addAcademicYear('2026/2027', true)
+      } catch (err) {
+        yearEl.textContent = 'Errore: ' + err.message
+        return
+      }
+      loadAll(root, state)
     })
     return
   }

@@ -387,7 +387,9 @@ export async function exportAllData() {
   const result = {}
   for (const t of tables) {
     const { data, error } = await supabase.from(t).select('*')
-    if (!error) result[t] = data
+    // meglio nessun backup che uno incompleto senza avviso
+    if (error) throw new Error(`${t}: ${error.message}`)
+    result[t] = data
   }
   return result
 }
