@@ -1,0 +1,51 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Progetto
+
+Study Manager: web app per organizzare lo studio universitario (orario, programma delle materie, sessioni di studio, cose da fare, ripassi, esami, annotazioni, statistiche, attività giornaliere). JavaScript vanilla (ES modules, nessun framework, niente TypeScript) + Vite + Supabase. Interfaccia, testi, commenti e nomi delle rotte sono in **italiano**: mantieni la stessa lingua.
+
+## Comandi
+
+```
+npm run dev       # server di sviluppo Vite (http://localhost:5173/Study-Manager/)
+npm run build     # build in dist/
+npm run preview   # anteprima della build
+npm run deploy    # build + pubblicazione su GitHub Pages (gh-pages -d dist)
+```
+
+Non ci sono test, linter o formatter configurati. Per verificare una modifica: `npm run build` e prova nel browser.
+
+`npm run deploy` pubblica il sito: eseguilo solo se richiesto esplicitamente.
+
+## Configurazione
+
+- Variabili d'ambiente richieste da `src/config/supabase.js`: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`. Vanno messe in un file `.env.local`, che git ignora; nella cartella oggi non c'è nessun file `.env*`.
+- `vite.config.js` imposta `base: '/Study-Manager/'` per GitHub Pages. Il redirect del magic link usa `import.meta.env.BASE_URL`.
+
+## Architettura
+
+**Entry point e routing** — `src/main.js` ascolta `onAuthChange` di Supabase. Senza sessione mostra il login; con la sessione crea la shell (`#app-navbar` + `#app-view`) e instrada in base a `location.hash` (`#pagina` o `#pagina/id`, es. `#programma/<subjectId>`). Per aggiungere una sezione bisogna toccare due punti: l'array `NAV_SECTIONS` (voce di menu e colore) e la catena `if/else` in `route()`. Alcune rotte (`#impostazioni`, `#attivita-giornaliere`) non hanno una voce in `NAV_SECTIONS`.
+
+**Moduli pagina** — `src/modules/<sezione>/<sezione>.js` esporta una funzione `renderXxx(root, ...)` asincrona che:
+1. scrive l'HTML scheletro in `root.innerHTML` (topbar + `#xx-status` "Caricamento…" + corpo);
+2. carica i dati da `services/database.js` in un oggetto `state` locale;
+3. ri-renderizza il corpo con template string e ricollega gli event listener dopo ogni cambio.
+
+Non c'è uno stato globale né un virtual DOM: ogni navigazione rifà il render da zero. Escapa sempre i dati utente interpolati nell'HTML con `esc()` di `src/utils/html.js`. `home.js` è la dashboard e riusa `modules/calendar/calendar.js` e quasi tutti gli helper. `modules/shared/placeholder.js` serve per le sezioni ancora da fare.
+
+**Accesso ai dati** — Tutte le query Supabase passano da `src/services/database.js`, mai direttamente dai moduli. Ogni funzione avvolge la risposta in `check()`, che lancia un errore se `error` è valorizzato: i moduli usano `try/catch` e mostrano il messaggio nell'elemento di stato. `src/services/auth.js` gestisce magic link, password e logout. `exportAllData` / `importBackupData` gestiscono backup e ripristino: aggiornali quando aggiungi una tabella.
+
+**Modello dati** — Gerarchia: `academic_years` (uno solo con `is_current`) → `semesters` → `subjects` → `program_items`. Gli item formano un albero tramite `parent_id`, hanno `kind`, `status` e `position`. `utils/calculations.js` (`buildTree`, `subjectProgress`, `nodeProgress`, `STATUSES`, `KINDS`) calcola l'avanzamento. Sessioni, ripassi, cose da fare e annotazioni puntano a `program_items`. Un ripasso viene generato quando un item passa a uno stato in `REVIEW_ELIGIBLE_STATUSES` (`maybeGenerateFirstReview`).
+
+**Schema SQL** — `supabase/*.sql` sono script da eseguire a mano nell'SQL editor di Supabase (non migrazioni automatiche). Tutte le tabelle hanno `user_id uuid default auth.uid()`, RLS attiva e una policy `user_id = auth.uid()`: le insert non passano `user_id`. Le tabelle base (`academic_years`, `semesters`, `subjects`, `program_items`, `profiles`) non hanno uno script nel repo. Per vederne la struttura, usa il loro uso in `database.js` o il database reale.
+
+**Stato nel browser** — `localStorage` contiene solo preferenze UI: tema (`sm-theme`, applicato con `data-theme` su `<html>`), nodi compressi del programma e il timer della sessione in corso (`sessions.js`).
+
+**Stili** — Un unico `src/styles/main.css` con variabili CSS per i temi (`[data-theme=...]`) e uno stile "bento" (classi `bento-*`). `--navbar-h` viene aggiornata da `main.js` con un `ResizeObserver`.
+
+## Note
+
+- `.agent/workflows/` contiene il framework generico "GSD" per l'agente Antigravity, non documentazione del progetto: non serve leggerlo.
+- I file pagina sono grandi (home.js ~1400 righe, timetable/statistics ~1000): leggi solo le parti che servono con `Grep`/offset invece del file intero.
