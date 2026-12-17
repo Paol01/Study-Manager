@@ -18,6 +18,8 @@ import {
   exerciseHistory,
   lastSetsBefore,
 } from '../../utils/gym.js'
+import { EXERCISE_GUIDES, REGION_LABELS, findGuide, guideRegions } from '../../utils/gym-guide.js'
+import { bodyMapSVG } from './body-map.js'
 
 const WEEKDAYS_IT = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato']
 
@@ -69,6 +71,7 @@ export async function renderGym(root) {
       chartExercise: '',
       metric: 'max',
       editingId: null,
+      guideId: null,
       error: '',
     }
     draw(status, body, state)
@@ -125,7 +128,7 @@ function muscleOptions(selected) {
 function setChip(s, index) {
   return `<span class="gym-set">
     <span class="gym-set-n">${index + 1}</span>
-    <strong>${esc(formatKg(s.weight_kg))}</strong> × ${esc(s.reps)}
+    <strong>${Number(s.weight_kg) ? esc(formatKg(s.weight_kg)) : 'corpo libero'}</strong> × ${esc(s.reps)}
     <button type="button" class="gym-set-del" data-del-set="${esc(s.id)}" aria-label="Elimina serie" title="Elimina serie">×</button>
   </span>`
 }
@@ -156,6 +159,7 @@ function workoutCard(state, exById) {
               <label class="gym-num"><input type="number" name="reps" min="1" step="1" inputmode="numeric" value="${esc(lastValue ? lastValue.reps : '')}" placeholder="0" required /><span>rip.</span></label>
               <button type="submit">Aggiungi serie</button>
             </form>
+            <button type="button" class="ghost day-mini-btn gym-how" data-guide="${esc(state.formExercise)}">Come si fa ›</button>
             ${
               prev
                 ? `<p class="muted gym-hint">L’ultima volta (${esc(formatDateShort(prev.date))}): ${prev.sets
@@ -297,6 +301,44 @@ function progressCard(state, exById) {
   `
 }
 
+function regionChips(list) {
+  return list.map((r) => `<span class="badge">${esc(REGION_LABELS[r] || r)}</span>`).join(' ')
+}
+
+function guideCard(state, exById) {
+  const ex = exById.get(state.guideId)
+  if (!ex) return ''
+  const guide = findGuide(ex.name, ex.muscle)
+  const { primary, secondary } = guideRegions(ex.name, ex.muscle)
+  const list = (title, items, tag = 'ul') =>
+    items.length ? `<h3>${title}</h3><${tag} class="gym-guide-list">${items.map((t) => `<li>${esc(t)}</li>`).join('')}</${tag}>` : ''
+  return `
+    <section class="card gym-guide" id="gym-guide">
+      <div class="gym-card-head">
+        <h2>${esc(ex.name)} <span class="badge">${esc(ex.muscle)}</span></h2>
+        <button type="button" class="ghost day-mini-btn" id="gym-guide-close" aria-label="Chiudi la scheda">Chiudi</button>
+      </div>
+      <div class="gym-guide-top">
+        ${bodyMapSVG(primary, secondary)}
+        <div class="gym-guide-muscles">
+          ${primary.length ? `<div><span class="gym-key on"></span>Principali<div>${regionChips(primary)}</div></div>` : ''}
+          ${secondary.length ? `<div><span class="gym-key half"></span>Secondari<div>${regionChips(secondary)}</div></div>` : ''}
+        </div>
+      </div>
+      ${
+        guide
+          ? list('Come si fa', guide.steps, 'ol') + list('Consigli', guide.tips) + list('Errori da evitare', guide.errors)
+          : '<p class="muted gym-note">Questo esercizio non è nella libreria: lo schemino mostra il suo gruppo muscolare. Scrivi qui sotto i tuoi consigli.</p>'
+      }
+      <h3>Le tue note</h3>
+      <form id="gym-notes-form" class="gym-notes">
+        <textarea name="notes" rows="3" placeholder="Regolazioni della macchina, sensazioni, consigli dell’istruttore…">${esc(ex.notes || '')}</textarea>
+        <button type="submit" class="ghost">Salva note</button>
+      </form>
+    </section>
+  `
+}
+
 function exercisesCard(state) {
   const rows = MUSCLES.map((muscle) => {
     const list = state.exercises.filter((e) => (e.muscle || 'Altro') === muscle)
@@ -315,6 +357,7 @@ function exercisesCard(state) {
             : `<li class="gym-ex-row">
                 <span>${esc(e.name)}</span>
                 <span class="gym-ex-actions">
+                  <button type="button" class="ghost day-mini-btn" data-guide="${esc(e.id)}">Scheda</button>
                   <button type="button" class="ghost day-mini-btn" data-edit="${esc(e.id)}">Modifica</button>
                   <button type="button" class="ghost day-mini-btn" data-del-ex="${esc(e.id)}">Elimina</button>
                 </span>
@@ -328,10 +371,12 @@ function exercisesCard(state) {
     <section class="card">
       <h2>Esercizi</h2>
       <form id="gym-ex-form" class="gym-ex-form">
-        <input type="text" name="exname" placeholder="Nuovo esercizio (es. Panca piana)" required maxlength="80" />
+        <input type="text" name="exname" list="gym-lib" placeholder="Nuovo esercizio (es. Panca piana)" required maxlength="80" autocomplete="off" />
+        <datalist id="gym-lib">${EXERCISE_GUIDES.map((x) => `<option value="${esc(x.name)}">${esc(x.muscle)}</option>`).join('')}</datalist>
         <select name="muscle" aria-label="Muscolo">${muscleOptions('Petto')}</select>
         <button type="submit">Aggiungi</button>
       </form>
+      <p class="muted gym-note">Scrivendo il nome ti suggerisco gli esercizi della libreria, che hanno già la scheda pronta.</p>
       ${rows || '<p class="muted">Ancora nessun esercizio.</p>'}
     </section>
   `
@@ -350,6 +395,7 @@ function draw(status, body, state) {
         ${historyCard(state, exById)}
       </div>
       <div class="bento-col">
+        ${guideCard(state, exById)}
         ${progressCard(state, exById)}
         ${exercisesCard(state)}
       </div>
@@ -453,8 +499,35 @@ function draw(status, body, state) {
     })
   }
 
+  // Scheda dell'esercizio
+  body.querySelectorAll('[data-guide]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      state.guideId = btn.dataset.guide
+      redraw()
+      body.querySelector('#gym-guide')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    })
+  )
+  body.querySelector('#gym-guide-close')?.addEventListener('click', () => {
+    state.guideId = null
+    redraw()
+  })
+  const notesForm = body.querySelector('#gym-notes-form')
+  notesForm?.addEventListener('submit', (e) => {
+    e.preventDefault()
+    const id = state.guideId
+    const notes = notesForm.notes.value.trim() || null
+    act(async () => {
+      const row = await updateGymExercise(id, { notes })
+      state.exercises = state.exercises.map((x) => (x.id === id ? row : x))
+    })
+  })
+
   // Esercizi
   const exForm = body.querySelector('#gym-ex-form')
+  exForm.exname.addEventListener('input', () => {
+    const guide = findGuide(exForm.exname.value)
+    if (guide) exForm.muscle.value = guide.muscle
+  })
   exForm.addEventListener('submit', (e) => {
     e.preventDefault()
     const name = exForm.exname.value.trim()

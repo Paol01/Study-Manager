@@ -2316,3 +2316,22 @@ a.st-focus-item:hover {
 .gym-ex-row:last-child { border-bottom: 0; }
 .gym-ex-actions { display: flex; gap: 4px; flex: none; }
 .gym-ex-form { margin-bottom: 4px; }
+.gym-how { margin: 8px 0 0; }
+.gym-guide { scroll-margin-top: calc(var(--navbar-h, 70px) + 12px); }
+.gym-guide h2 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.gym-guide-top { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.gym-bodymap { flex: 0 1 260px; width: 100%; max-width: 260px; height: auto; }
+.gym-body { fill: color-mix(in srgb, var(--muted) 22%, transparent); }
+.gym-limb { stroke: color-mix(in srgb, var(--muted) 22%, transparent); stroke-linecap: round; }
+.gym-limb.arm { stroke-width: 10; }
+.gym-limb.leg { stroke-width: 15; }
+.gym-mus { fill: color-mix(in srgb, var(--muted) 38%, transparent); }
+.gym-mus.on { fill: var(--home-accent); }
+.gym-mus.half { fill: color-mix(in srgb, var(--home-accent) 45%, var(--border)); }
+.gym-guide-muscles { display: flex; flex-direction: column; gap: 10px; font-size: 0.84rem; flex: 1 1 140px; }
+.gym-guide-muscles > div > div { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.gym-key { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; background: var(--home-accent); }
+.gym-key.half { background: color-mix(in srgb, var(--home-accent) 45%, var(--border)); }
+.gym-guide-list { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; font-size: 0.9rem; line-height: 1.45; }
+.gym-notes { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.gym-notes textarea { width: 100%; resize: vertical; }
