@@ -20,6 +20,7 @@ import {
 } from '../../utils/gym.js'
 import { EXERCISE_GUIDES, REGION_LABELS, findGuide, guideRegions } from '../../utils/gym-guide.js'
 import { bodyMapSVG } from './body-map.js'
+import { animationSVG, hasAnimation, startAnimations } from './animations.js'
 
 const WEEKDAYS_IT = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato']
 
@@ -319,7 +320,7 @@ function guideCard(state, exById) {
         <button type="button" class="ghost day-mini-btn" id="gym-guide-close" aria-label="Chiudi la scheda">Chiudi</button>
       </div>
       <div class="gym-guide-top">
-        ${bodyMapSVG(primary, secondary)}
+        ${guide && hasAnimation(guide.name) ? animationSVG(guide.name) : bodyMapSVG(primary, secondary)}
         <div class="gym-guide-muscles">
           ${primary.length ? `<div><span class="gym-key on"></span>Principali<div>${regionChips(primary)}</div></div>` : ''}
           ${secondary.length ? `<div><span class="gym-key half"></span>Secondari<div>${regionChips(secondary)}</div></div>` : ''}
@@ -401,6 +402,8 @@ function draw(status, body, state) {
       </div>
     </div>
   `
+
+  startAnimations(body)
 
   const redraw = () => draw(status, body, state)
   const act = async (fn) => {
