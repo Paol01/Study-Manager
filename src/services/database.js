@@ -1,5 +1,4 @@
 import { supabase } from '../config/supabase.js'
-import { POINT_PREFIX, isPointRow, toPoint } from '../utils/points.js'
 
 function check({ data, error }) {
   if (error) throw new Error(error.message)
@@ -83,14 +82,13 @@ export async function listFullItemsForSubjects(ids) {
 
 export async function listAnnotationsForSubjects(ids) {
   if (!ids.length) return []
-  const rows = check(
+  return check(
     await supabase
       .from('annotations')
       .select('id,note_date,subject_id,program_item_id,kind,content,is_resolved,created_at')
       .in('subject_id', ids)
       .order('created_at')
   )
-  return rows.filter((r) => !isPointRow(r))
 }
 
 export async function addItem(subjectId, parentId, title, kind = 'topic', position = 0) {
@@ -386,6 +384,7 @@ export async function exportAllData() {
     'review_selections',
     'reviews',
     'annotations',
+    'program_points',
     'calendar_events',
     'daily_activities',
     'daily_activity_logs',
@@ -401,7 +400,38 @@ export async function exportAllData() {
   return result
 }
 
+// Nei backup fatti prima della tabella program_points le voci del programma stavano
+// in annotations, con kind 'general' e il prefisso '• ': le si sposta nella tabella giusta.
+const OLD_POINT_PREFIX = '• '
+
+function withProgramPoints(backup) {
+  const annotations = backup?.annotations
+  if (!Array.isArray(annotations) || backup.program_points) return backup
+  const isOldPoint = (a) =>
+    a.kind === 'general' && a.program_item_id && a.content?.startsWith(OLD_POINT_PREFIX)
+  const old = annotations.filter(isOldPoint)
+  if (!old.length) return backup
+  const counters = new Map()
+  const points = [...old]
+    .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))
+    .map((a) => {
+      const position = counters.get(a.program_item_id) || 0
+      counters.set(a.program_item_id, position + 1)
+      return {
+        id: a.id,
+        user_id: a.user_id,
+        program_item_id: a.program_item_id,
+        content: a.content.slice(OLD_POINT_PREFIX.length),
+        is_known: !!a.is_resolved,
+        position,
+        created_at: a.created_at,
+      }
+    })
+  return { ...backup, annotations: annotations.filter((a) => !isOldPoint(a)), program_points: points }
+}
+
 export async function importBackupData(backup) {
+  backup = withProgramPoints(backup)
   const ordered = [
     ['profiles', 'id'],
     ['academic_years', 'id'],
@@ -418,6 +448,7 @@ export async function importBackupData(backup) {
     ['review_selections', 'id'],
     ['reviews', 'id'],
     ['annotations', 'id'],
+    ['program_points', 'id'],
     ['calendar_events', 'id'],
     ['daily_activities', 'id'],
     ['daily_activity_logs', 'id'],
@@ -637,7 +668,7 @@ export async function startReviews(rows) {
 
 // Le voci degli elenchi del programma stanno nella stessa tabella ma non sono annotazioni
 export async function listAnnotations() {
-  const rows = check(
+  return check(
     await supabase
       .from('annotations')
       .select(
@@ -646,23 +677,15 @@ export async function listAnnotations() {
       .order('note_date', { ascending: false })
       .order('created_at', { ascending: false })
   )
-  return rows.filter((r) => !isPointRow(r))
-}
-
-// Un'annotazione che inizia con il prefisso delle voci verrebbe scambiata per una di loro
-function cleanAnnotation(row) {
-  return row.content?.startsWith(POINT_PREFIX)
-    ? { ...row, content: '- ' + row.content.slice(POINT_PREFIX.length) }
-    : row
 }
 
 export async function addAnnotation(annotation) {
-  return check(await supabase.from('annotations').insert(cleanAnnotation(annotation)).select().single())
+  return check(await supabase.from('annotations').insert(annotation).select().single())
 }
 
 export async function updateAnnotation(id, patch) {
   return check(
-    await supabase.from('annotations').update(cleanAnnotation(patch)).eq('id', id).select().single()
+    await supabase.from('annotations').update(patch).eq('id', id).select().single()
   )
 }
 
@@ -672,46 +695,48 @@ export async function deleteAnnotation(id) {
 
 /* --- Elenchi del programma (voci degli argomenti) --- */
 
+const POINT_FIELDS = 'id,program_item_id,content,is_known,position'
+
+function toPoint(row) {
+  return { id: row.id, item_id: row.program_item_id, text: row.content, is_known: row.is_known }
+}
+
 export async function listProgramPoints() {
   const rows = check(
-    await supabase
-      .from('annotations')
-      .select('id,subject_id,program_item_id,kind,content,is_resolved')
-      .eq('kind', 'general')
-      .not('program_item_id', 'is', null)
-      .like('content', POINT_PREFIX + '%')
-      .order('created_at')
+    await supabase.from('program_points').select(POINT_FIELDS).order('position').order('created_at')
   )
   return rows.map(toPoint)
 }
 
-export async function addProgramPoints(subjectId, itemId, texts) {
+// Le nuove voci vanno in fondo all'elenco dell'argomento
+export async function addProgramPoints(itemId, texts) {
   if (!texts.length) return
-  // Righe inserite insieme avrebbero lo stesso istante: lo si distanzia per conservare l'ordine
-  const now = Date.now()
+  const last = check(
+    await supabase
+      .from('program_points')
+      .select('position')
+      .eq('program_item_id', itemId)
+      .order('position', { ascending: false })
+      .limit(1)
+  )
+  const start = last.length ? last[0].position + 1 : 0
   check(
-    await supabase.from('annotations').insert(
-      texts.map((text, i) => ({
-        subject_id: subjectId,
-        program_item_id: itemId,
-        kind: 'general',
-        content: POINT_PREFIX + text,
-        created_at: new Date(now + i).toISOString(),
-      }))
-    )
+    await supabase
+      .from('program_points')
+      .insert(texts.map((text, i) => ({ program_item_id: itemId, content: text, position: start + i })))
   )
 }
 
 export async function updateProgramPoint(id, { text, is_known }) {
   const patch = {}
-  if (text !== undefined) patch.content = POINT_PREFIX + text
-  if (is_known !== undefined) patch.is_resolved = is_known
-  check(await supabase.from('annotations').update(patch).eq('id', id))
+  if (text !== undefined) patch.content = text
+  if (is_known !== undefined) patch.is_known = is_known
+  check(await supabase.from('program_points').update(patch).eq('id', id))
 }
 
 export async function deleteProgramPoints(ids) {
   if (!ids.length) return
-  check(await supabase.from('annotations').delete().in('id', ids))
+  check(await supabase.from('program_points').delete().in('id', ids))
 }
 
 /* --- Eventi calendario e vacanze --- */

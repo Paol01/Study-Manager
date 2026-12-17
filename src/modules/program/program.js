@@ -523,26 +523,13 @@ export async function renderProgram(root, focusSubjectId = null) {
     )
   }
 
-  // Con l'argomento il database scollega le voci senza eliminarle: senza questo passaggio
-  // finirebbero tra le annotazioni. Si tolgono dopo, così un errore non le fa perdere.
-  const pointIdsIn = (itemIds) => state.points.filter((p) => itemIds.has(p.item_id)).map((p) => p.id)
-
+  // Le voci degli elenchi si cancellano con il loro argomento (on delete cascade)
   async function removeItem(node) {
-    const ids = new Set()
-    const collect = (n) => {
-      ids.add(n.id)
-      n.children.forEach(collect)
-    }
-    collect(node)
-    const pointIds = pointIdsIn(ids)
     await deleteItem(node.id)
-    await deleteProgramPoints(pointIds)
   }
 
   async function removeSubject(sid) {
-    const pointIds = pointIdsIn(new Set(state.byIdBySubject.get(sid).keys()))
     await deleteSubject(sid)
-    await deleteProgramPoints(pointIds)
     state.collapsedSubjects.delete(sid)
     state.editingSubjects.delete(sid)
     state.addingRootSubjects.delete(sid)
@@ -612,7 +599,7 @@ export async function renderProgram(root, focusSubjectId = null) {
   async function addPoints(itemId, text, focusSelector) {
     const texts = splitPoints(text)
     if (!texts.length) return
-    if (await run(() => addProgramPoints(nodeOf(itemId).subject_id, itemId, texts), ['points'])) {
+    if (await run(() => addProgramPoints(itemId, texts), ['points'])) {
       body.querySelector(focusSelector)?.focus({ preventScroll: true })
     }
   }
