@@ -8,490 +8,667 @@ import {
   addTaskSubitem,
   updateTaskSubitem,
   deleteTaskSubitem,
+  listReviews,
+  listStudySessions,
+  listExams,
+  listAnnotations,
 } from '../../services/database.js'
+import { shiftISO, todayISO } from '../../utils/daily.js'
+import { MESI } from '../../utils/dates.js'
 import { esc } from '../../utils/html.js'
+import { subjectOptions, topicOptions } from '../../utils/options.js'
+import { daysBetween } from '../../utils/reviews.js'
+import { BUCKETS, PRIORITIES, agendaEntries, bucketOf, compareEntries, suggestTasks } from '../../utils/todos.js'
 
-const PRIORITIES = {
-  high: { label: 'Alta', color: '#ff6b5e', rank: 0 },
-  medium: { label: 'Media', color: '#ffa545', rank: 1 },
-  low: { label: 'Bassa', color: '#ffd23f', rank: 2 },
+const VIEW_KEY = 'sm-todos-view'
+const SUGGESTIONS_VISIBLE = 3
+const TYPE_LABELS = { review: 'Ripasso', session: 'Sessione', exam: 'Esame' }
+
+function emptyDraft() {
+  return { title: '', subject_id: '', program_item_id: '', priority: 'medium', due_date: '', estimated_hours: '' }
 }
 
-function dueDays(dueStr) {
-  if (!dueStr) return null
-  const now = new Date()
-  const todayMid = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12, 0, 0)
-  const target = new Date(dueStr + 'T12:00:00')
-  return Math.round((target - todayMid) / 86400000)
+function loadView() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(VIEW_KEY)) || {}
+    return { groupBy: saved.groupBy === 'subject' ? 'subject' : 'when', showOthers: saved.showOthers !== false }
+  } catch {
+    return { groupBy: 'when', showOthers: true }
+  }
 }
 
-function dueColor(task) {
-  if (task.is_done) return '#6fd49b'
-  if (!task.due_date) return 'var(--border)'
-  const n = dueDays(task.due_date)
-  return n <= 2 ? '#ff6b5e' : n <= 7 ? '#ffa545' : '#ffd23f'
+function saveView({ groupBy, showOthers }) {
+  localStorage.setItem(VIEW_KEY, JSON.stringify({ groupBy, showOthers }))
 }
 
-function dueText(task) {
-  if (!task.due_date || task.is_done) return ''
-  const n = dueDays(task.due_date)
-  if (n < 0) return 'scaduto'
-  if (n === 0) return 'oggi'
-  if (n === 1) return 'domani'
-  return `tra ${n} g`
+function formatDay(iso) {
+  const [, m, d] = iso.split('-').map(Number)
+  return `${d} ${MESI[m - 1].slice(0, 3).toLowerCase()}`
 }
 
-function taskProgress(task) {
-  const subs = task.task_subitems || []
-  if (!subs.length) return task.is_done ? 100 : 0
-  return Math.round((100 * subs.filter((s) => s.is_done).length) / subs.length)
+function dueLabel(days) {
+  if (days < 0) return `In ritardo di ${-days} g`
+  if (days === 0) return 'Oggi'
+  if (days === 1) return 'Domani'
+  return `Tra ${days} g`
+}
+
+function formatHours(hours) {
+  return `${Number(hours.toFixed(1)).toLocaleString('it-IT')} h`
+}
+
+function subitemsOf(task) {
+  return [...(task.task_subitems || [])].sort((a, b) => a.position - b.position)
+}
+
+function totalHours(entries) {
+  return entries.reduce((sum, e) => sum + Number(e.task?.estimated_hours || 0), 0)
 }
 
 export async function renderTodos(root) {
   root.innerHTML = `
-    <main>
-      <header class="topbar">
-        <a href="#home" class="back">‹ Home</a>
-        <strong>Cose da fare</strong>
-        <span></span>
-      </header>
-      <p id="td-status" class="muted">Caricamento…</p>
-      <div id="td-body"></div>
+    <main class="td-page">
+      <div class="bento-grid">
+        <section class="card bento-hero">
+          <div class="bento-hero-inner">
+            <div class="bento-hero-left">
+              <div class="bento-date-badge st-hero-badge">Cose da fare</div>
+              <div class="bento-hero-sub"><span id="td-status" class="muted">Caricamento…</span></div>
+            </div>
+            <div class="pill stats" id="td-stats" hidden></div>
+          </div>
+        </section>
+        <div id="td-body" class="bento-main-split" hidden>
+          <div class="bento-col">
+            <section class="card" id="td-compose"></section>
+            <section class="card" id="td-list"></section>
+          </div>
+          <div class="bento-col">
+            <section class="card" id="td-suggest"></section>
+            <section class="card" id="td-done"></section>
+          </div>
+        </div>
+      </div>
     </main>
   `
 
   const status = root.querySelector('#td-status')
-  const body = root.querySelector('#td-body')
-
   try {
+    const [subjects, items, tasks, reviews, sessions, exams, annotations] = await Promise.all([
+      listAllSubjects(),
+      listAllProgramItems(),
+      listTasks(),
+      listReviews().catch(() => []),
+      listStudySessions().catch(() => []),
+      listExams().catch(() => []),
+      listAnnotations().catch(() => []),
+    ])
+    // Nel frattempo l'utente può aver cambiato pagina
+    if (!status.isConnected) return
     const state = {
-      subjects: [],
-      items: [],
-      tasks: [],
-      sort: 'due',
+      subjects,
+      items,
+      tasks,
+      reviews,
+      sessions,
+      exams,
+      annotations,
+      ...loadView(),
       filterSubject: 'all',
-      filterPriority: 'all',
-      filterStatus: 'all',
-      filterDue: 'all',
-      formSubjectId: '',
+      openId: null,
+      moreSuggestions: new Set(),
+      suggestionGroups: [],
+      showDone: false,
+      draft: emptyDraft(),
       error: '',
     }
-    await reload(state)
-    updateStatus(status, state)
-    draw(status, body, state)
+    // Il contenitore della pagina resta lo stesso tra una rotta e l'altra: si lavora su <main>
+    const page = root.querySelector('.td-page')
+    page.querySelector('#td-body').hidden = false
+    drawCompose(page, state)
+    draw(page, state)
+    bindCompose(page, state)
+    bindTasks(page, state)
+    bindSuggestions(page, state)
   } catch (err) {
     status.textContent = 'Errore: ' + err.message
   }
 }
 
-async function reload(state) {
-  const [subjects, items, tasks] = await Promise.all([
-    listAllSubjects(),
-    listAllProgramItems(),
-    listTasks(),
-  ])
-  state.subjects = subjects
-  state.items = items
-  state.tasks = tasks
-}
-
-function updateStatus(status, state) {
-  const open = state.tasks.filter((t) => !t.is_done)
-  const hours = open.reduce((sum, t) => sum + Number(t.estimated_hours || 0), 0)
-  status.textContent = `${open.length} da fare · circa ${Number(hours.toFixed(1))} h`
-}
-
-function compareTasks(a, b, sort) {
-  if (!!a.is_done !== !!b.is_done) return a.is_done ? 1 : -1
-  let r = 0
-  const da = a.due_date || '9999-12-31'
-  const db = b.due_date || '9999-12-31'
-  if (sort === 'pri') {
-    r = (PRIORITIES[a.priority]?.rank ?? 9) - (PRIORITIES[b.priority]?.rank ?? 9)
-  } else if (sort === 'h') {
-    r = Number(a.estimated_hours || 0) - Number(b.estimated_hours || 0)
-  } else if (sort === 'm') {
-    r = (a.subjects?.name || 'zzz').localeCompare(b.subjects?.name || 'zzz')
+// Esegue una modifica, ricarica le attività e ridisegna. Restituisce false se è fallita.
+async function run(page, state, action) {
+  state.error = ''
+  try {
+    await action()
+    state.tasks = await listTasks()
+  } catch (err) {
+    state.error = 'Errore: ' + err.message
   }
-  return r || da.localeCompare(db)
+  draw(page, state)
+  return !state.error
 }
 
-function filterTasks(tasks, state) {
-  return tasks.filter((t) => {
-    if (state.filterSubject !== 'all') {
-      if (state.filterSubject === 'none' && t.subject_id) return false
-      if (state.filterSubject !== 'none' && t.subject_id !== state.filterSubject) return false
-    }
-    if (state.filterPriority !== 'all' && t.priority !== state.filterPriority) return false
-    if (state.filterStatus === 'open' && t.is_done) return false
-    if (state.filterStatus === 'done' && !t.is_done) return false
-    if (state.filterDue === 'overdue' && (!t.due_date || t.is_done || (dueDays(t.due_date) ?? 0) >= 0)) return false
-    if (state.filterDue === 'with_due' && !t.due_date) return false
-    if (state.filterDue === 'no_due' && t.due_date) return false
-    return true
-  })
+/* --- Opzioni dei menu a tendina --- */
+
+function priorityOptions(selected) {
+  return Object.entries(PRIORITIES)
+    .map(([id, p]) => `<option value="${id}" ${id === selected ? 'selected' : ''}>${p.label}</option>`)
+    .join('')
 }
 
-function draw(status, body, state) {
-  const formItems = state.items.filter((i) => i.subject_id === state.formSubjectId)
-  const visible = filterTasks(state.tasks, state)
-    .slice()
-    .sort((a, b) => compareTasks(a, b, state.sort))
+function quickDatesHTML(selected) {
+  const today = todayISO()
+  return [
+    { label: 'Oggi', value: today },
+    { label: 'Domani', value: shiftISO(today, 1) },
+    { label: 'Tra una settimana', value: shiftISO(today, 7) },
+    { label: 'Nessuna', value: '' },
+  ]
+    .map(
+      (q) =>
+        `<button type="button" class="td-chip${q.value === (selected || '') ? ' active' : ''}" data-quick="${q.value}">${q.label}</button>`
+    )
+    .join('')
+}
 
-  body.innerHTML = `
-    <form id="td-form" class="tdf">
-      <input type="text" name="title" placeholder="Cosa devi fare? (es. sistemare appunti lez. 6)" aria-label="Nuova attività" required />
-      <select name="subject_id" id="td-form-subj" aria-label="Materia">
-        <option value="">Nessuna materia</option>
-        ${state.subjects
-          .map(
-            (s) =>
-              `<option value="${s.id}" ${s.id === state.formSubjectId ? 'selected' : ''}>${esc(s.name)}</option>`
-          )
-          .join('')}
-      </select>
-      <select name="program_item_id" aria-label="Argomento collegato">
-        <option value="">Argomento (facoltativo)</option>
-        ${formItems.map((i) => `<option value="${i.id}">${esc(i.title)}</option>`).join('')}
-      </select>
-      <select name="priority" aria-label="Importanza">
-        ${Object.entries(PRIORITIES)
-          .map(
-            ([id, p]) =>
-              `<option value="${id}" ${id === 'medium' ? 'selected' : ''}>${p.label}</option>`
-          )
-          .join('')}
-      </select>
-      <input type="date" name="due_date" aria-label="Scadenza" />
-      <input type="number" name="estimated_hours" min="0" step="0.5" placeholder="Ore" aria-label="Ore stimate" />
-      <button type="submit">Aggiungi</button>
+/* --- Nuova attività --- */
+
+function drawCompose(page, state) {
+  const d = state.draft
+  page.querySelector('#td-compose').innerHTML = `
+    <form id="td-form" class="td-form">
+      <div class="td-form-main">
+        <input type="text" name="title" value="${esc(d.title)}" placeholder="Cosa devi fare? (es. sistemare appunti lez. 6)" aria-label="Nuova attività" required />
+        <button type="submit">Aggiungi</button>
+      </div>
+      <div class="td-dates">
+        <span class="muted">Scadenza</span>
+        ${quickDatesHTML(d.due_date)}
+        <input type="date" name="due_date" value="${d.due_date}" aria-label="Scadenza" />
+      </div>
+      <div class="td-fields">
+        <label>Materia <select name="subject_id">${subjectOptions(state.subjects, d.subject_id)}</select></label>
+        <label>Argomento
+          <select name="program_item_id" ${d.subject_id ? '' : 'disabled'}>${topicOptions(state.items, d.subject_id, d.program_item_id)}</select>
+        </label>
+        <label>Importanza <select name="priority">${priorityOptions(d.priority)}</select></label>
+        <label>Ore stimate <input type="number" name="estimated_hours" value="${esc(d.estimated_hours)}" min="0" max="999" step="0.5" placeholder="—" /></label>
+      </div>
     </form>
-
-    <div class="tdo">
-      <select id="td-sort" aria-label="Ordina per">
-        <option value="due" ${state.sort === 'due' ? 'selected' : ''}>Ordina: Scadenza</option>
-        <option value="pri" ${state.sort === 'pri' ? 'selected' : ''}>Ordina: Importanza</option>
-        <option value="h" ${state.sort === 'h' ? 'selected' : ''}>Ordina: Tempo stimato</option>
-        <option value="m" ${state.sort === 'm' ? 'selected' : ''}>Ordina: Materia</option>
-      </select>
-      <select id="td-f-subj" aria-label="Filtra materia">
-        <option value="all" ${state.filterSubject === 'all' ? 'selected' : ''}>Tutte le materie</option>
-        <option value="none" ${state.filterSubject === 'none' ? 'selected' : ''}>Senza materia</option>
-        ${state.subjects
-          .map(
-            (s) =>
-              `<option value="${s.id}" ${state.filterSubject === s.id ? 'selected' : ''}>${esc(s.name)}</option>`
-          )
-          .join('')}
-      </select>
-      <select id="td-f-pri" aria-label="Filtra priorità">
-        <option value="all" ${state.filterPriority === 'all' ? 'selected' : ''}>Tutte le priorità</option>
-        ${Object.entries(PRIORITIES)
-          .map(
-            ([id, p]) =>
-              `<option value="${id}" ${state.filterPriority === id ? 'selected' : ''}>${p.label}</option>`
-          )
-          .join('')}
-      </select>
-      <select id="td-f-status" aria-label="Filtra stato">
-        <option value="all" ${state.filterStatus === 'all' ? 'selected' : ''}>Tutte</option>
-        <option value="open" ${state.filterStatus === 'open' ? 'selected' : ''}>Aperte</option>
-        <option value="done" ${state.filterStatus === 'done' ? 'selected' : ''}>Completate</option>
-      </select>
-      <select id="td-f-due" aria-label="Filtra scadenza">
-        <option value="all" ${state.filterDue === 'all' ? 'selected' : ''}>Tutte le scadenze</option>
-        <option value="overdue" ${state.filterDue === 'overdue' ? 'selected' : ''}>Scadute</option>
-        <option value="with_due" ${state.filterDue === 'with_due' ? 'selected' : ''}>Con scadenza</option>
-        <option value="no_due" ${state.filterDue === 'no_due' ? 'selected' : ''}>Senza scadenza</option>
-      </select>
-    </div>
-
-    ${state.error ? `<p class="muted tt-err">${esc(state.error)}</p>` : ''}
-
-    ${
-      visible.length
-        ? visible
-            .map((t) => {
-              const color = t.subjects?.color || '#4f8cff'
-              const pri = PRIORITIES[t.priority] || PRIORITIES.medium
-              const subs = [...(t.task_subitems || [])].sort((a, b) => a.position - b.position)
-              const pct = taskProgress(t)
-              const dTxt = dueText(t)
-              return `
-                <article class="td${t.is_done ? ' done' : ''}" style="--c:${esc(color)}">
-                  <div class="tdh">
-                    <input type="checkbox" data-task-done="${t.id}" ${t.is_done ? 'checked' : ''} aria-label="Completata" />
-                    <span class="dot" style="background:${t.is_done ? '#6fd49b' : pri.color}" title="Importanza: ${pri.label}"></span>
-                    <input type="text" data-task-title="${t.id}" value="${esc(t.title)}" aria-label="Titolo attività" />
-                    <button type="button" class="ghost" data-task-del="${t.id}" aria-label="Elimina">✕</button>
-                  </div>
-
-                  <div class="tdm">
-                    ${t.subjects ? `<span class="tag">${esc(t.subjects.name)}</span>` : ''}
-                    ${t.program_items ? `<span class="badge">${esc(t.program_items.title)}</span>` : ''}
-                    <select data-task-pri="${t.id}" aria-label="Importanza">
-                      ${Object.entries(PRIORITIES)
-                        .map(
-                          ([id, p]) =>
-                            `<option value="${id}" ${id === t.priority ? 'selected' : ''}>${p.label}</option>`
-                        )
-                        .join('')}
-                    </select>
-                    <input
-                      type="date"
-                      data-task-due="${t.id}"
-                      value="${t.due_date || ''}"
-                      style="border:2px solid ${dueColor(t)}"
-                      aria-label="Scadenza"
-                    />
-                    ${dTxt ? `<span class="badge">${esc(dTxt)}</span>` : ''}
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.5"
-                      data-task-hours="${t.id}"
-                      value="${t.estimated_hours || ''}"
-                      placeholder="Ore"
-                      aria-label="Ore stimate"
-                    />
-                    <span>h</span>
-                  </div>
-
-                  <div class="pr">
-                    <div class="pb"><i style="width:${pct}%"></i></div>
-                    <span>${pct}%</span>
-                  </div>
-
-                  ${subs
-                    .map(
-                      (s) => `
-                    <div class="us${s.is_done ? ' done' : ''}">
-                      <input type="checkbox" data-sub-done="${s.id}" data-task-id="${t.id}" ${s.is_done ? 'checked' : ''} aria-label="Sotto-attività fatta" />
-                      <input type="text" data-sub-title="${s.id}" value="${esc(s.title)}" aria-label="Titolo sotto-attività" />
-                      <button type="button" class="ghost" data-sub-del="${s.id}" aria-label="Elimina sotto-attività">✕</button>
-                    </div>
-                  `
-                    )
-                    .join('')}
-
-                  <form class="us td-add-sub" data-add-sub="${t.id}">
-                    <span class="dot" style="visibility:hidden"></span>
-                    <input type="text" name="title" placeholder="Sotto-passo (opzionale)" aria-label="Nuovo sotto-passo" />
-                    <button type="submit" class="ghost">+ Sotto-passo</button>
-                  </form>
-                </article>
-              `
-            })
-            .join('')
-        : '<section class="card"><p class="muted">Nessuna attività trovata con questi filtri.</p></section>'
-    }
   `
+}
 
-  const form = body.querySelector('#td-form')
-  form.querySelector('#td-form-subj').addEventListener('change', (e) => {
-    state.formSubjectId = e.target.value
-    draw(status, body, state)
-  })
+/* --- Elenco --- */
 
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault()
-    const f = e.target
-    state.error = ''
-    try {
-      await addTask({
-        title: f.title.value.trim(),
-        subject_id: f.subject_id.value || null,
-        program_item_id: f.program_item_id.value || null,
-        priority: f.priority.value,
-        due_date: f.due_date.value || null,
-        estimated_hours: parseFloat(f.estimated_hours.value) || 0,
-      })
-      await reload(state)
-      updateStatus(status, state)
-      draw(status, body, state)
-    } catch (err) {
-      state.error = 'Errore: ' + err.message
-      draw(status, body, state)
+function metaText(parts) {
+  return esc(parts.filter(Boolean).join(' · '))
+}
+
+function dueBadge(entry, today) {
+  if (!entry.date) return ''
+  const days = daysBetween(today, entry.date)
+  const tone = days < 0 ? ' badge-late' : days === 0 ? ' td-badge-today' : ''
+  return `<span class="badge${tone}" title="${esc(formatDay(entry.date))}">${dueLabel(days)}</span>`
+}
+
+// Voce di un'altra sezione: si gestisce nella sua pagina
+function otherRowHTML(entry, today) {
+  return `
+    <a class="td-row td-other" href="${entry.href}">
+      <span class="td-mark"><span class="dot" style="background:${esc(entry.subject?.color || '#4f8cff')}"></span></span>
+      <span class="td-text">
+        <strong>${esc(entry.title)}</strong>
+        <small class="muted">${metaText([TYPE_LABELS[entry.type], entry.subject?.name, entry.detail])}</small>
+      </span>
+      ${dueBadge(entry, today)}
+      <span class="td-go">Apri ›</span>
+    </a>
+  `
+}
+
+function editorHTML(task, state) {
+  return `
+    <div class="td-edit">
+      <div class="td-steps">
+        ${subitemsOf(task)
+          .map(
+            (s) => `
+          <div class="td-step${s.is_done ? ' done' : ''}">
+            <input type="checkbox" data-sub-done="${s.id}" ${s.is_done ? 'checked' : ''} aria-label="Passo fatto: ${esc(s.title)}" />
+            <input type="text" data-sub-title="${s.id}" value="${esc(s.title)}" aria-label="Titolo del passo" />
+            <button type="button" class="td-x" data-sub-del="${s.id}" aria-label="Elimina passo: ${esc(s.title)}">✕</button>
+          </div>`
+          )
+          .join('')}
+        <form class="td-step" data-add-sub>
+          <input type="text" name="title" placeholder="Dividi in passi più piccoli…" aria-label="Nuovo passo" required />
+          <button type="submit" class="ghost">+ Passo</button>
+        </form>
+      </div>
+      <label class="td-title-field">Titolo <input type="text" data-field="title" value="${esc(task.title)}" /></label>
+      <div class="td-dates">
+        <span class="muted">Scadenza</span>
+        ${quickDatesHTML(task.due_date)}
+        <input type="date" data-field="due_date" value="${task.due_date || ''}" aria-label="Scadenza" />
+      </div>
+      <div class="td-fields">
+        <label>Materia <select data-field="subject_id">${subjectOptions(state.subjects, task.subject_id)}</select></label>
+        <label>Argomento
+          <select data-field="program_item_id" ${task.subject_id ? '' : 'disabled'}>${topicOptions(state.items, task.subject_id, task.program_item_id)}</select>
+        </label>
+        <label>Importanza <select data-field="priority">${priorityOptions(task.priority)}</select></label>
+        <label>Ore stimate <input type="number" data-field="estimated_hours" value="${Number(task.estimated_hours) || ''}" min="0" max="999" step="0.5" placeholder="—" /></label>
+      </div>
+      <div class="td-edit-end">
+        <button type="button" class="ghost" data-task-del>Elimina attività</button>
+        <button type="button" class="ghost" data-toggle>Chiudi</button>
+      </div>
+    </div>
+  `
+}
+
+function stepsHTML(task) {
+  const steps = subitemsOf(task)
+  if (!steps.length) return ''
+  const done = steps.filter((s) => s.is_done).length
+  const next = steps.find((s) => !s.is_done)
+  return `
+    <small class="td-prog">
+      <span class="td-bar"><i style="width:${Math.round((100 * done) / steps.length)}%"></i></span>
+      ${done}/${steps.length} passi${next ? ` · prossimo: ${esc(next.title)}` : ''}
+    </small>
+  `
+}
+
+function taskRowHTML(entry, state, today) {
+  const { task } = entry
+  const isOpen = state.openId === task.id
+  const hours = Number(task.estimated_hours || 0)
+  const topic = task.program_items?.title
+  const meta = [
+    task.subjects?.name || 'Senza materia',
+    topic !== task.title && topic,
+    hours > 0 && `circa ${formatHours(hours)}`,
+  ]
+  return `
+    <article class="td-item${isOpen ? ' open' : ''}" data-task="${task.id}" style="--c:${esc(task.subjects?.color || '#4f8cff')}">
+      <div class="td-row">
+        <span class="td-mark"><input type="checkbox" data-task-done aria-label="Fatto: ${esc(task.title)}" /></span>
+        <button type="button" class="td-text" data-toggle aria-expanded="${isOpen}" title="Passi e dettagli">
+          <strong>${esc(task.title)}</strong>
+          <small class="muted">${metaText(meta)}</small>
+          ${stepsHTML(task)}
+        </button>
+        ${task.priority === 'high' ? '<span class="badge td-badge-high">Importante</span>' : ''}
+        ${task.priority === 'low' ? '<span class="badge">Non urgente</span>' : ''}
+        ${dueBadge(entry, today)}
+        ${entry.date && entry.date < today ? '<button type="button" class="ghost td-move" data-move-today>Sposta a oggi</button>' : ''}
+      </div>
+      ${isOpen ? editorHTML(task, state) : ''}
+    </article>
+  `
+}
+
+function groupEntries(entries, state, today) {
+  if (state.groupBy === 'subject') {
+    return [...state.subjects, { id: null, name: 'Senza materia' }].map((s) => ({
+      id: s.id,
+      label: s.name,
+      color: s.color,
+      entries: entries.filter((e) => (e.subject?.id || null) === s.id),
+    }))
+  }
+  return BUCKETS.map((b) => ({ ...b, entries: entries.filter((e) => bucketOf(e.date, today) === b.id) }))
+}
+
+function filterChipsHTML(entries, state) {
+  const count = (id) => entries.filter((e) => (e.subject?.id || 'none') === id).length
+  return [
+    { id: 'all', label: 'Tutte', n: entries.length },
+    ...state.subjects.map((s) => ({ id: s.id, label: s.name, color: s.color, n: count(s.id) })),
+    { id: 'none', label: 'Senza materia', n: count('none') },
+  ]
+    .filter((c) => c.n || c.id === 'all' || c.id === state.filterSubject)
+    .map(
+      (c) => `
+      <button type="button" class="td-chip${c.id === state.filterSubject ? ' active' : ''}" data-filter="${c.id}" aria-pressed="${c.id === state.filterSubject}">
+        ${c.color ? `<span class="dot" style="background:${esc(c.color)}"></span>` : ''}${esc(c.label)} <b>${c.n}</b>
+      </button>`
+    )
+    .join('')
+}
+
+function groupHTML(group, state, today) {
+  const hours = totalHours(group.entries)
+  const lateTasks = group.id === 'late' ? group.entries.filter((e) => e.type === 'task').length : 0
+  return `
+    <section class="td-group${group.id === 'late' ? ' is-late' : ''}">
+      <h2>
+        ${group.color ? `<span class="dot" style="background:${esc(group.color)}"></span>` : ''}${esc(group.label)}
+        <span class="muted">${group.entries.length}${hours ? ` · circa ${formatHours(hours)}` : ''}</span>
+        ${lateTasks > 1 ? '<button type="button" class="ghost td-move" data-move-all>Sposta tutte le attività a oggi</button>' : ''}
+      </h2>
+      ${group.entries.map((e) => (e.type === 'task' ? taskRowHTML(e, state, today) : otherRowHTML(e, today))).join('')}
+    </section>
+  `
+}
+
+function listHTML(state, allEntries, today) {
+  const entries = state.showOthers ? allEntries : allEntries.filter((e) => e.type === 'task')
+  const visible = entries
+    .filter((e) => state.filterSubject === 'all' || (e.subject?.id || 'none') === state.filterSubject)
+    .sort(compareEntries(today))
+  const groups = groupEntries(visible, state, today).filter((g) => g.entries.length)
+  const emptyText =
+    state.filterSubject === 'all'
+      ? 'Niente da fare. Scrivi una nuova attività qui sopra o prendine una dai suggerimenti.'
+      : 'Niente da fare per questa materia.'
+
+  return `
+    <div class="td-tools">
+      <div class="td-seg" role="group" aria-label="Raggruppa">
+        <button type="button" data-group="when" aria-pressed="${state.groupBy === 'when'}">Per scadenza</button>
+        <button type="button" data-group="subject" aria-pressed="${state.groupBy === 'subject'}">Per materia</button>
+      </div>
+      <label class="td-others"><input type="checkbox" data-others ${state.showOthers ? 'checked' : ''} /> Mostra anche ripassi, sessioni ed esami</label>
+    </div>
+    <div class="td-chips">${filterChipsHTML(entries, state)}</div>
+    ${state.error ? `<p class="tt-err" role="alert">${esc(state.error)}</p>` : ''}
+    ${groups.map((g) => groupHTML(g, state, today)).join('') || `<p class="muted td-empty">${emptyText}</p>`}
+  `
+}
+
+/* --- Colonna laterale --- */
+
+function suggestionGroupHTML(group, state, today) {
+  const { subject, suggestions } = group
+  const showAll = state.moreSuggestions.has(subject.id)
+  const visible = showAll ? suggestions : suggestions.slice(0, SUGGESTIONS_VISIBLE)
+  const days = group.examDate ? daysBetween(today, group.examDate) : null
+  const examText = days === 0 ? 'esame oggi' : days === 1 ? 'esame domani' : `esame tra ${days} g`
+  return `
+    <div class="td-sug" data-sug-subject="${subject.id}">
+      <div class="td-sug-head">
+        <span class="dot" style="background:${esc(subject.color || '#4f8cff')}"></span>
+        <strong>${esc(subject.name)}</strong>
+        <small class="muted">${metaText([
+          days != null && examText,
+          group.missing && `${group.missing} di ${group.total} da completare`,
+        ])}</small>
+      </div>
+      ${visible
+        .map(
+          (s, i) => `
+        <div class="td-sug-row">
+          <span class="td-text"><span>${esc(s.title)}</span><small class="muted">${esc(s.reason)}</small></span>
+          <button type="button" class="ghost" data-sug="${i}" title="Prepara l’attività" aria-label="Prepara l’attività: ${esc(s.title)}">+</button>
+        </div>`
+        )
+        .join('')}
+      ${
+        suggestions.length > SUGGESTIONS_VISIBLE
+          ? `<button type="button" class="home-ann-more" data-sug-more>${showAll ? 'Mostra meno' : `Mostra tutti (${suggestions.length})`}</button>`
+          : ''
+      }
+    </div>
+  `
+}
+
+function suggestionsHTML(state, today) {
+  const groups = state.suggestionGroups
+  return `
+    <h2>Cosa manca nelle materie</h2>
+    <p class="muted td-desc">${
+      groups.length
+        ? 'Dal programma, dalle annotazioni e dalle sessioni. Premi «+» per farne un’attività e scegli la scadenza.'
+        : 'Nessun suggerimento: il programma è completo o ogni lezione ha già la sua attività.'
+    }</p>
+    ${groups.map((g) => suggestionGroupHTML(g, state, today)).join('')}
+  `
+}
+
+function doneHTML(state) {
+  const done = state.tasks
+    .filter((t) => t.is_done)
+    .sort((a, b) => (b.due_date || b.created_at).localeCompare(a.due_date || a.created_at))
+  return `
+    <details class="td-done" ${state.showDone ? 'open' : ''}>
+      <summary>Completate (${done.length})</summary>
+      ${
+        done
+          .map(
+            (t) => `
+          <div class="td-done-row" data-task="${t.id}">
+            <input type="checkbox" data-task-done checked aria-label="Riapri: ${esc(t.title)}" title="Togli la spunta per riaprirla" />
+            <span class="td-text"><span>${esc(t.title)}</span><small class="muted">${metaText([t.subjects?.name, t.due_date && `scadenza ${formatDay(t.due_date)}`])}</small></span>
+            <button type="button" class="td-x" data-task-del aria-label="Elimina: ${esc(t.title)}">✕</button>
+          </div>`
+          )
+          .join('') || '<p class="muted">Ancora nessuna.</p>'
+      }
+    </details>
+  `
+}
+
+function drawHeader(page, entries, today) {
+  const count = (id) => entries.filter((e) => bucketOf(e.date, today) === id).length
+  const late = count('late')
+  const dueToday = count('today')
+  const toDo = late + dueToday
+  page.querySelector('#td-status').textContent = toDo
+    ? `${toDo} ${toDo === 1 ? 'cosa' : 'cose'} da fare entro oggi`
+    : 'Niente in scadenza oggi'
+  const stats = page.querySelector('#td-stats')
+  stats.hidden = false
+  stats.innerHTML = `
+    <span><strong class="${late ? 'home-warn' : ''}">${late}</strong> in ritardo</span>
+    <span><strong>${dueToday}</strong> per oggi</span>
+    <span><strong>${count('week')}</strong> nei prossimi 7 giorni</span>
+    <span><strong>${formatHours(totalHours(entries))}</strong> di attività aperte</span>
+  `
+}
+
+function draw(page, state) {
+  const today = todayISO()
+  const entries = agendaEntries(state, today)
+  state.suggestionGroups = suggestTasks(state, today)
+  drawHeader(page, entries, today)
+  page.querySelector('#td-list').innerHTML = listHTML(state, entries, today)
+  page.querySelector('#td-suggest').innerHTML = suggestionsHTML(state, today)
+  page.querySelector('#td-done').innerHTML = doneHTML(state)
+}
+
+/* --- Eventi: si ascoltano una volta sola sui riquadri, che non vengono ricreati --- */
+
+function bindCompose(page, state) {
+  const compose = page.querySelector('#td-compose')
+  const syncDates = () =>
+    compose
+      .querySelectorAll('[data-quick]')
+      .forEach((b) => b.classList.toggle('active', b.dataset.quick === state.draft.due_date))
+
+  compose.addEventListener('input', (e) => {
+    const { name, value } = e.target
+    state.draft[name] = value
+    if (name === 'due_date') syncDates()
+    if (name === 'subject_id') {
+      state.draft.program_item_id = ''
+      const topic = compose.querySelector('[name="program_item_id"]')
+      topic.disabled = !value
+      topic.innerHTML = topicOptions(state.items, value, '')
     }
   })
 
-  body.querySelector('#td-sort').addEventListener('change', (e) => {
-    state.sort = e.target.value
-    draw(status, body, state)
-  })
-  body.querySelector('#td-f-subj').addEventListener('change', (e) => {
-    state.filterSubject = e.target.value
-    draw(status, body, state)
-  })
-  body.querySelector('#td-f-pri').addEventListener('change', (e) => {
-    state.filterPriority = e.target.value
-    draw(status, body, state)
-  })
-  body.querySelector('#td-f-status').addEventListener('change', (e) => {
-    state.filterStatus = e.target.value
-    draw(status, body, state)
-  })
-  body.querySelector('#td-f-due').addEventListener('change', (e) => {
-    state.filterDue = e.target.value
-    draw(status, body, state)
+  compose.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-quick]')
+    if (!btn) return
+    state.draft.due_date = btn.dataset.quick
+    compose.querySelector('[name="due_date"]').value = btn.dataset.quick
+    syncDates()
   })
 
-  body.querySelectorAll('[data-task-done]').forEach((cb) =>
-    cb.addEventListener('change', async () => {
-      const id = cb.dataset.taskDone
-      const isDone = cb.checked
-      const task = state.tasks.find((t) => t.id === id)
-      try {
-        await updateTask(id, { is_done: isDone })
-        for (const s of task?.task_subitems || []) {
-          if (s.is_done !== isDone) await updateTaskSubitem(s.id, { is_done: isDone })
-        }
-        await reload(state)
-        updateStatus(status, state)
-        draw(status, body, state)
-      } catch (err) {
-        state.error = 'Errore: ' + err.message
-        draw(status, body, state)
-      }
-    })
-  )
+  compose.addEventListener('submit', async (e) => {
+    e.preventDefault()
+    const d = state.draft
+    const title = d.title.trim()
+    if (!title) return
+    const button = compose.querySelector('[type="submit"]')
+    button.disabled = true
+    const ok = await run(page, state, () =>
+      addTask({
+        title,
+        subject_id: d.subject_id || null,
+        program_item_id: d.program_item_id || null,
+        priority: d.priority,
+        due_date: d.due_date || null,
+        estimated_hours: parseFloat(d.estimated_hours) || 0,
+      })
+    )
+    button.disabled = false
+    if (!ok) return
+    state.draft = emptyDraft()
+    drawCompose(page, state)
+    compose.querySelector('[name="title"]').focus()
+  })
+}
 
-  body.querySelectorAll('[data-task-title]').forEach((inp) =>
-    inp.addEventListener('change', async () => {
-      const title = inp.value.trim()
-      if (!title) return
-      try {
-        await updateTask(inp.dataset.taskTitle, { title })
-      } catch (err) {
-        state.error = 'Errore: ' + err.message
-        draw(status, body, state)
-      }
-    })
-  )
+function bindSuggestions(page, state) {
+  page.querySelector('#td-suggest').addEventListener('click', (e) => {
+    const btn = e.target.closest('button')
+    if (!btn) return
+    const { sugSubject } = btn.closest('[data-sug-subject]').dataset
+    if ('sugMore' in btn.dataset) {
+      if (!state.moreSuggestions.delete(sugSubject)) state.moreSuggestions.add(sugSubject)
+      draw(page, state)
+      return
+    }
+    const group = state.suggestionGroups.find((g) => g.subject.id === sugSubject)
+    const s = group.suggestions[btn.dataset.sug]
+    state.draft = { ...emptyDraft(), title: s.title, subject_id: sugSubject, program_item_id: s.itemId || '' }
+    drawCompose(page, state)
+    const compose = page.querySelector('#td-compose')
+    compose.querySelector('[name="title"]').focus({ preventScroll: true })
+    compose.scrollIntoView({ block: 'center' })
+  })
+}
 
-  body.querySelectorAll('[data-task-pri]').forEach((sel) =>
-    sel.addEventListener('change', async () => {
-      try {
-        await updateTask(sel.dataset.taskPri, { priority: sel.value })
-        await reload(state)
-        draw(status, body, state)
-      } catch (err) {
-        state.error = 'Errore: ' + err.message
-        draw(status, body, state)
-      }
-    })
-  )
+async function setTaskDone(task, isDone) {
+  await updateTask(task.id, { is_done: isDone })
+  for (const s of task.task_subitems || []) {
+    if (s.is_done !== isDone) await updateTaskSubitem(s.id, { is_done: isDone })
+  }
+}
 
-  body.querySelectorAll('[data-task-due]').forEach((inp) =>
-    inp.addEventListener('change', async () => {
-      try {
-        await updateTask(inp.dataset.taskDue, { due_date: inp.value || null })
-        await reload(state)
-        draw(status, body, state)
-      } catch (err) {
-        state.error = 'Errore: ' + err.message
-        draw(status, body, state)
-      }
-    })
-  )
+function fieldPatch(field, value) {
+  if (field === 'estimated_hours') return { estimated_hours: parseFloat(value) || 0 }
+  if (field === 'subject_id') return { subject_id: value || null, program_item_id: null }
+  return { [field]: value || null }
+}
 
-  body.querySelectorAll('[data-task-hours]').forEach((inp) =>
-    inp.addEventListener('change', async () => {
-      try {
-        await updateTask(inp.dataset.taskHours, { estimated_hours: parseFloat(inp.value) || 0 })
-        await reload(state)
-        updateStatus(status, state)
-        draw(status, body, state)
-      } catch (err) {
-        state.error = 'Errore: ' + err.message
-        draw(status, body, state)
-      }
-    })
-  )
+function bindTasks(page, state) {
+  const list = page.querySelector('#td-list')
+  const done = page.querySelector('#td-done')
+  const taskOf = (el) => state.tasks.find((t) => t.id === el.closest('[data-task]')?.dataset.task)
+  const act = (action) => run(page, state, action)
 
-  body.querySelectorAll('[data-task-del]').forEach((btn) =>
-    btn.addEventListener('click', async () => {
-      if (!confirm('Eliminare questa attività?')) return
-      try {
-        await deleteTask(btn.dataset.taskDel)
-        await reload(state)
-        updateStatus(status, state)
-        draw(status, body, state)
-      } catch (err) {
-        state.error = 'Errore: ' + err.message
-        draw(status, body, state)
-      }
-    })
-  )
+  const removeTask = (task) => {
+    if (confirm(`Eliminare «${task.title}»?`)) act(() => deleteTask(task.id))
+  }
 
-  body.querySelectorAll('[data-add-sub]').forEach((f) =>
-    f.addEventListener('submit', async (e) => {
-      e.preventDefault()
-      const title = f.title.value.trim()
-      if (!title) return
-      const taskId = f.dataset.addSub
-      const task = state.tasks.find((t) => t.id === taskId)
-      try {
-        await addTaskSubitem(taskId, {
-          title,
-          position: (task?.task_subitems || []).length,
-        })
-        await updateTask(taskId, { is_done: false })
-        await reload(state)
-        updateStatus(status, state)
-        draw(status, body, state)
-      } catch (err) {
-        state.error = 'Errore: ' + err.message
-        draw(status, body, state)
-      }
-    })
-  )
+  const moveLateToToday = () => {
+    const today = todayISO()
+    const late = state.tasks.filter(
+      (t) =>
+        !t.is_done &&
+        t.due_date &&
+        t.due_date < today &&
+        (state.filterSubject === 'all' || (t.subject_id || 'none') === state.filterSubject)
+    )
+    act(() => Promise.all(late.map((t) => updateTask(t.id, { due_date: today }))))
+  }
 
-  body.querySelectorAll('[data-sub-done]').forEach((cb) =>
-    cb.addEventListener('change', async () => {
-      const subId = cb.dataset.subDone
-      const taskId = cb.dataset.taskId
-      const task = state.tasks.find((t) => t.id === taskId)
-      try {
-        await updateTaskSubitem(subId, { is_done: cb.checked })
-        const allDone = (task?.task_subitems || []).every((s) =>
-          s.id === subId ? cb.checked : s.is_done
-        )
-        await updateTask(taskId, { is_done: allDone })
-        await reload(state)
-        updateStatus(status, state)
-        draw(status, body, state)
-      } catch (err) {
-        state.error = 'Errore: ' + err.message
-        draw(status, body, state)
-      }
-    })
-  )
+  list.addEventListener('click', (e) => {
+    const btn = e.target.closest('button')
+    if (!btn) return
+    const task = taskOf(btn)
+    const { group, filter, quick, subDel } = btn.dataset
+    if (group) {
+      state.groupBy = group
+      saveView(state)
+      draw(page, state)
+    } else if (filter) {
+      state.filterSubject = filter
+      draw(page, state)
+    } else if ('toggle' in btn.dataset) {
+      state.openId = state.openId === task.id ? null : task.id
+      draw(page, state)
+      list.querySelector(`[data-task="${task.id}"] .td-text`)?.focus({ preventScroll: true })
+    } else if (quick !== undefined) {
+      act(() => updateTask(task.id, { due_date: quick || null }))
+    } else if ('moveToday' in btn.dataset) {
+      act(() => updateTask(task.id, { due_date: todayISO() }))
+    } else if ('moveAll' in btn.dataset) {
+      moveLateToToday()
+    } else if (subDel) {
+      act(() => deleteTaskSubitem(subDel))
+    } else if ('taskDel' in btn.dataset) {
+      removeTask(task)
+    }
+  })
 
-  body.querySelectorAll('[data-sub-title]').forEach((inp) =>
-    inp.addEventListener('change', async () => {
-      const title = inp.value.trim()
-      if (!title) return
-      try {
-        await updateTaskSubitem(inp.dataset.subTitle, { title })
-      } catch (err) {
-        state.error = 'Errore: ' + err.message
-        draw(status, body, state)
-      }
-    })
-  )
+  list.addEventListener('change', (e) => {
+    const el = e.target
+    const task = taskOf(el)
+    const { field, subDone, subTitle } = el.dataset
+    if ('others' in el.dataset) {
+      state.showOthers = el.checked
+      saveView(state)
+      draw(page, state)
+    } else if ('taskDone' in el.dataset) {
+      act(() => setTaskDone(task, el.checked))
+    } else if (field) {
+      const value = el.value.trim()
+      if (field === 'title' && !value) el.value = task.title
+      else act(() => updateTask(task.id, fieldPatch(field, value)))
+    } else if (subDone) {
+      const { checked } = el
+      const allDone = task.task_subitems.every((s) => (s.id === subDone ? checked : s.is_done))
+      act(async () => {
+        await updateTaskSubitem(subDone, { is_done: checked })
+        if (allDone !== task.is_done) await updateTask(task.id, { is_done: allDone })
+      })
+    } else if (subTitle) {
+      const title = el.value.trim()
+      if (title) act(() => updateTaskSubitem(subTitle, { title }))
+      else el.value = task.task_subitems.find((s) => s.id === subTitle).title
+    }
+  })
 
-  body.querySelectorAll('[data-sub-del]').forEach((btn) =>
-    btn.addEventListener('click', async () => {
-      try {
-        await deleteTaskSubitem(btn.dataset.subDel)
-        await reload(state)
-        updateStatus(status, state)
-        draw(status, body, state)
-      } catch (err) {
-        state.error = 'Errore: ' + err.message
-        draw(status, body, state)
-      }
-    })
+  list.addEventListener('submit', async (e) => {
+    e.preventDefault()
+    const task = taskOf(e.target)
+    const title = e.target.elements.title.value.trim()
+    if (!title) return
+    const position = Math.max(-1, ...(task.task_subitems || []).map((s) => s.position)) + 1
+    if (await act(() => addTaskSubitem(task.id, { title, position }))) {
+      list.querySelector(`[data-task="${task.id}"] [data-add-sub] input`)?.focus()
+    }
+  })
+
+  done.addEventListener('change', (e) => {
+    const task = taskOf(e.target)
+    if (task) act(() => setTaskDone(task, e.target.checked))
+  })
+  done.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-task-del]')
+    if (btn) removeTask(taskOf(btn))
+  })
+  // "toggle" non risale il DOM: va ascoltato in cattura
+  done.addEventListener(
+    'toggle',
+    (e) => {
+      state.showDone = e.target.open
+    },
+    true
   )
 }

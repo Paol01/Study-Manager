@@ -33,6 +33,7 @@ import {
   createAnnotationDraft,
   annotationEditFormHTML,
   bindAnnotationEditForm,
+  splitInlineList,
 } from '../../utils/annotations.js'
 import { renderCalendar } from '../calendar/calendar.js'
 import { applyTheme, getSavedTheme } from '../../utils/theme.js'
@@ -725,22 +726,12 @@ function renderUpcomingOverview(root, state) {
   `
 }
 
-// Mostra su righe separate gli elenchi scritti di seguito ("- Uno - Due"). Va a capo solo
-// prima di una parola con la maiuscola, per non spezzare formule come "a - b".
-function splitInlineList(text) {
-  const value = String(text || '')
-  return /^\s*- /.test(value) ? value.replace(/[ \t]+- +(?=\p{Lu}\p{L})/gu, '\n- ') : value
-}
-
 function renderHomeAnnotations(root, state) {
   const el = root.querySelector('#home-annotations')
   if (!el) return
 
-  const visible = state.annotations.filter(
-    (a) => !(a.program_item_id && a.content?.startsWith('• '))
-  )
-  const openDeepen = visible.filter((a) => a.kind === 'deepen' && !a.is_resolved)
-  const recent = visible.filter((a) => !(a.kind === 'deepen' && !a.is_resolved)).slice(0, 5)
+  const openDeepen = state.annotations.filter((a) => a.kind === 'deepen' && !a.is_resolved)
+  const recent = state.annotations.filter((a) => !(a.kind === 'deepen' && !a.is_resolved)).slice(0, 5)
 
   el.innerHTML = `
     <div class="home-ov-head home-ann-head">
@@ -1095,9 +1086,7 @@ function renderDayDetail(root, state) {
   const today = todayISO()
   const meta = getDayMeta(iso, state)
 
-  const dayAnnotations = meta.annotations.filter(
-    (a) => !(a.program_item_id && a.content?.startsWith('• '))
-  )
+  const dayAnnotations = meta.annotations
   const overdueReviewsForToday =
     iso === today ? state.reviews.filter((r) => r.status === 'pending' && r.due_date < today) : []
   const allDayReviews = [...overdueReviewsForToday, ...meta.reviews]

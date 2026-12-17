@@ -5,6 +5,15 @@ import { toISO } from './dates.js'
 // (stato degli argomenti, sessioni, voti, annotazioni, esami), senza salvare nulla.
 
 export const MAX_REVIEWS_PER_DAY = 4
+
+export const RATINGS = [
+  { value: 1, label: 'Difficile' },
+  { value: 2, label: 'Da rivedere' },
+  { value: 3, label: 'Discreto' },
+  { value: 4, label: 'Buono' },
+  { value: 5, label: 'Ottimo' },
+]
+
 const MAX_INTERVAL = 90
 
 // Giorni dopo i quali la memoria stimata scende al 90%, se non ci sono ancora ripassi
@@ -51,6 +60,25 @@ export function nextInterval({ rating, gapDays, intervals, examDays = null }) {
   days = Math.min(days, MAX_INTERVAL)
   if (examDays != null && examDays > 0) days = Math.min(days, Math.floor(examDays / 2))
   return Math.max(1, days)
+}
+
+// Data del prossimo ripasso per un voto, con il motivo da mostrare
+export function planNextReview({ review, rating, index, load, examDate, intervals, today }) {
+  const last = index.reviewsOf(review.program_item_id).at(-1)
+  const gapDays = daysBetween(last?.date || localDate(review.created_at), today)
+  const examDays = examDate ? daysBetween(today, examDate) : null
+  const free = nextInterval({ rating, gapDays, intervals })
+  const planned = nextInterval({ rating, gapDays, intervals, examDays })
+  const date = balancedDate(today, planned, load)
+  const why =
+    planned < free
+      ? `ravvicinato per l’esame tra ${examDays} g`
+      : rating <= 2
+        ? 'lo rivedi presto'
+        : planned > intervals.high
+          ? 'lo ricordi bene, quindi l’intervallo si allunga'
+          : ''
+  return { date, days: daysBetween(today, date), why }
 }
 
 // Se l'intervallo è di almeno 4 giorni, sposta di un giorno per evitare giornate troppo piene
