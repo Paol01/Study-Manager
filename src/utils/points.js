@@ -2,24 +2,8 @@ import { buildTree } from './calculations.js'
 import { esc } from './html.js'
 
 // Voci degli elenchi del programma (definizioni, proprietà, funzioni… di un argomento).
-// Nel database stanno nella tabella "annotations", riconoscibili dal prefisso, ma non sono
-// annotazioni: services/database.js le tiene separate e il resto dell'app non vede il prefisso.
-
-export const POINT_PREFIX = '• '
-
-export function isPointRow(row) {
-  return row.kind === 'general' && !!row.program_item_id && !!row.content?.startsWith(POINT_PREFIX)
-}
-
-export function toPoint(row) {
-  return {
-    id: row.id,
-    subject_id: row.subject_id,
-    item_id: row.program_item_id,
-    text: row.content.slice(POINT_PREFIX.length),
-    is_known: row.is_resolved,
-  }
-}
+// Stanno nella tabella "program_points"; services/database.js le restituisce come
+// { id, item_id, text, is_known }, già nell'ordine dell'elenco.
 
 // Un testo incollato diventa una voce per riga, senza trattini, punti o numeri iniziali
 export function splitPoints(text) {

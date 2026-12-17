@@ -386,7 +386,7 @@ function moveToProgram(page, state, ann) {
   const preview = points.map((p) => `• ${p}`).join('\n')
   if (!confirm(`Spostare nell’elenco di «${item.title}»?\n\n${preview}\n\nL’annotazione verrà tolta da qui.`)) return
   run(page, state, async () => {
-    await addProgramPoints(item.subject_id, item.id, points)
+    await addProgramPoints(item.id, points)
     await deleteAnnotation(ann.id)
   })
 }
