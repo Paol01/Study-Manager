@@ -388,6 +388,8 @@ export async function exportAllData() {
     'calendar_events',
     'daily_activities',
     'daily_activity_logs',
+    'gym_exercises',
+    'gym_sets',
     'settings',
   ]
   const result = {}
@@ -452,6 +454,8 @@ export async function importBackupData(backup) {
     ['calendar_events', 'id'],
     ['daily_activities', 'id'],
     ['daily_activity_logs', 'id'],
+    ['gym_exercises', 'id'],
+    ['gym_sets', 'id'],
     ['settings', 'user_id'],
   ]
   const restored = {}
@@ -819,4 +823,50 @@ export async function setDailyActivityLog(activityId, logDate, isDone) {
       .select()
       .single()
   )
+}
+/* --- Palestra --- */
+
+export async function listGymExercises() {
+  return check(
+    await supabase
+      .from('gym_exercises')
+      .select('id,name,muscle,notes,position,created_at')
+      .order('position')
+      .order('created_at')
+  )
+}
+
+export async function addGymExercise(exercise) {
+  return check(await supabase.from('gym_exercises').insert(exercise).select().single())
+}
+
+export async function updateGymExercise(id, patch) {
+  return check(await supabase.from('gym_exercises').update(patch).eq('id', id).select().single())
+}
+
+export async function deleteGymExercise(id) {
+  check(await supabase.from('gym_exercises').delete().eq('id', id))
+}
+
+export async function listGymSets() {
+  return check(
+    await supabase
+      .from('gym_sets')
+      .select('id,exercise_id,performed_on,weight_kg,reps,position,created_at')
+      .order('performed_on', { ascending: false })
+      .order('position')
+      .order('created_at')
+  )
+}
+
+export async function addGymSet(set) {
+  return check(await supabase.from('gym_sets').insert(set).select().single())
+}
+
+export async function updateGymSet(id, patch) {
+  return check(await supabase.from('gym_sets').update(patch).eq('id', id).select().single())
+}
+
+export async function deleteGymSet(id) {
+  check(await supabase.from('gym_sets').delete().eq('id', id))
 }

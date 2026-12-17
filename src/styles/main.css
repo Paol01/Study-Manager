@@ -385,6 +385,7 @@ button:disabled { opacity: 0.6; cursor: default; }
   .ex-page,
   .ann-page,
   .da-page,
+  .gym-page,
   .set-page,
   .ses-page { padding: 12px 16px 20px; }
   .bento-daily-list,
@@ -2246,3 +2247,72 @@ a.st-focus-item:hover {
 .st-da-num { font-variant-numeric: tabular-nums; padding-left: 8px !important; padding-right: 8px !important; }
 .st-da-pct { font-weight: 800; }
 .st-da-foot-cell { font-size: 0.72rem; font-variant-numeric: tabular-nums; }
+/* --- Palestra --- */
+.gym-page { max-width: 1560px; width: 100%; padding: 12px 28px 28px; }
+.gym-page .card + .card { margin-top: 0; }
+.gym-page h2 { margin: 0 0 10px; font-size: 1rem; }
+.gym-page h3 { margin: 12px 0 6px; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+.gym-page select, .gym-page input { width: auto; }
+.gym-date-nav { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+.gym-date-nav .day-mini-btn { margin-left: 0; }
+.gym-date-nav input[type='date'] { flex: none; padding: 6px 10px; font-size: 0.88rem; }
+.gym-day-title { text-transform: capitalize; }
+.gym-set-form, .gym-ex-form, .gym-ex-edit { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.gym-set-form select { flex: 1 1 200px; min-width: 0; }
+.gym-ex-form input[type='text'], .gym-ex-edit input[type='text'] { flex: 1 1 180px; min-width: 0; }
+.gym-num { display: inline-flex; align-items: center; gap: 4px; font-size: 0.82rem; color: var(--muted); }
+.gym-num input { width: 78px; flex: none; text-align: right; font-variant-numeric: tabular-nums; }
+.gym-hint { margin: 8px 0 0; font-size: 0.82rem; }
+.gym-empty { margin: 12px 0 0; }
+.gym-day-list { list-style: none; margin: 14px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.gym-day-item {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 10px 12px; background: var(--card-elevated);
+  border: 1px solid var(--border); border-left: 4px solid var(--home-accent); border-radius: 10px;
+}
+.gym-ex-name { background: none; border: 0; padding: 0; color: var(--text); font: inherit; font-weight: 700; cursor: pointer; }
+.gym-ex-name:hover { text-decoration: underline; }
+.gym-sets { display: flex; flex-wrap: wrap; gap: 6px; flex-basis: 100%; }
+.gym-set {
+  display: inline-flex; align-items: center; gap: 5px; padding: 3px 4px 3px 4px;
+  border: 1px solid var(--border); border-radius: 999px; font-size: 0.84rem; font-variant-numeric: tabular-nums;
+}
+.gym-set-n {
+  display: inline-grid; place-items: center; width: 19px; height: 19px; border-radius: 50%;
+  background: var(--border); font-size: 0.7rem; color: var(--muted);
+}
+.gym-set-del { background: none; border: 0; padding: 0 5px; color: var(--muted); font-size: 1rem; line-height: 1; cursor: pointer; }
+.gym-set-del:hover { color: #ff6b5e; }
+.gym-history { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.gym-history-row {
+  width: 100%; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; text-align: left;
+  background: none; border: 1px solid transparent; border-radius: 10px; padding: 7px 10px; color: var(--text); font: inherit; cursor: pointer;
+}
+.gym-history-row:hover, .gym-history-row.active { background: var(--card-elevated); border-color: var(--border); }
+.gym-history-date { font-weight: 600; text-transform: capitalize; min-width: 150px; }
+.gym-history-row .muted { flex: 1 1 120px; font-size: 0.84rem; }
+.gym-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.gym-card-head h2 { margin: 0; }
+.gym-toggle { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; padding: 2px; }
+.gym-toggle button { background: none; border: 0; border-radius: 999px; padding: 4px 10px; font-size: 0.78rem; color: var(--muted); cursor: pointer; }
+.gym-toggle button.active { background: var(--card-elevated); color: var(--text); font-weight: 700; }
+.gym-chart-wrap { position: relative; margin-top: 10px; }
+.gym-chart { display: block; width: 100%; height: auto; overflow: visible; }
+.gym-grid { stroke: var(--border); stroke-width: 1; }
+.gym-axis { fill: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.gym-line { fill: none; stroke: var(--home-accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.gym-dot { fill: var(--home-accent); }
+.gym-hit { fill: transparent; cursor: pointer; }
+.gym-pt.hover .gym-dot { r: 6.5; }
+.gym-tip {
+  position: absolute; transform: translate(-50%, calc(-100% - 12px)); pointer-events: none; white-space: nowrap;
+  background: var(--card-elevated); border: 1px solid var(--border); border-radius: 8px; padding: 6px 9px;
+  font-size: 0.78rem; line-height: 1.4; color: var(--text); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25); z-index: 2;
+}
+.gym-chart-foot { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 8px; font-size: 0.86rem; }
+.gym-note { margin: 6px 0 0; font-size: 0.78rem; }
+.gym-ex-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.gym-ex-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--border); }
+.gym-ex-row:last-child { border-bottom: 0; }
+.gym-ex-actions { display: flex; gap: 4px; flex: none; }
+.gym-ex-form { margin-bottom: 4px; }
