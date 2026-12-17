@@ -50,7 +50,7 @@ export function nextExamBySubject(exams, today) {
 
 // Voto -> giorni al prossimo ripasso. L'intervallo cresce a ogni ripasso riuscito e, se c'è
 // un esame, non supera metà del tempo che manca: i ripassi si infittiscono avvicinandosi.
-export function nextInterval({ rating, gapDays, intervals, examDays = null }) {
+function nextInterval({ rating, gapDays, intervals, examDays = null }) {
   let days
   if (rating <= 2) days = intervals.low
   else {
@@ -82,7 +82,7 @@ export function planNextReview({ review, rating, index, load, examDate, interval
 }
 
 // Se l'intervallo è di almeno 4 giorni, sposta di un giorno per evitare giornate troppo piene
-export function balancedDate(today, days, load) {
+function balancedDate(today, days, load) {
   const target = shiftISO(today, days)
   if (days < 4) return target
   return [target, shiftISO(target, -1), shiftISO(target, 1)].reduce((best, iso) =>
