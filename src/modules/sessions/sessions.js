@@ -165,7 +165,7 @@ export async function renderSessions(root) {
         <section class="card bento-hero ses-hero">
           <div class="bento-hero-inner">
             <div class="bento-hero-left">
-              <div class="bento-date-badge ses-hero-badge">SESS<span>IONI</span></div>
+              <div class="bento-date-badge ses-hero-badge">Sessioni</div>
               <div class="bento-hero-sub">
                 <span id="ses-status" class="muted">Caricamento…</span>
               </div>

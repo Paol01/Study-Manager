@@ -42,7 +42,7 @@ export async function renderAnnotations(root) {
         <section class="card bento-hero ann-hero">
           <div class="bento-hero-inner">
             <div class="bento-hero-left">
-              <div class="bento-date-badge ann-hero-badge">ANNO<span>TAZIONI</span></div>
+              <div class="bento-date-badge ann-hero-badge">Annotazioni</div>
               <div class="bento-hero-sub">
                 <span id="ann-status" class="muted">Caricamento…</span>
               </div>
