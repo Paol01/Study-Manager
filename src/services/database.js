@@ -68,16 +68,6 @@ export async function listItems(subjectId) {
   )
 }
 
-export async function listItemsForSubjects(ids) {
-  if (!ids.length) return []
-  return check(
-    await supabase
-      .from('program_items')
-      .select('id,subject_id,parent_id,status,completion_pct')
-      .in('subject_id', ids)
-  )
-}
-
 export async function listFullItemsForSubjects(ids) {
   if (!ids.length) return []
   return check(
@@ -573,6 +563,40 @@ export async function maybeGenerateFirstReview(programItemId, itemStatus, lowInt
   })
   await updateReviewSelection(sel.id, { first_review_generated: true })
   return created
+}
+
+// Mette più argomenti nei ripassi in una volta sola. La selezione nasce già come avviata:
+// se l'inserimento dei ripassi fallisce, l'argomento resta riprogrammabile a mano senza doppioni.
+export async function startReviews(rows) {
+  if (!rows.length) return []
+  const selections = check(
+    await supabase
+      .from('review_selections')
+      .upsert(
+        rows.map((r) => ({
+          program_item_id: r.program_item_id,
+          review_type: r.review_type,
+          first_review_generated: true,
+        })),
+        { onConflict: 'program_item_id' }
+      )
+      .select('id,program_item_id')
+  )
+  const idByItem = new Map(selections.map((x) => [x.program_item_id, x.id]))
+  return check(
+    await supabase
+      .from('reviews')
+      .insert(
+        rows.map((r) => ({
+          selection_id: idByItem.get(r.program_item_id),
+          program_item_id: r.program_item_id,
+          review_type: r.review_type,
+          due_date: r.due_date,
+          status: 'pending',
+        }))
+      )
+      .select()
+  )
 }
 
 /* --- Annotazioni --- */

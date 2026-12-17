@@ -202,6 +202,7 @@ function draw(status, body, session, state) {
 
     <section class="card">
       <h2>Ripassi e obiettivo giornaliero</h2>
+      <p class="muted">I giorni qui sotto sono la base: con voti buoni l’intervallo si allunga a ogni ripasso, mentre vicino all’esame si accorcia.</p>
       <form id="set-pref-form" class="stack">
         <div class="set-pref-grid">
           <label class="ex-date-field">
