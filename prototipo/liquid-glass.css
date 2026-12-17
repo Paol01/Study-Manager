@@ -5,9 +5,8 @@
 */
 
 /* ---------- Sfondo: macchie di colore morbide dietro al vetro ---------- */
-html.liquid-glass body {
-  background: #06060a;
-}
+/* Versione scelta: sfondo scuro come ora, niente macchie di colore */
+.lg-backdrop { display: none; }
 .lg-backdrop {
   position: fixed;
   inset: 0;
@@ -45,7 +44,7 @@ html.liquid-glass body {
 
 /* ---------- Riquadri principali: vetro ---------- */
 html.liquid-glass {
-  --lg-tint: rgba(14, 14, 22, 0.26);
+  --lg-tint: rgba(14, 14, 20, 0.55);
   --lg-rim: linear-gradient(
     140deg,
     rgba(255, 255, 255, 0.62) 0%,
