@@ -26,6 +26,11 @@ const NAV_SECTIONS = [
   { id: 'statistiche', label: 'Statistiche', color: '#fbfb9c' },
 ]
 
+const ICON_ATTRS =
+  'viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"'
+const ICON_SETTINGS = `<svg ${ICON_ATTRS}><path d="M4 6h8M16 6h4M4 12h2M10 12h10M4 18h10M18 18h2"/><circle cx="14" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="16" cy="18" r="2"/></svg>`
+const ICON_LOGOUT = `<svg ${ICON_ATTRS}><path d="M9 4H5v16h4M15 8l4 4-4 4M19 12H9"/></svg>`
+
 const app = document.getElementById('app')
 applyTheme(getSavedTheme())
 
@@ -70,8 +75,8 @@ function renderNavbar(navbar, activePage) {
       </nav>
 
       <div class="bento-controls">
-        <a href="#impostazioni" class="bento-nav-item${current === 'impostazioni' ? ' active' : ''}">Impostazioni</a>
-        <button type="button" id="global-logout" class="ghost">Esci</button>
+        <a href="#impostazioni" class="bento-icon-btn${current === 'impostazioni' ? ' active' : ''}" title="Impostazioni" aria-label="Impostazioni">${ICON_SETTINGS}</a>
+        <button type="button" id="global-logout" class="bento-icon-btn" title="Esci" aria-label="Esci">${ICON_LOGOUT}</button>
       </div>
     </div>
   `
