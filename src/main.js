@@ -2,18 +2,23 @@ import './styles/main.css'
 import { applyTheme, getSavedTheme } from './utils/theme.js'
 import { onAuthChange, signOut } from './services/auth.js'
 import { renderLogin } from './modules/auth/login.js'
-import { renderHome } from './modules/home/home.js'
-import { renderProgram } from './modules/program/program.js'
-import { renderTimetable } from './modules/timetable/timetable.js'
-import { renderExams } from './modules/exams/exams.js'
-import { renderSessions } from './modules/sessions/sessions.js'
-import { renderSettings } from './modules/settings/settings.js'
-import { renderTodos } from './modules/todos/todos.js'
-import { renderReviews } from './modules/reviews/reviews.js'
-import { renderAnnotations } from './modules/annotations/annotations.js'
-import { renderStatistics } from './modules/statistics/statistics.js'
-import { renderDailyActivities } from './modules/daily/daily.js'
-import { renderGym } from './modules/gym/gym.js'
+import { esc } from './utils/html.js'
+
+// Ogni pagina è un file a parte che il browser scarica la prima volta che la si apre
+const PAGES = {
+  home: () => import('./modules/home/home.js').then((m) => m.renderHome),
+  orario: () => import('./modules/timetable/timetable.js').then((m) => m.renderTimetable),
+  programma: () => import('./modules/program/program.js').then((m) => m.renderProgram),
+  sessioni: () => import('./modules/sessions/sessions.js').then((m) => m.renderSessions),
+  'cose-da-fare': () => import('./modules/todos/todos.js').then((m) => m.renderTodos),
+  ripassi: () => import('./modules/reviews/reviews.js').then((m) => m.renderReviews),
+  esami: () => import('./modules/exams/exams.js').then((m) => m.renderExams),
+  annotazioni: () => import('./modules/annotations/annotations.js').then((m) => m.renderAnnotations),
+  statistiche: () => import('./modules/statistics/statistics.js').then((m) => m.renderStatistics),
+  'attivita-giornaliere': () => import('./modules/daily/daily.js').then((m) => m.renderDailyActivities),
+  impostazioni: () => import('./modules/settings/settings.js').then((m) => m.renderSettings),
+  palestra: () => import('./modules/gym/gym.js').then((m) => m.renderGym),
+}
 
 const NAV_SECTIONS = [
   { id: 'home', label: 'Home', color: 'var(--home-accent)' },
@@ -39,6 +44,8 @@ applyTheme(getSavedTheme())
 let session = null
 let rendered = false
 let navbarObserver = null
+let routeCount = 0
+const loadedPages = new Set()
 
 function syncNavbarHeight(navbar) {
   if (!navbar) return
@@ -94,18 +101,27 @@ function route() {
   const activePage = NAV_SECTIONS.some((s) => s.id === page) || page === 'impostazioni' || page === 'palestra' ? page : 'home'
   renderNavbar(navbar, activePage)
 
-  if (page === 'orario') renderTimetable(view)
-  else if (page === 'esami') renderExams(view)
-  else if (page === 'sessioni') renderSessions(view)
-  else if (page === 'cose-da-fare') renderTodos(view)
-  else if (page === 'ripassi') renderReviews(view)
-  else if (page === 'annotazioni') renderAnnotations(view)
-  else if (page === 'statistiche') renderStatistics(view)
-  else if (page === 'attivita-giornaliere') renderDailyActivities(view)
-  else if (page === 'impostazioni') renderSettings(view, session)
-  else if (page === 'palestra') renderGym(view)
-  else if (page === 'programma') renderProgram(view, id || null)
-  else renderHome(view, session)
+  const key = PAGES[page] ? page : 'home'
+  const routeId = ++routeCount
+  if (!loadedPages.has(key)) view.innerHTML = '<p class="muted page-loading">Caricamento…</p>'
+  PAGES[key]()
+    .then((render) => {
+      loadedPages.add(key)
+      // se nel frattempo si è cambiata pagina, questa non va più disegnata
+      if (routeId !== routeCount) return
+      if (key === 'programma') render(view, id || null)
+      else if (key === 'home' || key === 'impostazioni') render(view, session)
+      else render(view)
+    })
+    .catch((err) => {
+      if (routeId !== routeCount) return
+      // dopo un nuovo deploy i vecchi file delle pagine non esistono più: ricarica il sito
+      view.innerHTML = `<p class="muted page-loading">Impossibile aprire la pagina (${esc(err.message || String(err))}). <a href="" id="page-reload">Ricarica</a></p>`
+      view.querySelector('#page-reload').addEventListener('click', (e) => {
+        e.preventDefault()
+        location.reload()
+      })
+    })
 }
 
 onAuthChange((s) => {

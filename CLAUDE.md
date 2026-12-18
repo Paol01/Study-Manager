@@ -27,7 +27,7 @@ Non ci sono test né formatter. Per verificare una modifica usa la skill `verifi
 
 ## Architettura
 
-**Entry point e routing** — `src/main.js` ascolta `onAuthChange` di Supabase. Senza sessione mostra il login; con la sessione crea la shell (`#app-navbar` + `#app-view`) e instrada in base a `location.hash` (`#pagina` o `#pagina/id`, es. `#programma/<subjectId>`). Per aggiungere una sezione bisogna toccare due punti: l'array `NAV_SECTIONS` (voce di menu e colore) e la catena `if/else` in `route()`. Alcune rotte (`#impostazioni`, `#attivita-giornaliere`) non hanno una voce in `NAV_SECTIONS`.
+**Entry point e routing** — `src/main.js` ascolta `onAuthChange` di Supabase. Senza sessione mostra il login; con la sessione crea la shell (`#app-navbar` + `#app-view`) e instrada in base a `location.hash` (`#pagina` o `#pagina/id`, es. `#programma/<subjectId>`). Ogni pagina si carica con un `import()` dinamico dall'oggetto `PAGES` (rotta → funzione di render), così Vite la mette in un file a parte. Per aggiungere una sezione bisogna toccare `PAGES`, l'array `NAV_SECTIONS` (voce di menu e colore) e, se il render vuole argomenti diversi da `view`, il ramo in `route()`. Alcune rotte (`#impostazioni`, `#attivita-giornaliere`, `#palestra`) non hanno una voce in `NAV_SECTIONS`: `#impostazioni` e `#palestra` hanno un pulsantino nella navbar.
 
 **Moduli pagina** — `src/modules/<sezione>/<sezione>.js` esporta una funzione `renderXxx(root, ...)` asincrona che:
 1. scrive l'HTML scheletro in `root.innerHTML` (topbar + `#xx-status` "Caricamento…" + corpo);

@@ -87,9 +87,9 @@ function draw(status, body, state) {
 
 ## 4. Rotta: `src/main.js`
 
-1. Import di `renderXxx`.
+1. Voce in `PAGES`: `'<id>': () => import('./modules/<sezione>/<sezione>.js').then((m) => m.renderXxx)` (niente import statico: ogni pagina è un file a parte).
 2. Voce in `NAV_SECTIONS` (`id`, `label`, `color`), se deve stare nel menu.
-3. Ramo `else if (page === '<id>') renderXxx(view)` in `route()`, prima dell'`else` finale.
+3. Se `renderXxx` vuole argomenti oltre a `view`, aggiungi il caso in `route()` dove chiama `render`.
 
 ## 5. Stili: `src/styles/main.css`
 
