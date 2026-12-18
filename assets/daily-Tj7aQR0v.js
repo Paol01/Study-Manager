@@ -1,4 +1,4 @@
-import{$ as e,C as t,Q as n,a as r,mt as i,vt as a}from"./database-CWiHRr35.js";import{a as o,c as s,d as c,i as l,l as u,n as d,o as f,r as p,s as m,t as h,u as g}from"./daily-CSBfg5bG.js";import{r as _,t as v}from"./confirm-BGGY-SRR.js";import{t as y}from"./index-BA5UHQA8.js";var b=[`domenica`,`lunedì`,`martedì`,`mercoledì`,`giovedì`,`venerdì`,`sabato`];function x(e){let[t,n,r]=e.split(`-`).map(Number);return`${b[new Date(t,n-1,r,12,0,0).getDay()]} ${r} ${_[n-1].toLowerCase()} ${t}`}function S(e,t=`days`){let n=new Set(u(e));return`
+import{$ as e,C as t,Q as n,a as r,mt as i,vt as a}from"./database-BuMwV5mp.js";import{a as o,c as s,d as c,i as l,l as u,n as d,o as f,r as p,s as m,t as h,u as g}from"./daily-CtuV7hqu.js";import{r as _,t as v}from"./confirm-B9wn4p7d.js";import{t as y}from"./index-Cp9ify6C.js";var b=[`domenica`,`lunedì`,`martedì`,`mercoledì`,`giovedì`,`venerdì`,`sabato`];function x(e){let[t,n,r]=e.split(`-`).map(Number);return`${b[new Date(t,n-1,r,12,0,0).getDay()]} ${r} ${_[n-1].toLowerCase()} ${t}`}function S(e,t=`days`){let n=new Set(u(e));return`
     <div class="da-days-picker">
       ${d.map((e,r)=>`
         <label class="da-day-pill">
