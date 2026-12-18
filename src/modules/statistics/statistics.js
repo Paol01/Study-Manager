@@ -25,6 +25,7 @@ import {
 } from '../../utils/daily.js'
 import { MESI, toISO } from '../../utils/dates.js'
 import { esc } from '../../utils/html.js'
+import { showAlert } from '../../utils/confirm.js'
 
 const PERIODS = [
   { id: 'day', label: 'Oggi' },
@@ -1094,7 +1095,7 @@ function draw(status, contextEl, periodsSlot, body, state) {
         state.dailyLogMap = buildLogMap(state.dailyLogs)
         redrawPreservingTableScroll()
       } catch (err) {
-        alert('Errore: ' + err.message)
+        showAlert('Errore: ' + err.message)
       }
     })
   )
@@ -1131,7 +1132,7 @@ function draw(status, contextEl, periodsSlot, body, state) {
       state.dailyActivities = await listDailyActivities()
       redrawPreservingTableScroll()
     } catch (err) {
-      alert('Errore: ' + err.message)
+      showAlert('Errore: ' + err.message)
     }
   })
 }

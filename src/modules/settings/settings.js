@@ -399,6 +399,8 @@ function draw(status, body, session, state) {
       a.download = `study-manager-backup-${toISO(d.getFullYear(), d.getMonth(), d.getDate())}.json`
       a.click()
       URL.revokeObjectURL(url)
+      // la home usa questa data per ricordare di rifare il backup
+      localStorage.setItem('sm-last-backup', payload.exported_at)
       state.msg = 'Backup esportato.'
       draw(status, body, session, state)
     } catch (err) {

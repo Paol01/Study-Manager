@@ -35,7 +35,7 @@ import {
 import { renderCalendar } from '../calendar/calendar.js'
 import { parsePeriod } from '../calendar/periods.js'
 import { applyTheme, getSavedTheme } from '../../utils/theme.js'
-import { askConfirm } from '../../utils/confirm.js'
+import { askConfirm, showAlert } from '../../utils/confirm.js'
 
 const WEEKDAYS_IT = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato']
 
@@ -95,6 +95,7 @@ export async function renderHome(root, session) {
               <span><strong>0</strong> sessioni</span>
             </div>
           </div>
+          <div id="home-notice" class="home-notice" hidden></div>
         </section>
 
         <div class="bento-main-split">
@@ -148,6 +149,9 @@ export async function renderHome(root, session) {
 
 async function loadAll(root, state) {
   const userId = state.session.user.id
+  // se una lista non si carica la pagina resta usabile, ma lo segnaliamo invece di mostrarla vuota
+  let failed = 0
+  const soft = (p, fallback) => p.catch(() => (failed++, fallback))
   const [
     profile,
     year,
@@ -163,19 +167,19 @@ async function loadAll(root, state) {
     dailyActivities,
     dailyLogs,
   ] = await Promise.all([
-    getProfile(userId).catch(() => null),
-    getCurrentYear().catch(() => null),
-    listAllSubjects().catch(() => []),
-    listAllProgramItems().catch(() => []),
-    listExams().catch(() => []),
-    listStudySessions().catch(() => []),
-    listTasks().catch(() => []),
-    listReviews().catch(() => []),
-    listAnnotations().catch(() => []),
-    listCalendarEvents().catch(() => []),
-    listAllTimetableBlocks().catch(() => []),
-    listDailyActivities().catch(() => []),
-    listDailyActivityLogs().catch(() => []),
+    soft(getProfile(userId), null),
+    soft(getCurrentYear(), null),
+    soft(listAllSubjects(), []),
+    soft(listAllProgramItems(), []),
+    soft(listExams(), []),
+    soft(listStudySessions(), []),
+    soft(listTasks(), []),
+    soft(listReviews(), []),
+    soft(listAnnotations(), []),
+    soft(listCalendarEvents(), []),
+    soft(listAllTimetableBlocks(), []),
+    soft(listDailyActivities(), []),
+    soft(listDailyActivityLogs(), []),
   ])
 
   if (!root.querySelector('#calendar')) return
@@ -183,6 +187,8 @@ async function loadAll(root, state) {
   if (profile?.display_name) {
     root.querySelector('#user-name').textContent = profile.display_name
   }
+
+  renderHomeNotice(root, state, failed)
 
   state.year = year
   state.semesters = year ? await listSemesters(year.id).catch(() => []) : []
@@ -232,6 +238,32 @@ async function loadAll(root, state) {
   }
 
   renderDayDetail(root, state)
+}
+
+const BACKUP_KEY = 'sm-last-backup'
+const BACKUP_DAYS = 14
+
+// Avviso in cima alla home: dati non caricati oppure backup vecchio
+function renderHomeNotice(root, state, failed) {
+  const el = root.querySelector('#home-notice')
+  if (!el) return
+  if (failed) {
+    el.hidden = false
+    el.innerHTML = `<span>⚠️ Alcuni dati non si sono caricati: controlla la connessione.</span>
+      <button type="button" class="ghost" id="home-retry">Riprova</button>`
+    el.querySelector('#home-retry').addEventListener('click', () => loadAll(root, state))
+    return
+  }
+  const last = localStorage.getItem(BACKUP_KEY)
+  const days = last ? Math.floor((Date.now() - new Date(last).getTime()) / 86400000) : null
+  if (days !== null && days < BACKUP_DAYS) {
+    el.hidden = true
+    el.innerHTML = ''
+    return
+  }
+  el.hidden = false
+  el.innerHTML = `<span>💾 ${days === null ? 'Da questo dispositivo non hai ancora fatto un backup.' : `L’ultimo backup è di ${days} giorni fa.`}</span>
+    <a href="#impostazioni" class="home-notice-link">Fai un backup</a>`
 }
 
 function getDayMeta(iso, state) {
@@ -433,7 +465,7 @@ function renderHomeDaily(root, state) {
         await setDailyActivityLog(cb.dataset.homeDaily, today, cb.checked)
         await loadAll(root, state)
       } catch (err) {
-        alert('Errore: ' + err.message)
+        showAlert('Errore: ' + err.message)
       }
     })
   )
@@ -654,7 +686,7 @@ function renderHomeAnnotations(root, state) {
         await updateAnnotation(btn.dataset.homeResolve, { is_resolved: true })
         await loadAll(root, state)
       } catch (err) {
-        alert('Errore: ' + err.message)
+        showAlert('Errore: ' + err.message)
       }
     })
   )
@@ -685,7 +717,7 @@ function renderHomeAnnotations(root, state) {
           state.editingAnn = null
           await loadAll(root, state)
         } catch (err) {
-          alert('Errore: ' + err.message)
+          showAlert('Errore: ' + err.message)
         }
       },
     })
@@ -984,7 +1016,7 @@ function renderDayDetail(root, state) {
         await setDailyActivityLog(cb.dataset.dayDailyAct, iso, cb.checked)
         await loadAll(root, state)
       } catch (err) {
-        alert('Errore: ' + err.message)
+        showAlert('Errore: ' + err.message)
       }
     })
   )
@@ -1001,7 +1033,7 @@ function renderDayDetail(root, state) {
         }
         await loadAll(root, state)
       } catch (err) {
-        alert('Errore: ' + err.message)
+        showAlert('Errore: ' + err.message)
       }
     })
   )
@@ -1014,7 +1046,7 @@ function renderDayDetail(root, state) {
         })
         await loadAll(root, state)
       } catch (err) {
-        alert('Errore: ' + err.message)
+        showAlert('Errore: ' + err.message)
       }
     })
   )
@@ -1045,7 +1077,7 @@ function renderDayDetail(root, state) {
           state.editingAnn = null
           await loadAll(root, state)
         } catch (err) {
-          alert('Errore: ' + err.message)
+          showAlert('Errore: ' + err.message)
         }
       },
     })
@@ -1059,7 +1091,7 @@ function renderDayDetail(root, state) {
         if (state.editingAnn?.id === btn.dataset.dayDelAnn) state.editingAnn = null
         await loadAll(root, state)
       } catch (err) {
-        alert('Errore: ' + err.message)
+        showAlert('Errore: ' + err.message)
       }
     })
   )
@@ -1090,7 +1122,7 @@ function renderDayDetail(root, state) {
       })
       await loadAll(root, state)
     } catch (err) {
-      alert('Errore: ' + err.message)
+      showAlert('Errore: ' + err.message)
     }
   })
 }

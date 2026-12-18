@@ -14,6 +14,7 @@ import {
   deletePeriod,
   removeDay,
 } from './periods.js'
+import { showAlert } from '../../utils/confirm.js'
 
 const DRAFT_ID = 'draft'
 const OUTLINE_OUT = 3 // distanza del contorno dalle celle
@@ -258,7 +259,7 @@ export function renderCalendar(
       const run = await onChange(action)
       undo = { text, run }
     } catch (err) {
-      alert('Errore: ' + err.message)
+      showAlert('Errore: ' + err.message)
     }
     drawDayPeriods()
   }
@@ -540,7 +541,7 @@ export function renderCalendar(
       try {
         await onChange(run)
       } catch (err) {
-        alert('Errore: ' + err.message)
+        showAlert('Errore: ' + err.message)
       }
       drawDayPeriods()
       return
