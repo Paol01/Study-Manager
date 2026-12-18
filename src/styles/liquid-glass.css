@@ -12,9 +12,9 @@ html.liquid-glass body::before {
   z-index: -1;
   pointer-events: none;
   background:
-    radial-gradient(38vmax 30vmax at 18% 22%, color-mix(in srgb, var(--home-accent) 42%, transparent), transparent 70%),
-    radial-gradient(34vmax 28vmax at 82% 70%, color-mix(in srgb, var(--home-accent) 26%, transparent), transparent 70%),
-    radial-gradient(26vmax 22vmax at 60% 12%, rgba(255, 255, 255, 0.07), transparent 70%);
+    radial-gradient(38vmax 30vmax at 18% 22%, color-mix(in srgb, var(--home-accent) 16%, transparent), transparent 70%),
+    radial-gradient(34vmax 28vmax at 82% 70%, color-mix(in srgb, var(--home-accent) 9%, transparent), transparent 70%),
+    radial-gradient(26vmax 22vmax at 60% 12%, rgba(255, 255, 255, 0.04), transparent 70%);
   animation: lg-drift 40s ease-in-out infinite alternate;
 }
 @keyframes lg-drift {
