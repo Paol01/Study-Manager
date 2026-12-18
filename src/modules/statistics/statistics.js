@@ -827,18 +827,18 @@ function draw(status, contextEl, periodsSlot, body, state) {
   // Argomenti difficili (valutazione <= 2 in sessioni o ripassi)
   const difficultItemMap = new Map()
   for (const s of allCompletedSessions) {
-    if (s.comprehension_rating != null && s.comprehension_rating <= 2) {
-      for (const si of s.session_items || []) {
-        if (si.program_items?.title) {
-          const sid = s.subject_id || ''
-          difficultItemMap.set(si.program_item_id, {
-            title: si.program_items.title,
-            subject: s.subjects?.name || subjectMap.get(sid)?.name || '',
-            subjectId: sid,
-            color: s.subjects?.color || subjectMap.get(sid)?.color || '#ff6b5e',
-            reason: `Comprensione ${s.comprehension_rating}/5`,
-          })
-        }
+    for (const si of s.session_items || []) {
+      // Voto dell'argomento se c'è, altrimenti quello della sessione (sessioni vecchie)
+      const rating = si.rating ?? s.comprehension_rating
+      if (rating != null && rating <= 2 && si.program_items?.title) {
+        const sid = s.subject_id || ''
+        difficultItemMap.set(si.program_item_id, {
+          title: si.program_items.title,
+          subject: s.subjects?.name || subjectMap.get(sid)?.name || '',
+          subjectId: sid,
+          color: s.subjects?.color || subjectMap.get(sid)?.color || '#ff6b5e',
+          reason: `Comprensione ${rating}/5`,
+        })
       }
     }
   }

@@ -235,13 +235,15 @@ export async function updateStudySession(id, patch, itemIds = null) {
   return updated
 }
 
+// Ogni voce può essere l'id dell'argomento oppure { id, rating } con il voto dato in sessione
 export async function setSessionItems(sessionId, itemIds) {
   check(await supabase.from('session_items').delete().eq('session_id', sessionId))
   if (!itemIds.length) return
-  const rows = itemIds.map((program_item_id) => ({
-    session_id: sessionId,
-    program_item_id,
-  }))
+  const rows = itemIds.map((entry) =>
+    typeof entry === 'string'
+      ? { session_id: sessionId, program_item_id: entry }
+      : { session_id: sessionId, program_item_id: entry.id, rating: entry.rating ?? null }
+  )
   check(await supabase.from('session_items').insert(rows))
 }
 

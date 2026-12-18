@@ -31,6 +31,23 @@ export function leafPct(item) {
   return STATUSES.find((s) => s.id === item.status)?.pct ?? 0
 }
 
+// Voto di una sessione (1–5) → nuovo avanzamento di un argomento senza figli.
+// Il voto vale voto × 20%; l'avanzamento sale soltanto, quindi restituisce null
+// se l'argomento è già allo stesso livello o più avanti.
+export function progressFromRating(item, rating) {
+  if (!rating) return null
+  const pct = Math.max(1, Math.min(5, rating)) * 20
+  if (pct <= leafPct(item)) return null
+  if (pct === 100) {
+    return { status: item.status === 'mastered' ? 'mastered' : 'studied', completion_pct: null }
+  }
+  const reached = ['studied', 'to_consolidate', 'mastered'].includes(item.status)
+  let status = item.status
+  if (rating === 4 && !reached) status = 'to_consolidate'
+  else if (item.status === 'not_started') status = 'in_progress'
+  return { status, completion_pct: pct }
+}
+
 function leaves(node) {
   return node.children.length ? node.children.flatMap(leaves) : [node]
 }

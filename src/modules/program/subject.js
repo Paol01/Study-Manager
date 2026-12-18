@@ -162,7 +162,7 @@ function rowHTML(n, ctx, depth = 0) {
           ${
             isGroup
               ? ciambellinaSVG(pct)
-              : `${n.completion_pct != null ? `<span class="sub-pct" title="Percentuale impostata a mano">${pct}%</span>` : ''}
+              : `${n.completion_pct != null ? `<span class="sub-pct" title="Percentuale impostata a mano o dal voto di una sessione">${pct}%</span>` : ''}
                 <select class="sub-status-select" data-status="${n.id}" style="--sc:${pctColor(pct)}" aria-label="Stato di ${esc(n.title)}">${statusOptions(n.status)}</select>`
           }
           ${
