@@ -1,5 +1,6 @@
 import './styles/main.css'
-import { applyTheme, getSavedTheme } from './utils/theme.js'
+import './styles/liquid-glass.css'
+import { applyTheme, getSavedTheme, applyGlass, getSavedGlass } from './utils/theme.js'
 import { onAuthChange, signOut } from './services/auth.js'
 import { renderLogin } from './modules/auth/login.js'
 import { esc } from './utils/html.js'
@@ -40,6 +41,7 @@ const ICON_LOGOUT = `<svg ${ICON_ATTRS}><path d="M9 4H5v16h4M15 8l4 4-4 4M19 12H
 
 const app = document.getElementById('app')
 applyTheme(getSavedTheme())
+applyGlass(getSavedGlass())
 
 let session = null
 let rendered = false

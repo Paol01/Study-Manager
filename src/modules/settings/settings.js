@@ -18,7 +18,7 @@ import {
 } from '../../services/database.js'
 import { toISO } from '../../utils/dates.js'
 import { esc } from '../../utils/html.js'
-import { THEMES, getSavedTheme, applyTheme } from '../../utils/theme.js'
+import { THEMES, getSavedTheme, applyTheme, getSavedGlass, applyGlass } from '../../utils/theme.js'
 import { askConfirm } from '../../utils/confirm.js'
 
 export async function renderSettings(root, session) {
@@ -133,6 +133,10 @@ function draw(status, body, session, state) {
             (t) => `<option value="${t.id}" ${t.id === getSavedTheme() ? 'selected' : ''}>${t.label}</option>`
           ).join('')}
         </select>
+      </div>
+      <div class="set-row">
+        <label for="set-glass" class="muted">Effetto vetro (liquid glass)</label>
+        <input type="checkbox" id="set-glass" ${getSavedGlass() ? 'checked' : ''} />
       </div>
     </section>
     <section class="card">
@@ -264,6 +268,10 @@ function draw(status, body, session, state) {
 
   body.querySelector('#set-theme-select').addEventListener('change', (e) => {
     applyTheme(e.target.value)
+  })
+
+  body.querySelector('#set-glass').addEventListener('change', (e) => {
+    applyGlass(e.target.checked)
   })
 
   body.querySelector('#set-profile-form').addEventListener('submit', async (e) => {
