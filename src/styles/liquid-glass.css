@@ -4,7 +4,7 @@
   I selettori usano :where() per non superare la specificità delle regole esistenti.
   Dietro al vetro c'è una luce morbida del solo colore del tema, così la trasparenza si vede.
 */
-/* ---------- Luce dietro al vetro: due aloni lenti del colore del tema ---------- */
+/* ---------- Luce dietro al vetro: due aloni fermi del colore del tema (niente animazione: il vetro sfocato costa meno) ---------- */
 html.liquid-glass body::before {
   content: '';
   position: fixed;
@@ -15,16 +15,7 @@ html.liquid-glass body::before {
     radial-gradient(38vmax 30vmax at 18% 22%, color-mix(in srgb, var(--home-accent) 16%, transparent), transparent 70%),
     radial-gradient(34vmax 28vmax at 82% 70%, color-mix(in srgb, var(--home-accent) 9%, transparent), transparent 70%),
     radial-gradient(26vmax 22vmax at 60% 12%, rgba(255, 255, 255, 0.04), transparent 70%);
-  animation: lg-drift 40s ease-in-out infinite alternate;
 }
-@keyframes lg-drift {
-  from { transform: translate3d(0, 0, 0); }
-  to { transform: translate3d(4vw, 3vh, 0); }
-}
-@media (prefers-reduced-motion: reduce) {
-  html.liquid-glass body::before { animation: none; }
-}
-
 /* ---------- Riquadri principali: vetro ---------- */
 html.liquid-glass {
   --lg-tint: rgba(16, 16, 24, 0.34);
