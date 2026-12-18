@@ -9,7 +9,12 @@ import {
   listTasks,
   updateTask,
   updateTaskSubitem,
+  updateItem,
+  getReviewIntervals,
+  maybeGenerateFirstReview,
+  REVIEW_ELIGIBLE_STATUSES,
 } from '../../services/database.js'
+import { progressFromRating } from '../../utils/calculations.js'
 import { MESI, toISO } from '../../utils/dates.js'
 import { esc } from '../../utils/html.js'
 import { askConfirm } from '../../utils/confirm.js'
@@ -205,6 +210,25 @@ export async function renderSessions(root) {
   }
 }
 
+// Fa salire l'avanzamento degli argomenti votati nella sessione e, se un argomento
+// diventa "studiato", crea il suo primo ripasso come fa il cambio di stato nel programma
+async function applySessionProgress(items, itemRows) {
+  const byId = new Map(items.map((i) => [i.id, i]))
+  const parents = new Set(items.map((i) => i.parent_id).filter(Boolean))
+  const changes = itemRows
+    .filter((r) => byId.has(r.id) && !parents.has(r.id))
+    .map((r) => ({ id: r.id, patch: progressFromRating(byId.get(r.id), r.rating) }))
+    .filter((c) => c.patch)
+  if (!changes.length) return
+  const intervals = await getReviewIntervals().catch(() => ({ low: 1 }))
+  for (const { id, patch } of changes) {
+    await updateItem(id, patch)
+    if (REVIEW_ELIGIBLE_STATUSES.has(patch.status)) {
+      await maybeGenerateFirstReview(id, patch.status, intervals.low).catch(() => null)
+    }
+  }
+}
+
 async function reloadData(state) {
   const [subjects, items, exams, sessions, tasks] = await Promise.all([
     listAllSubjects(),
@@ -365,6 +389,7 @@ function renderActiveSectionHTML(state) {
   const computedMins = Math.max(1, Math.round(elapsedMs(active) / 60000))
   const subjId = active.subjectId || ''
   const subjItems = state.items.filter((i) => i.subject_id === subjId)
+  const parentIds = new Set(subjItems.map((i) => i.parent_id).filter(Boolean))
 
   return `
     <section class="card ses-summary-card">
@@ -386,7 +411,7 @@ function renderActiveSectionHTML(state) {
           </label>
           <label class="ses-inline-field">
             <span class="muted">Comprensione (1–5)</span>
-            <select name="comprehension_rating">
+            <select name="comprehension_rating" id="ses-sum-rating">
               <option value="">—</option>
               ${[1, 2, 3, 4, 5].map((n) => `<option value="${n}">${n} / 5</option>`).join('')}
             </select>
@@ -397,17 +422,26 @@ function renderActiveSectionHTML(state) {
           ${
             subjItems.length
               ? `<div class="ses-checklist">
-                   <span class="muted">Argomenti trattati:</span>
+                   <span class="muted">Argomenti trattati e voto di quanto ti sono venuti bene:</span>
                    <div class="ses-chips">
                      ${subjItems
-                       .map(
-                         (it) => `
-                       <label class="ses-chip">
-                         <input type="checkbox" name="item_id" value="${it.id}" ${(active.itemIds || []).includes(it.id) ? 'checked' : ''} />
+                       .map((it) => {
+                         const isGroup = parentIds.has(it.id)
+                         return `
+                       <label class="ses-chip${isGroup ? ' ses-chip-group' : ''}">
+                         <input type="checkbox" name="item_id" value="${it.id}" data-parent="${it.parent_id || ''}" ${(active.itemIds || []).includes(it.id) ? 'checked' : ''} />
                          <span>${esc(it.title)}</span>
+                         ${
+                           isGroup
+                             ? ''
+                             : `<select class="ses-chip-rate" data-item-rating="${it.id}" aria-label="Voto per ${esc(it.title)}">
+                                  <option value="">—</option>
+                                  ${[1, 2, 3, 4, 5].map((n) => `<option value="${n}">${n}</option>`).join('')}
+                                </select>`
+                         }
                        </label>
                      `
-                       )
+                       })
                        .join('')}
                    </div>
                  </div>`
@@ -743,12 +777,39 @@ function draw(status, heroStats, body, state) {
     draw(status, heroStats, body, state)
   })
 
-  body.querySelector('#ses-summary-form')?.addEventListener('submit', async (e) => {
+  // Riepilogo: spuntare un capitolo spunta (o toglie) anche i suoi sottoargomenti
+  const summaryForm = body.querySelector('#ses-summary-form')
+  summaryForm?.addEventListener('change', (e) => {
+    const t = e.target
+    if (t.name === 'item_id') {
+      const boxes = [...summaryForm.querySelectorAll('[name="item_id"]')]
+      const mark = (parentId) => {
+        for (const b of boxes) {
+          if (b.dataset.parent !== parentId) continue
+          b.checked = t.checked
+          mark(b.value)
+        }
+      }
+      mark(t.value)
+    } else if (t.id === 'ses-sum-rating') {
+      // Il voto della sessione fa da valore di partenza per i voti non toccati a mano
+      summaryForm.querySelectorAll('[data-item-rating]').forEach((sel) => {
+        if (!sel.dataset.touched) sel.value = t.value
+      })
+    } else if (t.dataset.itemRating) {
+      t.dataset.touched = '1'
+    }
+  })
+
+  summaryForm?.addEventListener('submit', async (e) => {
     e.preventDefault()
     const f = e.target
-    const itemIds = [...f.querySelectorAll('[name="item_id"]:checked')].map((x) => x.value)
-    const activityTypes = [...f.querySelectorAll('[name="activity_type"]:checked')].map((x) => x.value)
     const ratingVal = f.comprehension_rating.value ? Number(f.comprehension_rating.value) : null
+    const itemRows = [...f.querySelectorAll('[name="item_id"]:checked')].map((x) => {
+      const sel = f.querySelector(`[data-item-rating="${x.value}"]`)
+      return { id: x.value, rating: sel?.value ? Number(sel.value) : ratingVal }
+    })
+    const activityTypes = [...f.querySelectorAll('[name="activity_type"]:checked')].map((x) => x.value)
     const patch = {
       subject_id: f.subject_id.value || null,
       mode: state.active.mode,
@@ -764,10 +825,11 @@ function draw(status, heroStats, body, state) {
     }
     try {
       if (state.active.plannedId) {
-        await updateStudySession(state.active.plannedId, patch, itemIds)
+        await updateStudySession(state.active.plannedId, patch, itemRows)
       } else {
-        await addStudySession(patch, itemIds)
+        await addStudySession(patch, itemRows)
       }
+      await applySessionProgress(state.items, itemRows)
       const doneTaskIds = [...f.querySelectorAll('[name="done_task_id"]:checked')].map((x) => x.value)
       for (const taskId of doneTaskIds) {
         await updateTask(taskId, { is_done: true })

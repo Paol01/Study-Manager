@@ -1451,6 +1451,15 @@ textarea {
   color: var(--text);
 }
 .ses-chip input { flex: none; width: 15px; height: 15px; margin: 0; padding: 0; accent-color: var(--home-accent); }
+.ses-chip-group { font-weight: 600; }
+.ses-chip-rate {
+  width: auto;
+  min-width: 0;
+  padding: 1px 4px;
+  font-size: 0.78rem;
+  border-radius: 8px;
+}
+.ses-chip:not(:has(input:checked)) .ses-chip-rate { display: none; }
 
 .ses-timer-card {
   text-align: center;

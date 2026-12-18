@@ -103,13 +103,11 @@ export function buildTopicIndex({ items, sessions, reviews, annotations }) {
   const sessionsByItem = new Map()
   for (const s of sessions) {
     if (s.status !== 'completed') continue
-    const entry = {
-      date: localDate(s.ended_at || s.started_at || s.created_at),
-      rating: s.comprehension_rating,
-    }
+    const date = localDate(s.ended_at || s.started_at || s.created_at)
     for (const si of s.session_items || []) {
       const list = sessionsByItem.get(si.program_item_id) || []
-      list.push(entry)
+      // Voto dell'argomento se c'è, altrimenti quello della sessione (sessioni vecchie)
+      list.push({ date, rating: si.rating ?? s.comprehension_rating })
       sessionsByItem.set(si.program_item_id, list)
     }
   }
