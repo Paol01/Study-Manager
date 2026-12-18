@@ -37,6 +37,7 @@ import {
 } from '../../utils/reviews.js'
 import { esc } from '../../utils/html.js'
 import { groupPoints, pointsUnder, recallHTML } from '../../utils/points.js'
+import { askConfirm } from '../../utils/confirm.js'
 
 const REVIEW_TYPES = [
   { id: 'theory', label: 'Ripasso teorico', short: 'Teoria' },
@@ -675,8 +676,8 @@ function draw(root, body, state) {
   )
 
   body.querySelectorAll('[data-sel-del]').forEach((btn) =>
-    btn.addEventListener('click', () => {
-      if (!confirm('Rimuovere questo argomento dalla selezione dei ripassi?')) return
+    btn.addEventListener('click', async () => {
+      if (!await askConfirm('Rimuovere questo argomento dalla selezione dei ripassi?')) return
       run(() => deleteReviewSelectionByItem(btn.dataset.selDel))
     })
   )
@@ -694,8 +695,8 @@ function draw(root, body, state) {
   )
 
   body.querySelectorAll('[data-rev-del]').forEach((btn) =>
-    btn.addEventListener('click', () => {
-      if (!confirm('Eliminare questo ripasso? L’argomento resterà senza ripassi in programma.')) return
+    btn.addEventListener('click', async () => {
+      if (!await askConfirm('Eliminare questo ripasso? L’argomento resterà senza ripassi in programma.')) return
       run(() => deleteReview(btn.dataset.revDel))
     })
   )

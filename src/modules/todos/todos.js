@@ -19,6 +19,7 @@ import { esc } from '../../utils/html.js'
 import { subjectOptions, topicOptions } from '../../utils/options.js'
 import { daysBetween } from '../../utils/reviews.js'
 import { BUCKETS, PRIORITIES, agendaEntries, bucketOf, compareEntries, suggestTasks } from '../../utils/todos.js'
+import { askConfirm } from '../../utils/confirm.js'
 
 const VIEW_KEY = 'sm-todos-view'
 const SUGGESTIONS_VISIBLE = 3
@@ -571,8 +572,8 @@ function bindTasks(page, state) {
   const taskOf = (el) => state.tasks.find((t) => t.id === el.closest('[data-task]')?.dataset.task)
   const act = (action) => run(page, state, action)
 
-  const removeTask = (task) => {
-    if (confirm(`Eliminare «${task.title}»?`)) act(() => deleteTask(task.id))
+  const removeTask = async (task) => {
+    if (await askConfirm(`Eliminare «${task.title}»?`)) act(() => deleteTask(task.id))
   }
 
   const moveLateToToday = () => {

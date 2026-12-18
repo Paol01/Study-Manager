@@ -35,6 +35,7 @@ import {
 import { renderCalendar } from '../calendar/calendar.js'
 import { parsePeriod } from '../calendar/periods.js'
 import { applyTheme, getSavedTheme } from '../../utils/theme.js'
+import { askConfirm } from '../../utils/confirm.js'
 
 const WEEKDAYS_IT = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato']
 
@@ -1052,7 +1053,7 @@ function renderDayDetail(root, state) {
 
   el.querySelectorAll('[data-day-del-ann]').forEach((btn) =>
     btn.addEventListener('click', async () => {
-      if (!confirm('Eliminare questa annotazione?')) return
+      if (!await askConfirm('Eliminare questa annotazione?')) return
       try {
         await deleteAnnotation(btn.dataset.dayDelAnn)
         if (state.editingAnn?.id === btn.dataset.dayDelAnn) state.editingAnn = null

@@ -19,6 +19,7 @@ import {
 import { toISO } from '../../utils/dates.js'
 import { esc } from '../../utils/html.js'
 import { THEMES, getSavedTheme, applyTheme } from '../../utils/theme.js'
+import { askConfirm } from '../../utils/confirm.js'
 
 export async function renderSettings(root, session) {
   root.innerHTML = `
@@ -302,7 +303,7 @@ function draw(status, body, session, state) {
 
   body.querySelectorAll('[data-year-del]').forEach((btn) =>
     btn.addEventListener('click', async () => {
-      if (!confirm('Eliminare questo anno accademico e i relativi semestri/materie?')) return
+      if (!await askConfirm('Eliminare questo anno accademico e i relativi semestri/materie?')) return
       try {
         await deleteAcademicYear(btn.dataset.yearDel)
         await refresh(status, body, session)
@@ -409,7 +410,7 @@ function draw(status, body, session, state) {
   body.querySelector('#set-import').addEventListener('change', async (e) => {
     const file = e.target.files?.[0]
     if (!file) return
-    if (!confirm('Ripristinare i dati dal file selezionato? I record con lo stesso ID verranno aggiornati.')) {
+    if (!await askConfirm('Ripristinare i dati dal file selezionato? I record con lo stesso ID verranno aggiornati.')) {
       e.target.value = ''
       return
     }

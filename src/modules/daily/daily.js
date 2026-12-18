@@ -21,6 +21,7 @@ import {
 } from '../../utils/daily.js'
 import { MESI } from '../../utils/dates.js'
 import { esc } from '../../utils/html.js'
+import { askConfirm } from '../../utils/confirm.js'
 
 const WEEKDAYS_IT = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato']
 
@@ -464,7 +465,7 @@ function draw(status, body, state) {
 
   body.querySelectorAll('[data-da-del]').forEach((btn) =>
     btn.addEventListener('click', async () => {
-      if (!confirm('Eliminare questa attività giornaliera e tutto il suo storico?')) return
+      if (!await askConfirm('Eliminare questa attività giornaliera e tutto il suo storico?')) return
       state.error = ''
       try {
         await deleteDailyActivity(btn.dataset.daDel)

@@ -21,6 +21,7 @@ import {
   bindAnnotationEditForm,
   splitInlineList,
 } from '../../utils/annotations.js'
+import { askConfirm } from '../../utils/confirm.js'
 
 const TYPE_FILTERS = [
   { id: 'all', label: 'Tutte' },
@@ -343,7 +344,7 @@ function bindList(page, state) {
     draw(page, state)
   })
 
-  list.addEventListener('click', (e) => {
+  list.addEventListener('click', async (e) => {
     const btn = e.target.closest('button')
     if (!btn) return
     const { type, subject } = btn.dataset
@@ -362,7 +363,7 @@ function bindList(page, state) {
       draw(page, state)
       list.querySelector('#ann-edit-form textarea')?.focus()
     } else if ('delete' in btn.dataset) {
-      if (confirm('Eliminare questa annotazione?')) run(page, state, () => deleteAnnotation(ann.id))
+      if (await askConfirm('Eliminare questa annotazione?')) run(page, state, () => deleteAnnotation(ann.id))
     } else if ('toProgram' in btn.dataset) {
       moveToProgram(page, state, ann)
     }
@@ -379,12 +380,12 @@ function bindList(page, state) {
 }
 
 // Trasforma un'annotazione nelle voci dell'elenco del suo argomento
-function moveToProgram(page, state, ann) {
+async function moveToProgram(page, state, ann) {
   const points = splitPoints(splitInlineList(ann.content))
   const item = state.items.find((i) => i.id === ann.program_item_id)
   if (!points.length || !item) return
   const preview = points.map((p) => `• ${p}`).join('\n')
-  if (!confirm(`Spostare nell’elenco di «${item.title}»?\n\n${preview}\n\nL’annotazione verrà tolta da qui.`)) return
+  if (!await askConfirm(`Spostare nell’elenco di «${item.title}»?\n\n${preview}\n\nL’annotazione verrà tolta da qui.`)) return
   run(page, state, async () => {
     await addProgramPoints(item.id, points)
     await deleteAnnotation(ann.id)

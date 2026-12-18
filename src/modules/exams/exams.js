@@ -28,6 +28,7 @@ import {
   weightedAverage,
 } from '../../utils/exams.js'
 import { esc } from '../../utils/html.js'
+import { askConfirm } from '../../utils/confirm.js'
 
 const EXAM_STATUSES = [
   { id: 'upcoming', label: 'Da sostenere' },
@@ -598,8 +599,8 @@ function bindEvents(root, body, state) {
   )
 
   body.querySelectorAll('[data-exam-del]').forEach((btn) =>
-    btn.addEventListener('click', () => {
-      if (!confirm('Eliminare questo esame e tutti i suoi appelli?')) return
+    btn.addEventListener('click', async () => {
+      if (!await askConfirm('Eliminare questo esame e tutti i suoi appelli?')) return
       run(() => deleteExam(btn.dataset.examDel))
     })
   )
@@ -613,8 +614,8 @@ function bindEvents(root, body, state) {
   )
 
   body.querySelectorAll('[data-appt-del]').forEach((btn) =>
-    btn.addEventListener('click', () => {
-      if (!confirm('Eliminare questo appello?')) return
+    btn.addEventListener('click', async () => {
+      if (!await askConfirm('Eliminare questo appello?')) return
       run(() => deleteExamAppointment(btn.dataset.apptDel))
     })
   )

@@ -22,6 +22,7 @@ import { EXERCISE_GUIDES, REGION_LABELS, findGuide, guideRegions } from '../../u
 
 const MUSCLES_KEY = 'sm-gym-muscles'
 import { bodyMapSVG } from './body-map.js'
+import { askConfirm } from '../../utils/confirm.js'
 
 const WEEKDAYS_IT = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato']
 
@@ -608,12 +609,12 @@ function draw(status, body, state) {
     })
   )
   body.querySelectorAll('[data-del-ex]').forEach((btn) =>
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', async () => {
       const ex = state.exercises.find((x) => x.id === btn.dataset.delEx)
       if (!ex) return
       const n = state.sets.filter((s) => s.exercise_id === ex.id).length
       const msg = n ? `Eliminare «${ex.name}» e le sue ${n} serie registrate?` : `Eliminare «${ex.name}»?`
-      if (!confirm(msg)) return
+      if (!await askConfirm(msg)) return
       act(async () => {
         await deleteGymExercise(ex.id)
         state.exercises = state.exercises.filter((x) => x.id !== ex.id)

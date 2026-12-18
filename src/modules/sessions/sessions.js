@@ -12,6 +12,7 @@ import {
 } from '../../services/database.js'
 import { MESI, toISO } from '../../utils/dates.js'
 import { esc } from '../../utils/html.js'
+import { askConfirm } from '../../utils/confirm.js'
 
 const TIMER_KEY = 'sm-active-session'
 
@@ -710,8 +711,8 @@ function draw(status, heroStats, body, state) {
     draw(status, heroStats, body, state)
   })
 
-  body.querySelector('#ses-cancel')?.addEventListener('click', () => {
-    if (!confirm('Annullare la sessione in corso?')) return
+  body.querySelector('#ses-cancel')?.addEventListener('click', async () => {
+    if (!await askConfirm('Annullare la sessione in corso?')) return
     state.active = null
     saveActiveTimer(null)
     draw(status, heroStats, body, state)
@@ -735,8 +736,8 @@ function draw(status, heroStats, body, state) {
     draw(status, heroStats, body, state)
   })
 
-  body.querySelector('#ses-discard')?.addEventListener('click', () => {
-    if (!confirm('Scartare la sessione senza salvarla?')) return
+  body.querySelector('#ses-discard')?.addEventListener('click', async () => {
+    if (!await askConfirm('Scartare la sessione senza salvarla?')) return
     state.active = null
     saveActiveTimer(null)
     draw(status, heroStats, body, state)
@@ -882,7 +883,7 @@ function draw(status, heroStats, body, state) {
   body.querySelectorAll('[data-plan-del], [data-arch-del]').forEach((btn) =>
     btn.addEventListener('click', async () => {
       const id = btn.dataset.planDel || btn.dataset.archDel
-      if (!confirm('Eliminare questa sessione?')) return
+      if (!await askConfirm('Eliminare questa sessione?')) return
       try {
         await deleteStudySession(id)
         await reloadData(state)

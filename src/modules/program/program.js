@@ -51,6 +51,7 @@ import {
   subjectTreeHTML,
   subjectModalHTML,
 } from './subject.js'
+import { askConfirm } from '../../utils/confirm.js'
 
 const PALETTE = ['#4f8cff', '#e0a0dc', '#f4c6aa', '#7fd6a0', '#f2d35c', '#ff7b7b', '#5fd0d0', '#a98bff']
 const PROG_COLLAPSED_KEY = 'sm-prog-collapsed'
@@ -738,8 +739,8 @@ export async function renderProgram(root, focusSubjectId = null) {
       if (wasCollapsed || !state.editingSubjects.delete(sid)) state.editingSubjects.add(sid)
       renderView()
     },
-    delSubject(sid) {
-      if (!confirm('Eliminare la materia? Verranno eliminati anche argomenti, elenchi e dati collegati.')) return
+    async delSubject(sid) {
+      if (!await askConfirm('Eliminare la materia? Verranno eliminati anche argomenti, elenchi e dati collegati.')) return
       run(() => removeSubject(sid), ['items', 'annotations', 'points', 'exams', 'sessions', ...REVIEW_PARTS])
     },
     toggle(id, btn) {
@@ -795,12 +796,12 @@ export async function renderProgram(root, focusSubjectId = null) {
     follow(id) {
       run(() => upsertReviewSelection(id, nodeOf(id).kind === 'exercise' ? 'exercises' : 'theory'), REVIEW_PARTS)
     },
-    unfollow(id) {
-      if (!confirm('Togliere questo argomento dai ripassi? Si eliminano anche i ripassi già fatti e i loro voti.')) return
+    async unfollow(id) {
+      if (!await askConfirm('Togliere questo argomento dai ripassi? Si eliminano anche i ripassi già fatti e i loro voti.')) return
       run(() => deleteReviewSelectionByItem(id), REVIEW_PARTS)
     },
-    del(id) {
-      if (!confirm('Eliminare questo argomento con i suoi sotto-argomenti e i loro elenchi?')) return
+    async del(id) {
+      if (!await askConfirm('Eliminare questo argomento con i suoi sotto-argomenti e i loro elenchi?')) return
       run(() => removeItem(nodeOf(id)), ['items', 'annotations', 'points', ...REVIEW_PARTS])
     },
     add(id, btn) {
