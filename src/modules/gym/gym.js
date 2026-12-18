@@ -19,6 +19,8 @@ import {
   lastSetsBefore,
 } from '../../utils/gym.js'
 import { EXERCISE_GUIDES, REGION_LABELS, findGuide, guideRegions } from '../../utils/gym-guide.js'
+
+const MUSCLES_KEY = 'sm-gym-muscles'
 import { bodyMapSVG } from './body-map.js'
 
 const WEEKDAYS_IT = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato']
@@ -67,11 +69,13 @@ export async function renderGym(root) {
       exercises,
       sets,
       date: todayISO(),
-      formExercise: exercises[0]?.id || '',
+      muscles: null,
+      openGuides: new Set(),
+      drafts: new Map(),
       chartExercise: '',
       metric: 'max',
       editingId: null,
-      guideId: null,
+      manageOpen: !exercises.length,
       error: '',
     }
     draw(status, body, state)
@@ -125,64 +129,102 @@ function muscleOptions(selected) {
   return MUSCLES.map((m) => `<option${m === selected ? ' selected' : ''}>${esc(m)}</option>`).join('')
 }
 
-function setChip(s, index) {
-  return `<span class="gym-set">
+function setRow(s, index) {
+  return `<li class="gym-set-row">
     <span class="gym-set-n">${index + 1}</span>
-    <strong>${Number(s.weight_kg) ? esc(formatKg(s.weight_kg)) : 'corpo libero'}</strong> × ${esc(s.reps)}
+    <span class="gym-set-val"><strong>${Number(s.weight_kg) ? esc(formatKg(s.weight_kg)) : 'corpo libero'}</strong> × ${esc(s.reps)}</span>
     <button type="button" class="gym-set-del" data-del-set="${esc(s.id)}" aria-label="Elimina serie" title="Elimina serie">×</button>
-  </span>`
+  </li>`
 }
 
-function workoutCard(state, exById) {
+// Muscoli allenati nel giorno: quelli delle serie già segnate, altrimenti l'ultima scelta
+function defaultMuscles(state, exById) {
+  const done = setsOfDay(state.sets, state.date).map((g) => exById.get(g.exerciseId)?.muscle).filter(Boolean)
+  if (done.length) return new Set(done)
+  try {
+    return new Set(JSON.parse(localStorage.getItem(MUSCLES_KEY) || '[]'))
+  } catch {
+    return new Set()
+  }
+}
+
+// Valori proposti per la prossima serie: la serie corrispondente dell'ultima volta
+function suggestion(state, ex, todaySets) {
+  const draft = state.drafts.get(ex.id)
+  if (draft) return draft
+  const prev = lastSetsBefore(state.sets, ex.id, state.date)
+  const s = prev?.sets[todaySets.length] || todaySets[todaySets.length - 1] || prev?.sets[prev.sets.length - 1]
+  return s ? { weight: Number(s.weight_kg), reps: s.reps } : { weight: '', reps: '' }
+}
+
+function exerciseCard(state, ex) {
+  const todaySets =
+    setsOfDay(state.sets, state.date).find((g) => g.exerciseId === ex.id)?.sets || []
+  const prev = lastSetsBefore(state.sets, ex.id, state.date)
+  const next = suggestion(state, ex, todaySets)
+  const open = state.openGuides.has(ex.id)
+  return `
+    <article class="gym-ex-card${todaySets.length ? ' started' : ''}${open ? ' open' : ''}">
+      <header class="gym-ex-head">
+        <strong>${esc(ex.name)}</strong>
+        ${todaySets.length ? `<span class="badge">${todaySets.length} serie</span>` : ''}
+        <button type="button" class="gym-help${open ? ' active' : ''}" data-toggle-guide="${esc(ex.id)}" aria-expanded="${open}" title="Come si fa">?</button>
+      </header>
+      ${open ? guideHTML(ex) : ''}
+      ${todaySets.length ? `<ol class="gym-set-list">${todaySets.map(setRow).join('')}</ol>` : ''}
+      <form class="gym-next" data-next="${esc(ex.id)}">
+        <span class="gym-set-n">${todaySets.length + 1}</span>
+        <label class="gym-num"><input type="number" name="weight" min="0" step="0.5" inputmode="decimal" value="${esc(next.weight)}" placeholder="0" aria-label="Peso in kg" required /><span>kg</span></label>
+        <label class="gym-num"><input type="number" name="reps" min="1" step="1" inputmode="numeric" value="${esc(next.reps)}" placeholder="0" aria-label="Ripetizioni" required /><span>rip.</span></label>
+        <button type="submit" class="gym-ok" aria-label="Segna la serie" title="Segna la serie">✓</button>
+      </form>
+      ${
+        prev
+          ? `<p class="muted gym-hint">Ultima volta (${esc(formatDateShort(prev.date))}): ${prev.sets
+              .map((s) => `${Number(s.weight_kg) ? esc(formatKg(s.weight_kg)) : 'c.l.'} × ${esc(s.reps)}`)
+              .join(' · ')}</p>`
+          : '<p class="muted gym-hint">Prima volta: scrivi peso e ripetizioni e premi ✓</p>'
+      }
+    </article>
+  `
+}
+
+function workoutCard(state) {
   const iso = state.date
   const isToday = iso === todayISO()
-  const groups = setsOfDay(state.sets, iso)
-  const prev = state.formExercise ? lastSetsBefore(state.sets, state.formExercise, iso) : null
-  const todaySets = groups.find((g) => g.exerciseId === state.formExercise)?.sets || []
-  const lastValue = todaySets[todaySets.length - 1] || prev?.sets[prev.sets.length - 1]
+  const available = MUSCLES.filter((m) => state.exercises.some((e) => (e.muscle || 'Altro') === m))
+  // esercizi già fatti in un muscolo non scelto restano visibili
+  const doneIds = new Set(setsOfDay(state.sets, iso).map((g) => g.exerciseId))
+  const shown = state.exercises.filter((e) => state.muscles.has(e.muscle || 'Altro') || doneIds.has(e.id))
+  const ordered = MUSCLES.flatMap((m) => shown.filter((e) => (e.muscle || 'Altro') === m))
 
   return `
-    <section class="card">
-      <div class="gym-date-nav">
-        <button type="button" class="ghost day-mini-btn" id="gym-prev" aria-label="Giorno precedente">‹</button>
-        <input type="date" id="gym-date" value="${esc(iso)}" aria-label="Giorno dell'allenamento" />
-        <button type="button" class="ghost day-mini-btn" id="gym-next" aria-label="Giorno successivo">›</button>
-        ${!isToday ? '<button type="button" class="ghost day-mini-btn" id="gym-today">Oggi</button>' : ''}
+    <section class="card gym-workout">
+      <div class="gym-workout-head">
+        <h2 class="gym-day-title">${isToday ? 'Oggi · ' : ''}${esc(formatDateLong(iso))}</h2>
+        <div class="gym-date-nav">
+          <button type="button" class="ghost day-mini-btn" id="gym-prev" aria-label="Giorno precedente">‹</button>
+          <input type="date" id="gym-date" value="${esc(iso)}" aria-label="Giorno dell'allenamento" />
+          <button type="button" class="ghost day-mini-btn" id="gym-next" aria-label="Giorno successivo">›</button>
+          ${!isToday ? '<button type="button" class="ghost day-mini-btn" id="gym-today">Oggi</button>' : ''}
+        </div>
       </div>
-      <h2 class="gym-day-title">${isToday ? 'Oggi · ' : ''}${esc(formatDateLong(iso))}</h2>
-
       ${
-        state.exercises.length
-          ? `<form id="gym-set-form" class="gym-set-form">
-              <select name="exercise" aria-label="Esercizio" required>${exerciseOptions(state.exercises, state.formExercise)}</select>
-              <label class="gym-num"><input type="number" name="weight" min="0" step="0.5" inputmode="decimal" value="${esc(lastValue ? Number(lastValue.weight_kg) : '')}" placeholder="0" required /><span>kg</span></label>
-              <label class="gym-num"><input type="number" name="reps" min="1" step="1" inputmode="numeric" value="${esc(lastValue ? lastValue.reps : '')}" placeholder="0" required /><span>rip.</span></label>
-              <button type="submit">Aggiungi serie</button>
-            </form>
-            <button type="button" class="ghost day-mini-btn gym-how" data-guide="${esc(state.formExercise)}">Come si fa ›</button>
-            ${
-              prev
-                ? `<p class="muted gym-hint">L’ultima volta (${esc(formatDateShort(prev.date))}): ${prev.sets
-                    .map((s) => `${esc(formatKg(s.weight_kg))} × ${esc(s.reps)}`)
-                    .join(' · ')}</p>`
-                : ''
-            }`
-          : '<p class="muted">Prima aggiungi i tuoi esercizi nel riquadro «Esercizi».</p>'
+        available.length
+          ? `<p class="gym-ask">Cosa alleni${isToday ? ' oggi' : ''}?</p>
+            <div class="gym-muscle-chips">${available
+              .map(
+                (m) => `<button type="button" class="gym-chip${state.muscles.has(m) ? ' active' : ''}" data-muscle="${esc(m)}" aria-pressed="${state.muscles.has(m)}">${esc(m)}</button>`
+              )
+              .join('')}</div>`
+          : '<p class="muted">Aggiungi i tuoi esercizi in «Gestisci esercizi» qui sotto.</p>'
       }
-
       ${
-        groups.length
-          ? `<ul class="gym-day-list">${groups
-              .map((g) => {
-                const ex = exById.get(g.exerciseId)
-                return `<li class="gym-day-item">
-                  <button type="button" class="gym-ex-name" data-pick="${esc(g.exerciseId)}" title="Aggiungi un’altra serie">${esc(ex?.name || 'Esercizio eliminato')}</button>
-                  <span class="badge">${esc(ex?.muscle || '')}</span>
-                  <div class="gym-sets">${g.sets.map(setChip).join('')}</div>
-                </li>`
-              })
-              .join('')}</ul>`
-          : `<p class="muted gym-empty">${isToday ? 'Nessuna serie registrata oggi.' : 'Nessun allenamento in questo giorno.'}</p>`
+        ordered.length
+          ? `<div class="gym-ex-grid">${ordered.map((e) => exerciseCard(state, e)).join('')}</div>`
+          : available.length
+            ? '<p class="muted gym-empty">Tocca uno o più muscoli per vedere i loro esercizi.</p>'
+            : ''
       }
     </section>
   `
@@ -264,7 +306,7 @@ function progressCard(state, exById) {
     return `<section class="card"><h2>Progressi</h2><p class="muted">Il grafico compare dopo il primo allenamento registrato.</p></section>`
   }
   if (!exById.has(state.chartExercise) || !done.some((e) => e.id === state.chartExercise)) {
-    state.chartExercise = done.some((e) => e.id === state.formExercise) ? state.formExercise : done[0].id
+    state.chartExercise = done[0].id
   }
   const points = exerciseHistory(state.sets, state.chartExercise)
   const best = Math.max(...points.map((p) => p.max))
@@ -305,19 +347,14 @@ function regionChips(list) {
   return list.map((r) => `<span class="badge">${esc(REGION_LABELS[r] || r)}</span>`).join(' ')
 }
 
-function guideCard(state, exById) {
-  const ex = exById.get(state.guideId)
-  if (!ex) return ''
+// Spiegazione dell'esercizio, aperta con il pulsante "?" dentro la sua scheda
+function guideHTML(ex) {
   const guide = findGuide(ex.name, ex.muscle)
   const { primary, secondary } = guideRegions(ex.name, ex.muscle)
   const list = (title, items, tag = 'ul') =>
     items.length ? `<h3>${title}</h3><${tag} class="gym-guide-list">${items.map((t) => `<li>${esc(t)}</li>`).join('')}</${tag}>` : ''
   return `
-    <section class="card gym-guide" id="gym-guide">
-      <div class="gym-card-head">
-        <h2>${esc(ex.name)} <span class="badge">${esc(ex.muscle)}</span></h2>
-        <button type="button" class="ghost day-mini-btn" id="gym-guide-close" aria-label="Chiudi la scheda">Chiudi</button>
-      </div>
+    <div class="gym-guide">
       <div class="gym-guide-top">
         ${bodyMapSVG(primary, secondary)}
         <div class="gym-guide-muscles">
@@ -325,17 +362,19 @@ function guideCard(state, exById) {
           ${secondary.length ? `<div><span class="gym-key half"></span>Secondari<div>${regionChips(secondary)}</div></div>` : ''}
         </div>
       </div>
-      ${
-        guide
-          ? list('Come si fa', guide.steps, 'ol') + list('Consigli', guide.tips) + list('Errori da evitare', guide.errors)
-          : '<p class="muted gym-note">Questo esercizio non è nella libreria: lo schemino mostra il suo gruppo muscolare. Scrivi qui sotto i tuoi consigli.</p>'
-      }
-      <h3>Le tue note</h3>
-      <form id="gym-notes-form" class="gym-notes">
-        <textarea name="notes" rows="3" placeholder="Regolazioni della macchina, sensazioni, consigli dell’istruttore…">${esc(ex.notes || '')}</textarea>
-        <button type="submit" class="ghost">Salva note</button>
-      </form>
-    </section>
+      <div class="gym-guide-text">
+        ${
+          guide
+            ? list('Come si fa', guide.steps, 'ol') + list('Consigli', guide.tips) + list('Errori da evitare', guide.errors)
+            : '<p class="muted gym-note">Questo esercizio non è nella libreria: scrivi qui sotto i tuoi consigli.</p>'
+        }
+        <h3>Le tue note</h3>
+        <form class="gym-notes" data-notes="${esc(ex.id)}">
+          <textarea name="notes" rows="2" placeholder="Regolazioni della macchina, consigli dell’istruttore…">${esc(ex.notes || '')}</textarea>
+          <button type="submit" class="ghost day-mini-btn">Salva note</button>
+        </form>
+      </div>
+    </div>
   `
 }
 
@@ -357,7 +396,6 @@ function exercisesCard(state) {
             : `<li class="gym-ex-row">
                 <span>${esc(e.name)}</span>
                 <span class="gym-ex-actions">
-                  <button type="button" class="ghost day-mini-btn" data-guide="${esc(e.id)}">Scheda</button>
                   <button type="button" class="ghost day-mini-btn" data-edit="${esc(e.id)}">Modifica</button>
                   <button type="button" class="ghost day-mini-btn" data-del-ex="${esc(e.id)}">Elimina</button>
                 </span>
@@ -368,35 +406,34 @@ function exercisesCard(state) {
   }).join('')
 
   return `
-    <section class="card">
-      <h2>Esercizi</h2>
+    <details class="card gym-manage" id="gym-manage"${state.manageOpen ? ' open' : ''}>
+      <summary><h2>Gestisci esercizi</h2><span class="muted">${state.exercises.length} esercizi</span></summary>
       <form id="gym-ex-form" class="gym-ex-form">
         <input type="text" name="exname" list="gym-lib" placeholder="Nuovo esercizio (es. Panca piana)" required maxlength="80" autocomplete="off" />
         <datalist id="gym-lib">${EXERCISE_GUIDES.map((x) => `<option value="${esc(x.name)}">${esc(x.muscle)}</option>`).join('')}</datalist>
         <select name="muscle" aria-label="Muscolo">${muscleOptions('Petto')}</select>
         <button type="submit">Aggiungi</button>
       </form>
-      <p class="muted gym-note">Scrivendo il nome ti suggerisco gli esercizi della libreria, che hanno già la scheda pronta.</p>
+      <p class="muted gym-note">Scrivendo il nome ti suggerisco gli esercizi della libreria, che hanno già la spiegazione pronta.</p>
       ${rows || '<p class="muted">Ancora nessun esercizio.</p>'}
-    </section>
+    </details>
   `
 }
 
 function draw(status, body, state) {
   updateStatus(status, state)
   const exById = new Map(state.exercises.map((e) => [e.id, e]))
-  if (!exById.has(state.formExercise)) state.formExercise = state.exercises[0]?.id || ''
+  if (!state.muscles) state.muscles = defaultMuscles(state, exById)
 
   body.innerHTML = `
     ${state.error ? `<p class="tt-err">${esc(state.error)}</p>` : ''}
-    <div class="bento-main-split">
+    ${workoutCard(state)}
+    <div class="bento-main-split gym-lower">
       <div class="bento-col">
-        ${workoutCard(state, exById)}
-        ${historyCard(state, exById)}
+        ${progressCard(state, exById)}
       </div>
       <div class="bento-col">
-        ${guideCard(state, exById)}
-        ${progressCard(state, exById)}
+        ${historyCard(state, exById)}
         ${exercisesCard(state)}
       </div>
     </div>
@@ -415,52 +452,80 @@ function draw(status, body, state) {
   const goTo = (iso) => {
     if (!iso) return
     state.date = iso
+    state.muscles = null
+    state.drafts.clear()
     redraw()
   }
 
+  // Giorno e muscoli
   body.querySelector('#gym-prev').addEventListener('click', () => goTo(shiftISO(state.date, -1)))
   body.querySelector('#gym-next').addEventListener('click', () => goTo(shiftISO(state.date, 1)))
   body.querySelector('#gym-today')?.addEventListener('click', () => goTo(todayISO()))
   body.querySelector('#gym-date').addEventListener('change', (e) => goTo(e.target.value))
   body.querySelectorAll('[data-open-date]').forEach((btn) =>
-    btn.addEventListener('click', () => goTo(btn.dataset.openDate))
+    btn.addEventListener('click', () => {
+      goTo(btn.dataset.openDate)
+      body.querySelector('.gym-workout')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    })
   )
-
-  const setForm = body.querySelector('#gym-set-form')
-  if (setForm) {
-    setForm.exercise.addEventListener('change', () => {
-      state.formExercise = setForm.exercise.value
+  body.querySelectorAll('[data-muscle]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const m = btn.dataset.muscle
+      if (state.muscles.has(m)) state.muscles.delete(m)
+      else state.muscles.add(m)
+      localStorage.setItem(MUSCLES_KEY, JSON.stringify([...state.muscles]))
       redraw()
     })
-    setForm.addEventListener('submit', (e) => {
+  )
+
+  // Serie
+  body.querySelectorAll('form[data-next]').forEach((form) => {
+    const exerciseId = form.dataset.next
+    // i valori scritti e non ancora salvati sopravvivono ai ridisegni
+    form.addEventListener('input', () =>
+      state.drafts.set(exerciseId, { weight: form.weight.value, reps: form.reps.value })
+    )
+    form.addEventListener('submit', (e) => {
       e.preventDefault()
-      const weight = Number(String(setForm.weight.value).replace(',', '.'))
-      const reps = Math.round(Number(setForm.reps.value))
+      const weight = Number(String(form.weight.value).replace(',', '.'))
+      const reps = Math.round(Number(form.reps.value))
       if (!(weight >= 0) || !(reps > 0)) return
-      const exerciseId = setForm.exercise.value
-      state.formExercise = exerciseId
       const position = state.sets.filter((s) => s.performed_on === state.date).length
       act(async () => {
         const row = await addGymSet({ exercise_id: exerciseId, performed_on: state.date, weight_kg: weight, reps, position })
         state.sets = [row, ...state.sets]
+        state.drafts.delete(exerciseId)
         state.chartExercise = exerciseId
       })
     })
-  }
-
-  body.querySelectorAll('[data-pick]').forEach((btn) =>
-    btn.addEventListener('click', () => {
-      state.formExercise = btn.dataset.pick
-      redraw()
-      body.querySelector('#gym-set-form input[name="weight"]')?.focus()
-    })
-  )
+  })
   body.querySelectorAll('[data-del-set]').forEach((btn) =>
     btn.addEventListener('click', () => {
       const id = btn.dataset.delSet
       act(async () => {
         await deleteGymSet(id)
         state.sets = state.sets.filter((s) => s.id !== id)
+      })
+    })
+  )
+
+  // Spiegazioni e note
+  body.querySelectorAll('[data-toggle-guide]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.toggleGuide
+      if (state.openGuides.has(id)) state.openGuides.delete(id)
+      else state.openGuides.add(id)
+      redraw()
+    })
+  )
+  body.querySelectorAll('form[data-notes]').forEach((form) =>
+    form.addEventListener('submit', (e) => {
+      e.preventDefault()
+      const id = form.dataset.notes
+      const notes = form.notes.value.trim() || null
+      act(async () => {
+        const row = await updateGymExercise(id, { notes })
+        state.exercises = state.exercises.map((x) => (x.id === id ? row : x))
       })
     })
   )
@@ -499,30 +564,10 @@ function draw(status, body, state) {
     })
   }
 
-  // Scheda dell'esercizio
-  body.querySelectorAll('[data-guide]').forEach((btn) =>
-    btn.addEventListener('click', () => {
-      state.guideId = btn.dataset.guide
-      redraw()
-      body.querySelector('#gym-guide')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    })
-  )
-  body.querySelector('#gym-guide-close')?.addEventListener('click', () => {
-    state.guideId = null
-    redraw()
+  // Gestione esercizi
+  body.querySelector('#gym-manage').addEventListener('toggle', (e) => {
+    state.manageOpen = e.target.open
   })
-  const notesForm = body.querySelector('#gym-notes-form')
-  notesForm?.addEventListener('submit', (e) => {
-    e.preventDefault()
-    const id = state.guideId
-    const notes = notesForm.notes.value.trim() || null
-    act(async () => {
-      const row = await updateGymExercise(id, { notes })
-      state.exercises = state.exercises.map((x) => (x.id === id ? row : x))
-    })
-  })
-
-  // Esercizi
   const exForm = body.querySelector('#gym-ex-form')
   exForm.exname.addEventListener('input', () => {
     const guide = findGuide(exForm.exname.value)
@@ -537,7 +582,6 @@ function draw(status, body, state) {
     act(async () => {
       const row = await addGymExercise({ name, muscle, position })
       state.exercises = [...state.exercises, row]
-      if (!state.formExercise) state.formExercise = row.id
     })
   })
   body.querySelectorAll('[data-edit]').forEach((btn) =>
@@ -568,9 +612,7 @@ function draw(status, body, state) {
       const ex = state.exercises.find((x) => x.id === btn.dataset.delEx)
       if (!ex) return
       const n = state.sets.filter((s) => s.exercise_id === ex.id).length
-      const msg = n
-        ? `Eliminare «${ex.name}» e le sue ${n} serie registrate?`
-        : `Eliminare «${ex.name}»?`
+      const msg = n ? `Eliminare «${ex.name}» e le sue ${n} serie registrate?` : `Eliminare «${ex.name}»?`
       if (!confirm(msg)) return
       act(async () => {
         await deleteGymExercise(ex.id)
