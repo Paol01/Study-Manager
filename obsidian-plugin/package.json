@@ -1,0 +1,15 @@
+{
+  "name": "study-manager-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild main.js --bundle --format=cjs --platform=browser --target=es2020 --external:obsidian --outfile=dist/main.js && cp manifest.json dist/"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.120.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  }
+}
