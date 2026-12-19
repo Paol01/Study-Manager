@@ -1,6 +1,7 @@
 import { nodeProgress, leafPct, pctColor, STATUSES, KINDS } from '../../utils/calculations.js'
 import { todayISO } from '../../utils/daily.js'
 import { esc } from '../../utils/html.js'
+import { obsidianUrl } from '../../utils/obsidian.js'
 import { recallHTML } from '../../utils/points.js'
 import { RATINGS, daysBetween } from '../../utils/reviews.js'
 
@@ -158,6 +159,11 @@ function rowHTML(n, ctx, depth = 0) {
         </button>
         <div class="sub-row-right">
           ${reviewChipHTML(n, ctx)}
+          ${
+            n.obsidian_path
+              ? `<a class="sub-obsidian" href="${esc(obsidianUrl(n.obsidian_path))}" title="Apri la nota in Obsidian: ${esc(n.obsidian_path)}" aria-label="Apri in Obsidian la nota di ${esc(n.title)}">◆</a>`
+              : ''
+          }
           <button type="button" class="sub-count${points.length ? ' has-points' : ''}" data-add-point="${n.id}" title="${points.length ? `${points.length} voci nell’elenco, ${known} già sapute. Aggiungine un’altra` : 'Crea un elenco (es. le definizioni)'}" aria-label="Aggiungi voce all’elenco di ${esc(n.title)}">☰ ${countText}</button>
           ${
             isGroup
