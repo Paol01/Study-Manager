@@ -61,7 +61,7 @@ export async function listItems(subjectId) {
   return check(
     await supabase
       .from('program_items')
-      .select('id,parent_id,title,kind,status,completion_pct,position')
+      .select('id,parent_id,title,kind,status,completion_pct,position,obsidian_path')
       .eq('subject_id', subjectId)
       .order('position')
       .order('created_at')
@@ -73,7 +73,7 @@ export async function listFullItemsForSubjects(ids) {
   return check(
     await supabase
       .from('program_items')
-      .select('id,subject_id,parent_id,title,kind,status,completion_pct,position')
+      .select('id,subject_id,parent_id,title,kind,status,completion_pct,position,obsidian_path')
       .in('subject_id', ids)
       .order('position')
       .order('created_at')
@@ -255,7 +255,7 @@ export async function listAllProgramItems() {
   return check(
     await supabase
       .from('program_items')
-      .select('id,subject_id,parent_id,title,kind,status,completion_pct,position')
+      .select('id,subject_id,parent_id,title,kind,status,completion_pct,position,obsidian_path')
       .order('position')
       .order('created_at')
   )

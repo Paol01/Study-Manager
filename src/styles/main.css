@@ -916,6 +916,21 @@ select optgroup {
 .sub-count:hover,
 .sub-count:focus-visible { border-color: var(--border); color: var(--text); }
 .sub-count.has-points { color: var(--text); border-color: color-mix(in srgb, var(--subj, var(--accent)) 60%, var(--border)); }
+.sub-obsidian {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: #a882ff;
+  font-size: 0.85rem;
+  text-decoration: none;
+}
+.sub-obsidian:hover,
+.sub-obsidian:focus-visible { border-color: var(--border); background: color-mix(in srgb, #a882ff 12%, transparent); }
 .sub-rev { color: #6fd49b; border-color: rgba(111, 212, 155, 0.45); }
 .sub-rev.is-today { color: var(--text); border-color: var(--home-accent); }
 .sub-rev.is-late { color: #ff8084; border-color: rgba(255, 107, 94, 0.55); }
