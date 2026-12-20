@@ -97,7 +97,7 @@ export async function renderProgram(root, focusSubjectId = null) {
           </div>
         </section>
         <div class="prog-tools" id="prog-tools" hidden>
-          <input type="search" id="prog-search" placeholder="Cerca argomenti e definizioni…" aria-label="Cerca nel programma" />
+          <input type="search" id="prog-search" placeholder="Cerca argomenti, definizioni e PDF…" aria-label="Cerca nel programma" />
           <div class="td-chips" id="prog-filters"></div>
           <div class="sub-top-actions prog-top-actions">
             <button type="button" class="ghost sub-top-btn" id="prog-toggle-all">Comprimi tutto</button>
@@ -283,10 +283,12 @@ export async function renderProgram(root, focusSubjectId = null) {
       if (state.filter === 'suggest') return ctx.suggestionByItem.has(n.id)
       return true
     }
+    // Cerca nel titolo, nelle voci dell'elenco e nei titoli dei PDF collegati all'argomento
     const passesSearch = (n) =>
       !q ||
       n.title.toLowerCase().includes(q) ||
-      (ctx.pointsByItem.get(n.id) || []).some((p) => p.text.toLowerCase().includes(q))
+      (ctx.pointsByItem.get(n.id) || []).some((p) => p.text.toLowerCase().includes(q)) ||
+      (ctx.filesByItem.get(n.id) || []).some((f) => f.title.toLowerCase().includes(q))
 
     const visible = new Set()
     // inFilter e inSearch: un antenato soddisfa già la condizione
