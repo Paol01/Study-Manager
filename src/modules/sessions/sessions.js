@@ -15,7 +15,7 @@ import {
   REVIEW_ELIGIBLE_STATUSES,
 } from '../../services/database.js'
 import { progressFromRating } from '../../utils/calculations.js'
-import { MESI, toISO } from '../../utils/dates.js'
+import { MESI, toISO, localDate } from '../../utils/dates.js'
 import { esc } from '../../utils/html.js'
 import { askConfirm } from '../../utils/confirm.js'
 
@@ -72,7 +72,7 @@ function formatDuration(mins) {
 
 function formatDateIT(isoOrTs) {
   if (!isoOrTs) return ''
-  const datePart = String(isoOrTs).slice(0, 10)
+  const datePart = localDate(isoOrTs)
   const [y, m, d] = datePart.split('-').map(Number)
   if (!y || !m || !d) return datePart
   return `${d} ${MESI[m - 1].slice(0, 3).toLowerCase()} ${y}`
@@ -601,7 +601,7 @@ function renderPlannedHTML(state) {
         <input type="date" name="planned_date" value="${todayISO()}" aria-label="Data" />
         <input type="time" name="planned_start" aria-label="Ora inizio" />
         <input type="time" name="planned_end" aria-label="Ora fine" />
-        <input type="text" name="notes" placeholder="Obiettivo / nota (facoltativo)" />
+        <input type="text" name="notes" placeholder="Obiettivo / nota (facoltativo)" aria-label="Obiettivo o nota della sessione" />
         <button type="submit" class="bento-primary-btn">+ Programma</button>
       </form>
     </section>
@@ -804,6 +804,8 @@ function draw(status, heroStats, body, state) {
   summaryForm?.addEventListener('submit', async (e) => {
     e.preventDefault()
     const f = e.target
+    // Il salvataggio fa diverse chiamate: il pulsante resta bloccato finché la pagina non si ridisegna
+    f.querySelectorAll('[type="submit"]').forEach((b) => (b.disabled = true))
     const ratingVal = f.comprehension_rating.value ? Number(f.comprehension_rating.value) : null
     const itemRows = [...f.querySelectorAll('[name="item_id"]:checked')].map((x) => {
       const sel = f.querySelector(`[data-item-rating="${x.value}"]`)
@@ -876,7 +878,8 @@ function draw(status, heroStats, body, state) {
   body.querySelectorAll('[data-sug-plan]').forEach((btn) =>
     btn.addEventListener('click', async () => {
       const s = sugByKey.get(btn.dataset.sugPlan)
-      if (!s) return
+      if (!s || btn.disabled) return
+      btn.disabled = true // un doppio clic creava due sessioni pianificate
       try {
         await addStudySession(
           {

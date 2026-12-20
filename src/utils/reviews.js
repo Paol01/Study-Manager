@@ -1,5 +1,5 @@
 import { shiftISO } from './daily.js'
-import { toISO } from './dates.js'
+import { localDate } from './dates.js'
 
 // Motore dei ripassi: funzioni pure che ricavano tutto dai dati già presenti
 // (stato degli argomenti, sessioni, voti, annotazioni, esami), senza salvare nulla.
@@ -26,13 +26,8 @@ export function daysBetween(fromISO, toISODate) {
   return Math.round((new Date(toISODate + 'T12:00:00') - new Date(fromISO + 'T12:00:00')) / 86400000)
 }
 
-// Data locale di un timestamp (le date semplici restano invariate)
-export function localDate(value) {
-  const text = String(value)
-  if (text.length <= 10) return text
-  const d = new Date(text)
-  return toISO(d.getFullYear(), d.getMonth(), d.getDate())
-}
+// Data locale di un timestamp: sta in dates.js, qui resta per chi la importa già da questo file
+export { localDate }
 
 // Primo appello utile per ogni materia
 export function nextExamBySubject(exams, today) {

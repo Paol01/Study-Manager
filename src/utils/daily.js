@@ -1,4 +1,4 @@
-import { toISO } from './dates.js'
+import { toISO, localDate } from './dates.js'
 
 export const DOW_SHORT = ['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom']
 export const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6]
@@ -58,7 +58,7 @@ export function activityStreak(activity, logMap, today, maxDays = 366) {
   let streak = 0
   for (let i = 0; i < maxDays; i++) {
     const iso = shiftISO(today, -i)
-    if (activity.created_at && iso < String(activity.created_at).slice(0, 10)) break
+    if (activity.created_at && iso < localDate(activity.created_at)) break
     if (!isActivityScheduledOn(activity, iso)) continue
     if (isLogDone(logMap, activity.id, iso)) streak++
     else if (i > 0) break
@@ -74,7 +74,7 @@ export function completionRate(activities, logMap, today, days = 7) {
     const iso = shiftISO(today, -i)
     for (const act of activities) {
       // I giorni prima della creazione non contano come mancati
-      if (act.created_at && iso < String(act.created_at).slice(0, 10)) continue
+      if (act.created_at && iso < localDate(act.created_at)) continue
       if (!isActivityScheduledOn(act, iso)) continue
       planned++
       if (isLogDone(logMap, act.id, iso)) done++

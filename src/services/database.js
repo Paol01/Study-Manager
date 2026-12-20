@@ -395,12 +395,25 @@ export async function exportAllData() {
     'gym_sets',
     'settings',
   ]
+  // Supabase restituisce al massimo 1000 righe per richiesta: le tabelle più lunghe
+  // (es. serie della palestra) si leggono a pagine, altrimenti il backup resterebbe a metà.
+  const PAGE = 1000
   const result = {}
   for (const t of tables) {
-    const { data, error } = await supabase.from(t).select('*')
-    // meglio nessun backup che uno incompleto senza avviso
-    if (error) throw new Error(`${t}: ${error.message}`)
-    result[t] = data
+    const rows = []
+    for (let from = 0; ; from += PAGE) {
+      const order = t === 'settings' ? 'user_id' : 'id'
+      const { data, error } = await supabase
+        .from(t)
+        .select('*')
+        .order(order)
+        .range(from, from + PAGE - 1)
+      // meglio nessun backup che uno incompleto senza avviso
+      if (error) throw new Error(`${t}: ${error.message}`)
+      rows.push(...data)
+      if (data.length < PAGE) break
+    }
+    result[t] = rows
   }
   return result
 }
@@ -674,7 +687,6 @@ export async function startReviews(rows) {
 
 /* --- Annotazioni --- */
 
-// Le voci degli elenchi del programma stanno nella stessa tabella ma non sono annotazioni
 export async function listAnnotations() {
   return check(
     await supabase

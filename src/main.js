@@ -21,6 +21,22 @@ const PAGES = {
   palestra: () => import('./modules/gym/gym.js').then((m) => m.renderGym),
 }
 
+// Titolo della scheda del browser per ogni pagina
+const PAGE_TITLES = {
+  home: 'Home',
+  orario: 'Orario',
+  programma: 'Programma',
+  sessioni: 'Sessioni',
+  'cose-da-fare': 'Cose da fare',
+  ripassi: 'Ripassi',
+  esami: 'Esami',
+  annotazioni: 'Annotazioni',
+  statistiche: 'Statistiche',
+  'attivita-giornaliere': 'Attività giornaliere',
+  impostazioni: 'Impostazioni',
+  palestra: 'Palestra',
+}
+
 const NAV_SECTIONS = [
   { id: 'home', label: 'Home', color: 'var(--home-accent)' },
   { id: 'orario', label: 'Orario', color: '#a8c8f0' },
@@ -47,7 +63,35 @@ let session = null
 let rendered = false
 let navbarObserver = null
 let routeCount = 0
+let lastPage = null
 const loadedPages = new Set()
+
+// Un modulo inviato più volte di fila (doppio clic, Invio ripetuto) salvava più righe uguali,
+// ad esempio la stessa sessione di studio tre volte. Finché il salvataggio non ridisegna la
+// pagina, lo stesso modulo non si può reinviare; si sblocca se lo si modifica o dopo 10 secondi.
+const SUBMIT_LOCK_MS = 10000
+const submittedAt = new WeakMap()
+document.addEventListener(
+  'submit',
+  (e) => {
+    const form = e.target
+    if (!session) return // il login gestisce da sé il pulsante e i nuovi tentativi
+    const last = submittedAt.get(form)
+    if (last && Date.now() - last < SUBMIT_LOCK_MS) {
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      return
+    }
+    submittedAt.set(form, Date.now())
+  },
+  true
+)
+const unlockForm = (e) => {
+  const form = e.target.form || e.target.closest?.('form')
+  if (form) submittedAt.delete(form)
+}
+document.addEventListener('input', unlockForm, true)
+document.addEventListener('change', unlockForm, true)
 
 function syncNavbarHeight(navbar) {
   if (!navbar) return
@@ -81,13 +125,13 @@ function renderNavbar(navbar, activePage) {
 
       <nav class="bento-nav-pill" aria-label="Sezioni">
         ${NAV_SECTIONS.map(
-          (s) => `<a class="bento-nav-item${current === s.id ? ' active' : ''}" href="#${s.id}"><span class="bento-tile-dot" style="background:${s.color}"></span><span>${s.label}</span></a>`
+          (s) => `<a class="bento-nav-item${current === s.id ? ' active' : ''}" href="#${s.id}"${current === s.id ? ' aria-current="page"' : ''}><span class="bento-tile-dot" style="background:${s.color}"></span><span>${s.label}</span></a>`
         ).join('')}
       </nav>
 
       <div class="bento-controls">
-        <a href="#palestra" class="bento-icon-btn${current === 'palestra' ? ' active' : ''}" title="Palestra" aria-label="Palestra">${ICON_GYM}</a>
-        <a href="#impostazioni" class="bento-icon-btn${current === 'impostazioni' ? ' active' : ''}" title="Impostazioni" aria-label="Impostazioni">${ICON_SETTINGS}</a>
+        <a href="#palestra" class="bento-icon-btn${current === 'palestra' ? ' active' : ''}" title="Palestra" aria-label="Palestra"${current === 'palestra' ? ' aria-current="page"' : ''}>${ICON_GYM}</a>
+        <a href="#impostazioni" class="bento-icon-btn${current === 'impostazioni' ? ' active' : ''}" title="Impostazioni" aria-label="Impostazioni"${current === 'impostazioni' ? ' aria-current="page"' : ''}>${ICON_SETTINGS}</a>
         <button type="button" id="global-logout" class="bento-icon-btn" title="Esci" aria-label="Esci">${ICON_LOGOUT}</button>
       </div>
     </div>
@@ -104,6 +148,10 @@ function route() {
   renderNavbar(navbar, activePage)
 
   const key = PAGES[page] ? page : 'home'
+  document.title = `${PAGE_TITLES[key]} · Study Manager`
+  // Cambiando pagina si riparte dall'alto (prima restava lo scorrimento della pagina precedente)
+  if (key !== lastPage) window.scrollTo(0, 0)
+  lastPage = key
   const routeId = ++routeCount
   if (!loadedPages.has(key)) view.innerHTML = '<p class="muted page-loading">Caricamento…</p>'
   PAGES[key]()

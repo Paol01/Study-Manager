@@ -431,7 +431,7 @@ function historyRowHTML(r) {
       <span class="dot" style="background:${esc(subj?.color || '#4f8cff')}"></span>
       <div class="rev-info">
         <strong>${esc(r.program_items?.title || 'Argomento')}</strong>
-        <span class="muted">${subj ? `${esc(subj.name)} · ` : ''}${esc(type)} · ${formatDateIT((r.completed_at || r.due_date).slice(0, 10))}</span>
+        <span class="muted">${subj ? `${esc(subj.name)} · ` : ''}${esc(type)} · ${formatDateIT(localDate(r.completed_at || r.due_date))}</span>
         ${r.notes ? `<small>${esc(r.notes)}</small>` : ''}
       </div>
       ${r.rating ? `<span class="badge">${r.rating}/5</span>` : ''}

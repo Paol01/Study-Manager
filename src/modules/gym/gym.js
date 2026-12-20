@@ -410,7 +410,7 @@ function exercisesCard(state) {
     <details class="card gym-manage" id="gym-manage"${state.manageOpen ? ' open' : ''}>
       <summary><h2>Gestisci esercizi</h2><span class="muted">${state.exercises.length} esercizi</span></summary>
       <form id="gym-ex-form" class="gym-ex-form">
-        <input type="text" name="exname" list="gym-lib" placeholder="Nuovo esercizio (es. Panca piana)" required maxlength="80" autocomplete="off" />
+        <input type="text" name="exname" list="gym-lib" placeholder="Nuovo esercizio (es. Panca piana)" aria-label="Nuovo esercizio" required maxlength="80" autocomplete="off" />
         <datalist id="gym-lib">${EXERCISE_GUIDES.map((x) => `<option value="${esc(x.name)}">${esc(x.muscle)}</option>`).join('')}</datalist>
         <select name="muscle" aria-label="Muscolo">${muscleOptions('Petto')}</select>
         <button type="submit">Aggiungi</button>

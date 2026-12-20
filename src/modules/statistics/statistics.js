@@ -23,7 +23,7 @@ import {
   buildLogMap,
   isLogDone,
 } from '../../utils/daily.js'
-import { MESI, toISO } from '../../utils/dates.js'
+import { MESI, toISO, localDate } from '../../utils/dates.js'
 import { esc } from '../../utils/html.js'
 import { showAlert } from '../../utils/confirm.js'
 
@@ -48,7 +48,7 @@ function addDaysISO(baseDate, delta) {
 }
 
 function sessionDateISO(s) {
-  return String(s.ended_at || s.started_at || s.created_at).slice(0, 10)
+  return localDate(s.ended_at || s.started_at || s.created_at)
 }
 
 function formatHours(mins) {
@@ -129,7 +129,7 @@ function filterReviewsByPeriod(reviews, period, context) {
 
   return reviews.filter((r) => {
     if (r.status !== 'completed') return false
-    const d = String(r.completed_at || r.due_date).slice(0, 10)
+    const d = localDate(r.completed_at || r.due_date)
     if (period === 'day') return d === today
     if (period === 'week') return d >= startOfWeek && d <= today
     if (period === 'month') return d >= startOfMonth && d <= today
@@ -459,7 +459,7 @@ function dailySummaryDates(state, context, gridDates) {
   // all: from earliest log or activity creation up to today (capped at 365 days)
   const dates = [
     ...state.dailyLogs.map((l) => String(l.log_date).slice(0, 10)),
-    ...state.dailyActivities.map((a) => String(a.created_at).slice(0, 10)),
+    ...state.dailyActivities.map((a) => localDate(a.created_at)),
   ].filter(Boolean)
   const minDate = dates.length ? dates.sort()[0] : shiftISO(today, -29)
   const capStart = shiftISO(today, -364)
