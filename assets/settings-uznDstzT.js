@@ -1,4 +1,4 @@
-import{a as e,c as t,i as n,n as r,o as i,s as a,t as o}from"./index-TdDirc0g.js";import{B as s,Dt as c,Ft as l,G as u,H as d,L as f,Nt as p,W as m,b as h,ct as g,kt as _,mt as v,n as y,p as b,ut as x}from"./database-BVHgPQ86.js";import{a as S,t as C}from"./confirm-NEEsuhlQ.js";async function w(e,t){e.innerHTML=`
+import{a as e,c as t,i as n,n as r,o as i,s as a,t as o}from"./index-Ba0GNrlT.js";import{B as s,Dt as c,Ft as l,G as u,H as d,L as f,Nt as p,W as m,b as h,ct as g,kt as _,mt as v,n as y,p as b,ut as x}from"./database-ONUE4xvD.js";import{o as S,t as C}from"./confirm-_e689h9l.js";async function w(e,t){e.innerHTML=`
     <main class="set-page">
       <div class="bento-grid">
         <section class="card bento-hero">
@@ -103,7 +103,7 @@ import{a as e,c as t,i as n,n as r,o as i,s as a,t as o}from"./index-TdDirc0g.js
               `).join(``)}
             </div>`:`<p class="muted">Nessun anno accademico creato.</p>`}
       <form id="set-year-form" class="row">
-        <input type="text" name="label" placeholder="Nuovo anno (es. 2027/2028)" required />
+        <input type="text" name="label" placeholder="Nuovo anno (es. 2027/2028)" aria-label="Nuovo anno accademico" required />
         <label class="set-check">
           <input type="checkbox" name="make_current" checked />
           <span>Imposta come attuale</span>
@@ -121,7 +121,7 @@ import{a as e,c as t,i as n,n as r,o as i,s as a,t as o}from"./index-TdDirc0g.js
                      `).join(``)}
                    </div>`:`<p class="muted">Nessun semestre per questo anno.</p>`}
              <form id="set-sem-form" class="row">
-               <input type="text" name="name" placeholder="Nuovo semestre (es. Secondo semestre)" required />
+               <input type="text" name="name" placeholder="Nuovo semestre (es. Secondo semestre)" aria-label="Nuovo semestre" required />
                <button type="submit">+ Semestre</button>
              </form>
            </section>`:``}
