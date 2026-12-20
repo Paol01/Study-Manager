@@ -931,6 +931,63 @@ select optgroup {
 }
 .sub-obsidian:hover,
 .sub-obsidian:focus-visible { border-color: var(--border); background: color-mix(in srgb, #a882ff 12%, transparent); }
+.sub-pdf { position: relative; flex: none; }
+.sub-pdf > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font-size: 0.85rem;
+  cursor: pointer;
+  list-style: none;
+}
+.sub-pdf > summary::-webkit-details-marker { display: none; }
+.sub-pdf > summary small { color: var(--muted); font-size: 0.7rem; }
+.sub-pdf > summary:hover,
+.sub-pdf > summary:focus-visible,
+.sub-pdf[open] > summary { border-color: var(--border); background: rgba(255, 255, 255, 0.06); }
+.sub-pdf-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
+.sub-pdf-list a {
+  display: block;
+  padding: 5px 8px;
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 0.82rem;
+  text-decoration: none;
+}
+.sub-pdf-list a:hover,
+.sub-pdf-list a:focus-visible { background: rgba(255, 255, 255, 0.07); }
+.sub-pdf > .sub-pdf-list {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 20;
+  min-width: 220px;
+  max-width: min(360px, 80vw);
+  padding: 6px;
+  background: var(--card-elevated);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+.prog-material {
+  margin-bottom: 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card-elevated);
+}
+.prog-material > summary { cursor: pointer; font-weight: 600; }
+.prog-material-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px 16px;
+  margin-top: 8px;
+}
+.prog-material h4 { margin: 4px 0; font-size: 0.78rem; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; }
 .sub-rev { color: #6fd49b; border-color: rgba(111, 212, 155, 0.45); }
 .sub-rev.is-today { color: var(--text); border-color: var(--home-accent); }
 .sub-rev.is-late { color: #ff8084; border-color: rgba(255, 107, 94, 0.55); }

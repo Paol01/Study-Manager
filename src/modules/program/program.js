@@ -24,6 +24,7 @@ import {
   updateAnnotation,
   deleteAnnotation,
   listProgramPoints,
+  listProgramFiles,
   addProgramPoints,
   updateProgramPoint,
   deleteProgramPoints,
@@ -138,6 +139,7 @@ export async function renderProgram(root, focusSubjectId = null) {
     exams: [],
     annotations: [],
     points: [],
+    files: [],
     intervals: { low: 1, mid: 3, high: 7 },
     rootsBySubject: new Map(),
     byIdBySubject: new Map(),
@@ -162,6 +164,7 @@ export async function renderProgram(root, focusSubjectId = null) {
     items: () => listFullItemsForSubjects(subjectIds()),
     annotations: () => listAnnotationsForSubjects(subjectIds()),
     points: listProgramPoints,
+    files: listProgramFiles,
     selections: listReviewSelections,
     reviews: listReviews,
     sessions: listStudySessions,
@@ -235,7 +238,17 @@ export async function renderProgram(root, focusSubjectId = null) {
     }
     const suggestionByItem = new Map(suggestions.map((s) => [s.item.id, s]))
     const pointsByItem = groupPoints(state.points)
+    const filesByItem = new Map()
+    const materialBySubject = new Map()
+    for (const f of state.files) {
+      const map = f.program_item_id ? filesByItem : materialBySubject
+      const key = f.program_item_id || f.subject_id
+      if (!map.has(key)) map.set(key, [])
+      map.get(key).push(f)
+    }
     return {
+      filesByItem,
+      materialBySubject,
       today,
       index,
       load: loadByDay,
@@ -943,7 +956,7 @@ export async function renderProgram(root, focusSubjectId = null) {
     await Promise.all([
       load(['items', 'annotations', 'points']),
       // Senza questi dati il programma resta comunque utilizzabile
-      ...['selections', 'reviews', 'sessions', 'exams'].map((part) => load([part]).catch(() => null)),
+      ...['selections', 'reviews', 'sessions', 'exams', 'files'].map((part) => load([part]).catch(() => null)),
       getReviewIntervals()
         .then((intervals) => {
           state.intervals = intervals

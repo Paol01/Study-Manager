@@ -134,6 +134,61 @@ function pointsHTML(node, points, ctx) {
   `
 }
 
+const isSafeUrl = (url) => /^https:\/\//i.test(String(url))
+
+function pdfLinksHTML(files) {
+  return files
+    .filter((f) => isSafeUrl(f.url))
+    .map(
+      (f) =>
+        `<li><a href="${esc(f.url)}" target="_blank" rel="noopener noreferrer">${esc(f.title)}</a></li>`
+    )
+    .join('')
+}
+
+// PDF dell'argomento: un'icona che apre l'elenco dei link (si aprono da OneDrive)
+function pdfMenuHTML(n, files) {
+  if (!files?.length) return ''
+  return `
+    <details class="sub-pdf">
+      <summary title="${files.length === 1 ? 'Apri il PDF' : `${files.length} PDF`}" aria-label="PDF di ${esc(n.title)}">📄${files.length > 1 ? `<small>${files.length}</small>` : ''}</summary>
+      <ul class="sub-pdf-list">${pdfLinksHTML(files)}</ul>
+    </details>`
+}
+
+const MATERIAL_GROUPS = [
+  { id: 'teoria', label: 'Domande di teoria e quesiti' },
+  { id: 'esercizi', label: 'Esercizi' },
+  { id: 'esami', label: 'Esami' },
+  { id: 'guide', label: 'Formulari e guide' },
+  { id: null, label: 'Altro' },
+]
+
+// Materiale d'esame della materia: PDF non legati a un argomento, divisi per tipo
+function materialHTML(files) {
+  if (!files?.length) return ''
+  const known = new Set(MATERIAL_GROUPS.map((g) => g.id).filter(Boolean))
+  const groups = MATERIAL_GROUPS.map((g) => ({
+    ...g,
+    files: files.filter((f) => (g.id ? f.category === g.id : !known.has(f.category))),
+  })).filter((g) => g.files.length)
+  return `
+    <details class="prog-material">
+      <summary>📄 Materiale d'esame <span class="muted">${files.length}</span></summary>
+      <div class="prog-material-groups">
+        ${groups
+          .map(
+            (g) => `
+          <section>
+            <h4>${esc(g.label)}</h4>
+            <ul class="sub-pdf-list">${pdfLinksHTML(g.files)}</ul>
+          </section>`
+          )
+          .join('')}
+      </div>
+    </details>`
+}
+
 function rowHTML(n, ctx, depth = 0) {
   if (ctx.visible && !ctx.visible.has(n.id)) return ''
   const isGroup = n.children.length > 0
@@ -164,6 +219,7 @@ function rowHTML(n, ctx, depth = 0) {
               ? `<a class="sub-obsidian" href="${esc(obsidianUrl(n.obsidian_path))}" title="Apri la nota in Obsidian: ${esc(n.obsidian_path)}" aria-label="Apri in Obsidian la nota di ${esc(n.title)}">◆</a>`
               : ''
           }
+          ${pdfMenuHTML(n, ctx.filesByItem?.get(n.id))}
           <button type="button" class="sub-count${points.length ? ' has-points' : ''}" data-add-point="${n.id}" title="${points.length ? `${points.length} voci nell’elenco, ${known} già sapute. Aggiungine un’altra` : 'Crea un elenco (es. le definizioni)'}" aria-label="Aggiungi voce all’elenco di ${esc(n.title)}">☰ ${countText}</button>
           ${
             isGroup
@@ -200,6 +256,7 @@ function rowHTML(n, ctx, depth = 0) {
 export function subjectTreeHTML({ subject, roots, showAddRoot, ctx }) {
   const tree = roots.map((n) => rowHTML(n, ctx)).join('')
   return `
+    ${materialHTML(ctx.materialBySubject?.get(subject.id))}
     ${
       showAddRoot || ctx.isEditing
         ? `<form class="prog-inline-add-box prog-add-root" data-parent="" data-subject-id="${subject.id}">
