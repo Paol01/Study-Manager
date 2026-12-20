@@ -203,7 +203,7 @@ function draw(status, body, session, state) {
           : '<p class="muted">Nessun anno accademico creato.</p>'
       }
       <form id="set-year-form" class="row">
-        <input type="text" name="label" placeholder="Nuovo anno (es. 2027/2028)" required />
+        <input type="text" name="label" placeholder="Nuovo anno (es. 2027/2028)" aria-label="Nuovo anno accademico" required />
         <label class="set-check">
           <input type="checkbox" name="make_current" checked />
           <span>Imposta come attuale</span>
@@ -231,7 +231,7 @@ function draw(status, body, session, state) {
                  : '<p class="muted">Nessun semestre per questo anno.</p>'
              }
              <form id="set-sem-form" class="row">
-               <input type="text" name="name" placeholder="Nuovo semestre (es. Secondo semestre)" required />
+               <input type="text" name="name" placeholder="Nuovo semestre (es. Secondo semestre)" aria-label="Nuovo semestre" required />
                <button type="submit">+ Semestre</button>
              </form>
            </section>`

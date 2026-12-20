@@ -4,9 +4,11 @@ export function sendMagicLink(email) {
   return supabase.auth.signInWithOtp({
     email,
     options: {
-      // In locale: http://localhost:5173/study-manager/
-      // Online:    https://TUO_USERNAME.github.io/study-manager/
+      // Torna al sito da cui si è chiesto il link (in locale o su GitHub Pages)
       emailRedirectTo: window.location.origin + import.meta.env.BASE_URL,
+      // Il link serve solo per entrare in un account che esiste già: chi scrive
+      // un'email qualsiasi non deve poter creare un nuovo account sul progetto.
+      shouldCreateUser: false,
     },
   })
 }

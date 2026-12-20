@@ -23,7 +23,7 @@ import {
 } from '../../services/database.js'
 import { isActivityScheduledOn, buildLogMap, isLogDone } from '../../utils/daily.js'
 import { buildTree, subjectProgress } from '../../utils/calculations.js'
-import { MESI, toISO } from '../../utils/dates.js'
+import { MESI, toISO, localDate } from '../../utils/dates.js'
 import { esc } from '../../utils/html.js'
 import {
   ANN_KINDS,
@@ -296,7 +296,7 @@ function getDayMeta(iso, state) {
   const completedSessions = state.sessions.filter(
     (s) =>
       s.status === 'completed' &&
-      String(s.ended_at || s.started_at || s.created_at).slice(0, 10) === iso
+      localDate(s.ended_at || s.started_at || s.created_at) === iso
   )
   const reviews = state.reviews.filter((r) => r.due_date === iso)
   const tasks = state.tasks.filter((t) => t.due_date === iso)
@@ -1001,7 +1001,7 @@ function renderDayDetail(root, state) {
               ${formItems.map((i) => `<option value="${i.id}">${esc(i.title)}</option>`).join('')}
             </select>
           </div>
-          <textarea name="content" rows="2" placeholder="Scrivi un'annotazione della lezione, un dubbio da approfondire o una nota..." required></textarea>
+          <textarea name="content" rows="2" aria-label="Testo dell'annotazione" placeholder="Scrivi un'annotazione della lezione, un dubbio da approfondire o una nota..." required></textarea>
           <div class="row">
             <button type="submit">Salva annotazione</button>
           </div>

@@ -347,10 +347,10 @@ export async function renderProgram(root, focusSubjectId = null) {
           <button type="button" class="ghost day-mini-btn" id="prog-close-add">Chiudi</button>
         </div>
         <form id="subject-form" class="stack">
-          <input name="name" placeholder="Nome (es. Analisi Matematica 1)" required />
+          <input name="name" placeholder="Nome (es. Analisi Matematica 1)" aria-label="Nome della materia" required />
           <div class="row">
-            <input name="cfu" type="number" step="0.5" min="0" placeholder="CFU" />
-            <input name="drive_url" type="url" placeholder="Link cartella Drive (facoltativo)" />
+            <input name="cfu" type="number" step="0.5" min="0" placeholder="CFU" aria-label="CFU" />
+            <input name="drive_url" type="url" placeholder="Link cartella Drive (facoltativo)" aria-label="Link della cartella Drive" />
           </div>
           <div class="row swatches">
             ${PALETTE.map(
@@ -402,7 +402,7 @@ export async function renderProgram(root, focusSubjectId = null) {
             <span class="muted">${esc(facts.join(' · '))}</span>
             ${due ? `<a href="#ripassi" class="badge badge-late">${due} da ripassare</a>` : ''}
             <div class="prog-card-actions">
-              ${s.drive_url ? `<a href="${esc(s.drive_url)}" class="prog-drive-link" target="_blank" rel="noopener">Drive</a>` : ''}
+              ${/^https?:\/\//i.test(s.drive_url || '') ? `<a href="${esc(s.drive_url)}" class="prog-drive-link" target="_blank" rel="noopener noreferrer">Drive</a>` : ''}
               <button type="button" class="ghost sub-top-btn${showAddRoot ? ' active' : ''}" data-subj-add-root="${s.id}">+ Argomento</button>
               <button type="button" class="ghost sub-top-btn${isEditing ? ' active' : ''}" data-subj-edit="${s.id}" title="Riordina, aggiungi ed elimina">${isEditing ? 'Fine' : 'Modifica'}</button>
               ${
@@ -434,11 +434,13 @@ export async function renderProgram(root, focusSubjectId = null) {
     `
   }
 
+  let lastModalItemId = null
   function renderView({ preserveScroll = true } = {}) {
     // Nel frattempo l'utente può aver cambiato pagina
     if (!body.isConnected) return
     const prevScroll = window.scrollY
-    const modalScroll = body.querySelector('.sub-modal')?.scrollTop || 0
+    const prevModal = body.querySelector('.sub-modal')
+    const modalScroll = prevModal?.scrollTop || 0
     // Una nota scritta a metà non deve andare persa quando si spunta o si aggiunge una voce
     const note = body.querySelector('#sub-personal-note-input')
     const unsaved =
@@ -472,6 +474,15 @@ export async function renderProgram(root, focusSubjectId = null) {
     const modal = body.querySelector('.sub-modal')
     if (modal) modal.scrollTop = modalScroll
     if (preserveScroll) window.scrollTo(0, prevScroll)
+    // Tastiera e lettori di schermo: il fuoco entra nella finestra quando si apre
+    // e torna sull'argomento da cui la si era aperta quando si chiude.
+    if (modal && !prevModal) {
+      lastModalItemId = state.modalItemId
+      modal.focus({ preventScroll: true })
+    } else if (!modal && prevModal && lastModalItemId) {
+      body.querySelector(`[data-open-item="${lastModalItemId}"]`)?.focus({ preventScroll: true })
+      lastModalItemId = null
+    }
   }
 
   // Esegue una modifica, ricarica le parti indicate e ridisegna. Restituisce false se è fallita.
@@ -760,6 +771,9 @@ export async function renderProgram(root, focusSubjectId = null) {
       const sid = btn.closest('[data-subject-card]').dataset.subjectCard
       const collapsed = getCollapsedNodes(sid)
       const isCollapsed = btn.closest('li').classList.toggle('collapsed')
+      btn.setAttribute('aria-expanded', String(!isCollapsed))
+      const title = nodeOf(id)?.title || ''
+      btn.setAttribute('aria-label', `${isCollapsed ? 'Apri' : 'Chiudi'} ${title}`)
       if (isCollapsed) collapsed.add(id)
       else collapsed.delete(id)
       saveCollapsed(sid, collapsed)
@@ -825,7 +839,7 @@ export async function renderProgram(root, focusSubjectId = null) {
       form.dataset.parent = id
       form.dataset.subjectId = nodeOf(id).subject_id
       form.innerHTML = `
-        <input name="title" placeholder="Nuovo sotto-argomento" required />
+        <input name="title" placeholder="Nuovo sotto-argomento" aria-label="Nuovo sotto-argomento" required />
         <select name="kind" aria-label="Tipo">${kindOptions('topic')}</select>
         <button type="submit">Aggiungi</button>
         <button type="button" class="ghost" data-cancel>Annulla</button>
@@ -837,6 +851,23 @@ export async function renderProgram(root, focusSubjectId = null) {
       btn.closest('form').remove()
     },
   }
+
+  // Elenchi dei PDF accanto agli argomenti: uno aperto alla volta, si chiudono cliccando fuori o con Esc
+  const closePdfMenus = (except = null) =>
+    body.querySelectorAll('details.sub-pdf[open]').forEach((d) => {
+      if (d !== except) d.open = false
+    })
+  body.addEventListener(
+    'toggle',
+    (e) => {
+      if (e.target.matches?.('details.sub-pdf') && e.target.open) closePdfMenus(e.target)
+    },
+    true
+  )
+
+  page.addEventListener('click', (e) => {
+    if (!e.target.closest('details.sub-pdf')) closePdfMenus()
+  })
 
   body.onclick = (e) => {
     if (e.target.matches('[data-modal-backdrop]') || e.target.closest('[data-modal-close]')) {
@@ -937,6 +968,12 @@ export async function renderProgram(root, focusSubjectId = null) {
       return
     }
     if (e.key !== 'Escape') return
+    const openPdf = body.querySelector('details.sub-pdf[open]')
+    if (openPdf) {
+      openPdf.open = false
+      openPdf.querySelector('summary')?.focus()
+      return
+    }
     if (state.modalItemId) closeModal()
     else if (state.addingPointTo) state.addingPointTo = null
     else return

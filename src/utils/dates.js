@@ -16,3 +16,15 @@ export function monthGrid(year, month) {
 export function toISO(year, month, day) {
   return `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
 }
+
+// Data locale (fuso del browser) di un timestamp di Supabase, che arriva in UTC:
+// una sessione finita a mezzanotte e mezza va contata nel giorno giusto.
+// Le date semplici (YYYY-MM-DD) restano invariate.
+export function localDate(value) {
+  if (value == null || value === '') return ''
+  const text = String(value)
+  if (text.length <= 10) return text
+  const d = new Date(text)
+  if (Number.isNaN(d.getTime())) return text.slice(0, 10)
+  return toISO(d.getFullYear(), d.getMonth(), d.getDate())
+}

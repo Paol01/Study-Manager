@@ -206,7 +206,7 @@ function rowHTML(n, ctx, depth = 0) {
         ${ctx.isEditing ? '<span class="grip" title="Trascina per spostare">⠿</span>' : ''}
         ${
           isGroup || hasDetails
-            ? `<button type="button" class="ghost toggle" data-toggle="${n.id}" aria-label="Apri o chiudi">▾</button>`
+            ? `<button type="button" class="ghost toggle" data-toggle="${n.id}" aria-expanded="${!isCollapsed}" aria-label="${isCollapsed ? 'Apri' : 'Chiudi'} ${esc(n.title)}">▾</button>`
             : '<span class="toggle-spacer"></span>'
         }
         <button type="button" class="node-title" data-open-item="${n.id}">
@@ -435,7 +435,7 @@ function modalSettingsHTML(node, subject, pct) {
     <div class="sub-list-box">
       <span class="sub-field-lbl">Aggiungi sotto-argomento</span>
       <form class="row sub-list-form" data-parent="${node.id}" data-subject-id="${subject.id}">
-        <input name="title" placeholder="Titolo del sotto-argomento" required />
+        <input name="title" placeholder="Titolo del sotto-argomento" aria-label="Titolo del sotto-argomento" required />
         <select name="kind" aria-label="Tipo">${kindOptions('topic')}</select>
         <button type="submit" class="ghost">+ Aggiungi</button>
       </form>
@@ -470,7 +470,7 @@ export function subjectModalHTML({ node, subject, modalTab, editingId, ctx }) {
 
   return `
     <div class="sub-modal-backdrop" data-modal-backdrop>
-      <div class="sub-modal card" role="dialog" aria-modal="true" aria-labelledby="sub-modal-title" style="--subj:${esc(subject.color)};border-color:${esc(subject.color)}">
+      <div class="sub-modal card" role="dialog" aria-modal="true" aria-labelledby="sub-modal-title" tabindex="-1" style="--subj:${esc(subject.color)};border-color:${esc(subject.color)}">
         <div class="sub-modal-head">
           <div class="sub-modal-title-wrap">
             <h2 id="sub-modal-title">${esc(node.title)}</h2>
