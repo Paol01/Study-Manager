@@ -387,6 +387,7 @@ export async function exportAllData() {
     'reviews',
     'annotations',
     'program_points',
+    'program_files',
     'calendar_events',
     'daily_activities',
     'daily_activity_logs',
@@ -453,6 +454,7 @@ export async function importBackupData(backup) {
     ['reviews', 'id'],
     ['annotations', 'id'],
     ['program_points', 'id'],
+    ['program_files', 'id'],
     ['calendar_events', 'id'],
     ['daily_activities', 'id'],
     ['daily_activity_logs', 'id'],
@@ -705,6 +707,21 @@ const POINT_FIELDS = 'id,program_item_id,content,is_known,position'
 
 function toPoint(row) {
   return { id: row.id, item_id: row.program_item_id, text: row.content, is_known: row.is_known }
+}
+
+// PDF del materiale (link OneDrive): accanto agli argomenti o nel Materiale d'esame.
+// Finché la tabella non esiste il Programma funziona come prima, senza PDF.
+export async function listProgramFiles() {
+  const { data, error } = await supabase
+    .from('program_files')
+    .select('id,subject_id,program_item_id,title,url,category,position')
+    .order('position')
+    .order('title')
+  if (error) {
+    if (error.code === '42P01' || error.code === 'PGRST205') return []
+    throw new Error(error.message)
+  }
+  return data
 }
 
 export async function listProgramPoints() {
