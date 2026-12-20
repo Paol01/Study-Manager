@@ -1376,6 +1376,25 @@ body.tt-resizing * { cursor: ns-resize !important; }
   .tt-layout { grid-template-columns: 1fr; }
   .tt-sidebar { position: static; }
 }
+.tt-hint-phone { display: none; }
+/* Telefono: un giorno alla volta, scelto toccando il nome del giorno */
+@media (max-width: 640px) {
+  .tt-grid-wrap .sh { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .tt-grid-wrap .sh > div:first-child { display: none; }
+  .tt-grid-wrap .sh > [data-day-head] { padding: 8px 0; cursor: pointer; border: 1px solid transparent; }
+  .tt-grid-wrap .sh > .is-focus { color: var(--text); background: rgba(255, 255, 255, 0.1); border-color: var(--border); }
+  .tt-grid-wrap .sb { grid-template-columns: 36px minmax(0, 1fr); }
+  .tt-grid-wrap[data-focus-day='0'] .scol:not([data-day='0']),
+  .tt-grid-wrap[data-focus-day='1'] .scol:not([data-day='1']),
+  .tt-grid-wrap[data-focus-day='2'] .scol:not([data-day='2']),
+  .tt-grid-wrap[data-focus-day='3'] .scol:not([data-day='3']),
+  .tt-grid-wrap[data-focus-day='4'] .scol:not([data-day='4']),
+  .tt-grid-wrap[data-focus-day='5'] .scol:not([data-day='5']),
+  .tt-grid-wrap[data-focus-day='6'] .scol:not([data-day='6']) { display: none; }
+  .tt-grid-wrap .bl { font-size: 0.8rem; }
+  .tt-hint-phone { display: inline; }
+  .tt-grid-wrap .bl small { font-size: 0.72rem; }
+}
 
 /* Esami */
 .ex-page { max-width: 1560px; width: 100%; padding: 12px 28px 28px; }
@@ -2461,3 +2480,42 @@ a.st-focus-item:hover {
 .home-notice { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 12px; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--border, rgba(255, 255, 255, 0.12)); font-size: 0.9rem; }
 .home-notice[hidden] { display: none; }
 .home-notice-link { font-weight: 600; white-space: nowrap; color: var(--home-accent); }
+
+/* Telefono: menu su una sola riga che scorre di lato, così resta poco spazio fisso in alto */
+@media (max-width: 640px) {
+  .app-navbar { padding: 8px 12px 6px; }
+  .bento-topbar { flex-wrap: nowrap; gap: 8px; }
+  .bento-brand { display: none; }
+  .app-navbar .bento-nav-pill {
+    flex: 1 1 auto;
+    min-width: 0;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .app-navbar .bento-nav-pill::-webkit-scrollbar { display: none; }
+  .app-navbar .bento-nav-item { padding: 8px 12px; }
+  .bento-controls { flex: none; flex-wrap: nowrap; gap: 6px; }
+  /* Sfondo quasi pieno anche con l'effetto vetro: il testo sotto il menu non deve trasparire */
+  html .app-navbar::before { background: color-mix(in srgb, var(--bg) 96%, transparent); }
+  /* L'intestazione della materia non resta fissa: sul telefono coprirebbe metà schermo */
+  .prog-card.is-open > .prog-card-head { position: static; }
+}
+
+/* Schermi touch: pulsanti dei singoli argomenti più facili da toccare (almeno 36 px) */
+@media (pointer: coarse) {
+  .sub-count,
+  .sub-rev,
+  .sub-row-btn { min-height: 36px; padding-top: 6px; padding-bottom: 6px; }
+  .sub-obsidian { width: 36px; height: 36px; }
+  .sub-pdf > summary { height: 36px; padding: 0 10px; }
+  .toggle { min-width: 36px; min-height: 36px; }
+  .node-row select.sub-status-select,
+  .node-row.is-sub select.sub-status-select { min-height: 36px; font-size: 0.8rem; }
+  .sub-pdf-list a { padding: 10px 10px; }
+  .sub-points input[type='checkbox'],
+  .sub-checklist input[type='checkbox'] { width: 20px; height: 20px; }
+  .sub-row-right { gap: 6px; }
+}

@@ -137,6 +137,14 @@ function renderNavbar(navbar, activePage) {
     </div>
   `
   navbar.querySelector('#global-logout').addEventListener('click', () => signOut())
+  // Sul telefono il menu scorre di lato: la voce attiva va resa visibile
+  const pill = navbar.querySelector('.bento-nav-pill')
+  const active = pill.querySelector('.bento-nav-item.active')
+  if (active && pill.scrollWidth > pill.clientWidth) {
+    const a = active.getBoundingClientRect()
+    const p = pill.getBoundingClientRect()
+    pill.scrollLeft += a.left - p.left - (pill.clientWidth - a.width) / 2
+  }
   syncNavbarHeight(navbar)
 }
 

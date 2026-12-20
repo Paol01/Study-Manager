@@ -277,8 +277,11 @@ function renderGridHTML(state) {
     return `<span style="top:${idx * HPX}px">${String(h).padStart(2, '0')}</span>`
   }).join('')
 
+  // Sul telefono si vede un giorno alla volta: le intestazioni servono a sceglierlo
+  const focusDay = state.mobileDay ?? td
   const dayHeaders = DAYS.map(
-    (d, i) => `<div class="${i === td ? 'today' : ''}" data-day-head="${i}">${d}</div>`
+    (d, i) =>
+      `<div class="${i === td ? 'today' : ''}${i === focusDay ? ' is-focus' : ''}" data-day-head="${i}" role="button" tabindex="0" aria-pressed="${i === focusDay}">${d}</div>`
   ).join('')
 
   const dayColumns = DAYS.map((_, i) => {
@@ -328,7 +331,7 @@ function renderGridHTML(state) {
   }).join('')
 
   return `
-    <div class="tt-grid-wrap" id="tt-grid-wrap">
+    <div class="tt-grid-wrap" id="tt-grid-wrap" data-focus-day="${focusDay}">
       <div class="sh">
         <div></div>
         ${dayHeaders}
@@ -551,13 +554,15 @@ function draw(body, state, createBlockFromTemplate) {
     state.selectedId != null
       ? state.blocks.find((b) => String(b.id) === String(state.selectedId)) || null
       : null
+  // Sul telefono resta visibile il giorno del blocco selezionato (anche se lo si sposta di giorno)
+  if (selectedBlock) state.mobileDay = selectedBlock.day_of_week
 
   body.innerHTML = `
     ${state.error ? `<p class="muted tt-err">${esc(state.error)}</p>` : ''}
     <div class="tt-layout">
       <section class="card tt-grid-card">
         <div class="tt-grid-hint">
-          <span>Trascina i blocchi per spostarli · Usa i bordi superiore/inferiore per allungarli · Clicca o trascina su uno spazio vuoto per crearne uno nuovo</span>
+          <span><span class="tt-hint-phone">Tocca un giorno per vederlo · </span>Trascina i blocchi per spostarli · Usa i bordi superiore/inferiore per allungarli · Clicca o trascina su uno spazio vuoto per crearne uno nuovo</span>
         </div>
         ${renderGridHTML(state)}
       </section>
@@ -598,18 +603,37 @@ function attachGridInteractions(body, state, createBlockFromTemplate) {
     heads[day]?.classList.add('drop-target')
   }
 
+  // Solo le colonne visibili: sul telefono gli altri giorni sono nascosti (larghezza zero)
   const dayFromX = (clientX) => {
-    for (let i = 0; i < cols.length; i++) {
-      const r = cols[i].getBoundingClientRect()
+    const visible = cols
+      .map((c, i) => ({ i, r: c.getBoundingClientRect() }))
+      .filter((c) => c.r.width > 0)
+    for (const { i, r } of visible) {
       if (clientX >= r.left && clientX <= r.right) return i
     }
-    if (cols.length) {
-      const first = cols[0].getBoundingClientRect()
-      if (clientX < first.left) return 0
-      return cols.length - 1
+    if (visible.length) {
+      if (clientX < visible[0].r.left) return visible[0].i
+      return visible[visible.length - 1].i
     }
     return 0
   }
+
+  const focusDayOnPhone = (day) => {
+    state.mobileDay = day
+    gridWrap.dataset.focusDay = String(day)
+    heads.forEach((h, i) => {
+      h.classList.toggle('is-focus', i === day)
+      h.setAttribute('aria-pressed', String(i === day))
+    })
+  }
+  heads.forEach((h, i) => {
+    h.addEventListener('click', () => focusDayOnPhone(i))
+    h.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return
+      e.preventDefault()
+      focusDayOnPhone(i)
+    })
+  })
 
   // Click per selezione da tastiera
   gridWrap.querySelectorAll('[data-block]').forEach((el) => {
