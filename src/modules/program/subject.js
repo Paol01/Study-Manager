@@ -146,9 +146,15 @@ function pdfLinksHTML(files) {
     .join('')
 }
 
-// PDF dell'argomento: un'icona che apre l'elenco dei link (si aprono da OneDrive)
+// PDF dell'argomento: con un solo PDF l'icona lo apre subito, con più PDF apre l'elenco
+// dei link (si aprono da OneDrive)
 function pdfMenuHTML(n, files) {
-  if (!files?.length) return ''
+  files = (files || []).filter((f) => isSafeUrl(f.url))
+  if (!files.length) return ''
+  if (files.length === 1) {
+    const f = files[0]
+    return `<a class="sub-pdf-direct" href="${esc(f.url)}" target="_blank" rel="noopener noreferrer" title="Apri il PDF: ${esc(f.title)}" aria-label="Apri il PDF ${esc(f.title)}">📄</a>`
+  }
   return `
     <details class="sub-pdf">
       <summary title="${files.length === 1 ? 'Apri il PDF' : `${files.length} PDF`}" aria-label="PDF di ${esc(n.title)}">📄${files.length > 1 ? `<small>${files.length}</small>` : ''}</summary>

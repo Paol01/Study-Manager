@@ -933,6 +933,7 @@ select optgroup {
 .sub-obsidian:hover,
 .sub-obsidian:focus-visible { border-color: var(--border); background: color-mix(in srgb, #a882ff 12%, transparent); }
 .sub-pdf { position: relative; flex: none; }
+.sub-pdf-direct,
 .sub-pdf > summary {
   display: inline-flex;
   align-items: center;
@@ -945,6 +946,9 @@ select optgroup {
   cursor: pointer;
   list-style: none;
 }
+.sub-pdf-direct { flex: none; text-decoration: none; color: inherit; }
+.sub-pdf-direct:hover,
+.sub-pdf-direct:focus-visible { border-color: var(--border); background: rgba(255, 255, 255, 0.06); }
 .sub-pdf > summary::-webkit-details-marker { display: none; }
 .sub-pdf > summary small { color: var(--muted); font-size: 0.7rem; }
 .sub-pdf > summary:hover,
@@ -2510,6 +2514,7 @@ a.st-focus-item:hover {
   .sub-rev,
   .sub-row-btn { min-height: 36px; padding-top: 6px; padding-bottom: 6px; }
   .sub-obsidian { width: 36px; height: 36px; }
+  .sub-pdf-direct,
   .sub-pdf > summary { height: 36px; padding: 0 10px; }
   .toggle { min-width: 36px; min-height: 36px; }
   .node-row select.sub-status-select,
