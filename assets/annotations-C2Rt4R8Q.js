@@ -1,4 +1,4 @@
-import{t as e}from"./index-En2tCb-T.js";import{n as t,t as n}from"./options-DCWfRLAP.js";var r={lesson:`Lezione`,deepen:`Da approfondire`,general:`Nota`};function i(e){let t=String(e||``);return/^\s*- /.test(t)?t.replace(/[ \t]+- +(?=\p{Lu}\p{L})/gu,`
+import{t as e}from"./index-TdDirc0g.js";import{n as t,t as n}from"./options-B91OylIj.js";var r={lesson:`Lezione`,deepen:`Da approfondire`,general:`Nota`};function i(e){let t=String(e||``);return/^\s*- /.test(t)?t.replace(/[ \t]+- +(?=\p{Lu}\p{L})/gu,`
 - `):t}function a(e,t={}){return{id:e.id,note_date:e.note_date||``,kind:e.kind||`general`,subject_id:e.subject_id||``,program_item_id:e.program_item_id||``,content:e.content||``,...t}}function o(i,a,o,s){return`
     <form id="${e(s)}" class="ann-edit-form stack" data-ann-edit-id="${e(i.id)}">
       <div class="row">
