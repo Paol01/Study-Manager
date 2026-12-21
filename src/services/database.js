@@ -388,6 +388,7 @@ export async function exportAllData() {
     'annotations',
     'program_points',
     'program_files',
+    'program_notes',
     'calendar_events',
     'daily_activities',
     'daily_activity_logs',
@@ -468,6 +469,7 @@ export async function importBackupData(backup) {
     ['annotations', 'id'],
     ['program_points', 'id'],
     ['program_files', 'id'],
+    ['program_notes', 'id'],
     ['calendar_events', 'id'],
     ['daily_activities', 'id'],
     ['daily_activity_logs', 'id'],
@@ -722,11 +724,14 @@ function toPoint(row) {
 }
 
 // PDF del materiale (link OneDrive): accanto agli argomenti o nel Materiale d'esame.
+// Solo le materie aperte, così il limite di 1000 righe per richiesta non si raggiunge.
 // Finché la tabella non esiste il Programma funziona come prima, senza PDF.
-export async function listProgramFiles() {
+export async function listProgramFiles(subjectIds) {
+  if (!subjectIds.length) return []
   const { data, error } = await supabase
     .from('program_files')
     .select('id,subject_id,program_item_id,title,url,category,position')
+    .in('subject_id', subjectIds)
     .order('position')
     .order('title')
   if (error) {
@@ -736,10 +741,34 @@ export async function listProgramFiles() {
   return data
 }
 
-export async function listProgramPoints() {
-  const rows = check(
-    await supabase.from('program_points').select(POINT_FIELDS).order('position').order('created_at')
-  )
+// Note e cheatsheet del vault Obsidian (solo i percorsi), come listProgramFiles
+export async function listProgramNotes(subjectIds) {
+  if (!subjectIds.length) return []
+  const { data, error } = await supabase
+    .from('program_notes')
+    .select('id,subject_id,program_item_id,kind,title,vault_path,group_label,position')
+    .in('subject_id', subjectIds)
+    .order('position')
+    .order('title')
+  if (error) {
+    if (error.code === '42P01' || error.code === 'PGRST205') return []
+    throw new Error(error.message)
+  }
+  return data
+}
+
+// Senza subjectIds legge tutte le voci (Ripassi); con subjectIds solo quelle delle materie aperte
+export async function listProgramPoints(subjectIds) {
+  let query = supabase.from('program_points')
+  if (subjectIds) {
+    if (!subjectIds.length) return []
+    query = query
+      .select(`${POINT_FIELDS},program_items!inner(subject_id)`)
+      .in('program_items.subject_id', subjectIds)
+  } else {
+    query = query.select(POINT_FIELDS)
+  }
+  const rows = check(await query.order('position').order('created_at'))
   return rows.map(toPoint)
 }
 

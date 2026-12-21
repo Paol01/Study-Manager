@@ -25,6 +25,7 @@ import {
   deleteAnnotation,
   listProgramPoints,
   listProgramFiles,
+  listProgramNotes,
   addProgramPoints,
   updateProgramPoint,
   deleteProgramPoints,
@@ -140,6 +141,7 @@ export async function renderProgram(root, focusSubjectId = null) {
     annotations: [],
     points: [],
     files: [],
+    notes: [],
     intervals: { low: 1, mid: 3, high: 7 },
     rootsBySubject: new Map(),
     byIdBySubject: new Map(),
@@ -163,8 +165,9 @@ export async function renderProgram(root, focusSubjectId = null) {
   const LOADERS = {
     items: () => listFullItemsForSubjects(subjectIds()),
     annotations: () => listAnnotationsForSubjects(subjectIds()),
-    points: listProgramPoints,
-    files: listProgramFiles,
+    points: () => listProgramPoints(subjectIds()),
+    files: () => listProgramFiles(subjectIds()),
+    notes: () => listProgramNotes(subjectIds()),
     selections: listReviewSelections,
     reviews: listReviews,
     sessions: listStudySessions,
@@ -246,9 +249,20 @@ export async function renderProgram(root, focusSubjectId = null) {
       if (!map.has(key)) map.set(key, [])
       map.get(key).push(f)
     }
+    // Note e cheatsheet del vault: accanto all'argomento o tra le note di studio della materia
+    const notesByItem = new Map()
+    const studyNotesBySubject = new Map()
+    for (const x of state.notes) {
+      const map = x.program_item_id ? notesByItem : studyNotesBySubject
+      const key = x.program_item_id || x.subject_id
+      if (!map.has(key)) map.set(key, [])
+      map.get(key).push(x)
+    }
     return {
       filesByItem,
       materialBySubject,
+      notesByItem,
+      studyNotesBySubject,
       today,
       index,
       load: loadByDay,
@@ -283,12 +297,13 @@ export async function renderProgram(root, focusSubjectId = null) {
       if (state.filter === 'suggest') return ctx.suggestionByItem.has(n.id)
       return true
     }
-    // Cerca nel titolo, nelle voci dell'elenco e nei titoli dei PDF collegati all'argomento
+    // Cerca nel titolo, nelle voci dell'elenco e nei titoli di PDF, note e cheatsheet dell'argomento
     const passesSearch = (n) =>
       !q ||
       n.title.toLowerCase().includes(q) ||
       (ctx.pointsByItem.get(n.id) || []).some((p) => p.text.toLowerCase().includes(q)) ||
-      (ctx.filesByItem.get(n.id) || []).some((f) => f.title.toLowerCase().includes(q))
+      (ctx.filesByItem.get(n.id) || []).some((f) => f.title.toLowerCase().includes(q)) ||
+      (ctx.notesByItem.get(n.id) || []).some((x) => x.title.toLowerCase().includes(q))
 
     const visible = new Set()
     // inFilter e inSearch: un antenato soddisfa già la condizione
@@ -995,7 +1010,7 @@ export async function renderProgram(root, focusSubjectId = null) {
     await Promise.all([
       load(['items', 'annotations', 'points']),
       // Senza questi dati il programma resta comunque utilizzabile
-      ...['selections', 'reviews', 'sessions', 'exams', 'files'].map((part) => load([part]).catch(() => null)),
+      ...['selections', 'reviews', 'sessions', 'exams', 'files', 'notes'].map((part) => load([part]).catch(() => null)),
       getReviewIntervals()
         .then((intervals) => {
           state.intervals = intervals
