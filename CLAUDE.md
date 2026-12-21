@@ -42,6 +42,8 @@ Non c'è uno stato globale né un virtual DOM: ogni navigazione rifà il render 
 
 **Elenchi del programma** — Le voci degli elenchi di un argomento (es. le definizioni) stanno nella tabella `program_points` (`supabase/program_points.sql`), ordinate per `position` e cancellate a cascata con il loro argomento. Leggile e modificale con `listProgramPoints` / `addProgramPoints` / `updateProgramPoint` / `deleteProgramPoints` e con gli helper di `utils/points.js`. Prima stavano in `annotations` con il prefisso `• `: `importBackupData` converte ancora i vecchi backup.
 
+**PDF, note e cheatsheet** — `program_files` contiene i link OneDrive dei PDF (📄), `program_notes` i percorsi nel vault Obsidian di note (◆) e cheatsheet (🗒), aperti con `obsidianUrl()` (solo PC). Con `program_item_id` nullo stanno nel Materiale d'esame della materia. Il Programma legge entrambe solo per le materie aperte (`subjectIds`), per non toccare il limite di 1000 righe.
+
 **Schema SQL** — `supabase/*.sql` sono script da eseguire a mano nell'SQL editor di Supabase (non migrazioni automatiche). Tutte le tabelle hanno `user_id uuid default auth.uid()`, RLS attiva e una policy `user_id = auth.uid()`: le insert non passano `user_id`. Le tabelle base (`academic_years`, `semesters`, `subjects`, `program_items`, `profiles`) non hanno uno script nel repo. Per vederne la struttura, usa il loro uso in `database.js` o il database reale.
 
 **Stato nel browser** — `localStorage` contiene solo preferenze UI: tema (`sm-theme`, applicato con `data-theme` su `<html>`), nodi compressi del programma e il timer della sessione in corso (`sessions.js`).

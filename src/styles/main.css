@@ -917,21 +917,6 @@ select optgroup {
 .sub-count:hover,
 .sub-count:focus-visible { border-color: var(--border); color: var(--text); }
 .sub-count.has-points { color: var(--text); border-color: color-mix(in srgb, var(--subj, var(--accent)) 60%, var(--border)); }
-.sub-obsidian {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  color: #a882ff;
-  font-size: 0.85rem;
-  text-decoration: none;
-}
-.sub-obsidian:hover,
-.sub-obsidian:focus-visible { border-color: var(--border); background: color-mix(in srgb, #a882ff 12%, transparent); }
 .sub-pdf { position: relative; flex: none; }
 .sub-pdf-direct,
 .sub-pdf > summary {
@@ -947,6 +932,14 @@ select optgroup {
   list-style: none;
 }
 .sub-pdf-direct { flex: none; text-decoration: none; color: inherit; }
+/* ◆ nota Obsidian (viola, come l'app) */
+.is-obsidian.sub-pdf-direct,
+.is-obsidian > summary { color: #a882ff; }
+.is-obsidian.sub-pdf-direct:hover,
+.is-obsidian.sub-pdf-direct:focus-visible,
+.is-obsidian > summary:hover,
+.is-obsidian[open] > summary { background: color-mix(in srgb, #a882ff 12%, transparent); }
+span.sub-count { cursor: default; }
 .sub-pdf-direct:hover,
 .sub-pdf-direct:focus-visible { border-color: var(--border); background: rgba(255, 255, 255, 0.06); }
 .sub-pdf > summary::-webkit-details-marker { display: none; }
@@ -992,6 +985,18 @@ select optgroup {
   gap: 10px 16px;
   margin-top: 8px;
 }
+.prog-study-notes {
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0 16px;
+}
+.prog-study-notes > h4 { grid-column: 1 / -1; color: #a882ff; }
+.prog-study-notes > h4 .muted { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.prog-study-notes > h5 { grid-column: 1 / -1; margin: 8px 0 2px; font-size: 0.76rem; color: var(--muted); font-weight: 600; }
+.prog-study-notes > .sub-pdf-list { grid-column: 1 / -1; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
 .prog-material h4 { margin: 4px 0; font-size: 0.78rem; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; }
 .sub-rev { color: #6fd49b; border-color: rgba(111, 212, 155, 0.45); }
 .sub-rev.is-today { color: var(--text); border-color: var(--home-accent); }
@@ -2513,7 +2518,6 @@ a.st-focus-item:hover {
   .sub-count,
   .sub-rev,
   .sub-row-btn { min-height: 36px; padding-top: 6px; padding-bottom: 6px; }
-  .sub-obsidian { width: 36px; height: 36px; }
   .sub-pdf-direct,
   .sub-pdf > summary { height: 36px; padding: 0 10px; }
   .toggle { min-width: 36px; min-height: 36px; }

@@ -146,21 +146,60 @@ function pdfLinksHTML(files) {
     .join('')
 }
 
-// PDF dell'argomento: con un solo PDF l'icona lo apre subito, con più PDF apre l'elenco
-// dei link (si aprono da OneDrive)
-function pdfMenuHTML(n, files) {
-  files = (files || []).filter((f) => isSafeUrl(f.url))
-  if (!files.length) return ''
-  if (files.length === 1) {
-    const f = files[0]
-    return `<a class="sub-pdf-direct" href="${esc(f.url)}" target="_blank" rel="noopener noreferrer" title="Apri il PDF: ${esc(f.title)}" aria-label="Apri il PDF ${esc(f.title)}">📄</a>`
+// Menu di link della riga: con un solo link l'icona lo apre subito, con più link apre l'elenco.
+// links: [{ title, href, external }]; external = si apre in una nuova scheda (OneDrive).
+function linkMenuHTML({ icon, cls, what, n, links }) {
+  if (!links.length) return ''
+  const target = (l) => (l.external ? ' target="_blank" rel="noopener noreferrer"' : '')
+  if (links.length === 1) {
+    const l = links[0]
+    return `<a class="sub-pdf-direct ${cls}" href="${esc(l.href)}"${target(l)} title="Apri ${what}: ${esc(l.title)}" aria-label="Apri ${what} ${esc(l.title)}">${icon}</a>`
   }
   return `
-    <details class="sub-pdf">
-      <summary title="${files.length === 1 ? 'Apri il PDF' : `${files.length} PDF`}" aria-label="PDF di ${esc(n.title)}">📄${files.length > 1 ? `<small>${files.length}</small>` : ''}</summary>
-      <ul class="sub-pdf-list">${pdfLinksHTML(files)}</ul>
+    <details class="sub-pdf ${cls}">
+      <summary title="${links.length} link: ${what}" aria-label="${what} di ${esc(n.title)} (${links.length})">${icon}<small>${links.length}</small></summary>
+      <ul class="sub-pdf-list">${links
+        .map((l) => `<li><a href="${esc(l.href)}"${target(l)}>${esc(l.title)}</a></li>`)
+        .join('')}</ul>
     </details>`
 }
+
+// PDF dell'argomento (link OneDrive)
+function pdfMenuHTML(n, files) {
+  const links = (files || [])
+    .filter((f) => isSafeUrl(f.url))
+    .map((f) => ({ title: f.title, href: f.url, external: true }))
+  return linkMenuHTML({ icon: '📄', cls: 'is-pdf', what: 'il PDF', n, links })
+}
+
+// Note Obsidian dell'argomento: la nota del campo obsidian_path più quelle della tabella
+// program_notes, senza doppioni. Si aprono nell'app Obsidian del PC.
+function notesMenuHTML(n, notes) {
+  const paths = new Set()
+  const links = []
+  const add = (title, path) => {
+    if (!path || paths.has(path)) return
+    paths.add(path)
+    links.push({ title, href: obsidianUrl(path) })
+  }
+  add(noteTitle(n.obsidian_path), n.obsidian_path)
+  for (const x of notes || []) if (x.kind === 'nota') add(x.title, x.vault_path)
+  return linkMenuHTML({ icon: '◆', cls: 'is-obsidian', what: 'la nota in Obsidian', n, links })
+}
+
+function cheatsheetMenuHTML(n, notes) {
+  const links = (notes || [])
+    .filter((x) => x.kind === 'cheatsheet')
+    .map((x) => ({ title: x.title, href: obsidianUrl(x.vault_path) }))
+  return linkMenuHTML({ icon: '🗒', cls: 'is-cheatsheet', what: 'il cheatsheet in Obsidian', n, links })
+}
+
+// Nome del file senza cartelle né estensione, es. "1.8 Puntatori"
+const noteTitle = (path) =>
+  String(path || '')
+    .split('/')
+    .pop()
+    .replace(/\.(md|pdf)$/i, '')
 
 const MATERIAL_GROUPS = [
   { id: 'teoria', label: 'Domande di teoria e quesiti' },
@@ -170,9 +209,36 @@ const MATERIAL_GROUPS = [
   { id: null, label: 'Altro' },
 ]
 
-// Materiale d'esame della materia: PDF non legati a un argomento, divisi per tipo
-function materialHTML(files) {
-  if (!files?.length) return ''
+// Note di studio della materia (esercizi, quesiti, ripasso…), divise per cartella del vault
+function studyNotesHTML(notes) {
+  if (!notes.length) return ''
+  const byGroup = new Map()
+  for (const x of notes) {
+    const g = x.group_label || 'Note'
+    if (!byGroup.has(g)) byGroup.set(g, [])
+    byGroup.get(g).push(x)
+  }
+  return `
+    <section class="prog-study-notes">
+      <h4>◆ Note di studio <span class="muted">(si aprono in Obsidian)</span></h4>
+      ${[...byGroup]
+        .map(
+          ([g, list]) => `
+        <h5>${esc(g)}</h5>
+        <ul class="sub-pdf-list">${list
+          .map((x) => `<li><a href="${esc(obsidianUrl(x.vault_path))}">${esc(x.title)}</a></li>`)
+          .join('')}</ul>`
+        )
+        .join('')}
+    </section>`
+}
+
+// Materiale d'esame della materia: PDF non legati a un argomento, divisi per tipo,
+// e le note di studio del vault
+function materialHTML(files, notes) {
+  files = (files || []).filter((f) => isSafeUrl(f.url))
+  notes = notes || []
+  if (!files.length && !notes.length) return ''
   const known = new Set(MATERIAL_GROUPS.map((g) => g.id).filter(Boolean))
   const groups = MATERIAL_GROUPS.map((g) => ({
     ...g,
@@ -180,7 +246,7 @@ function materialHTML(files) {
   })).filter((g) => g.files.length)
   return `
     <details class="prog-material">
-      <summary>📄 Materiale d'esame <span class="muted">${files.length}</span></summary>
+      <summary>📄 Materiale d'esame <span class="muted">${files.length + notes.length}</span></summary>
       <div class="prog-material-groups">
         ${groups
           .map(
@@ -192,6 +258,7 @@ function materialHTML(files) {
           )
           .join('')}
       </div>
+      ${studyNotesHTML(notes)}
     </details>`
 }
 
@@ -220,13 +287,16 @@ function rowHTML(n, ctx, depth = 0) {
         </button>
         <div class="sub-row-right">
           ${reviewChipHTML(n, ctx)}
-          ${
-            n.obsidian_path
-              ? `<a class="sub-obsidian" href="${esc(obsidianUrl(n.obsidian_path))}" title="Apri la nota in Obsidian: ${esc(n.obsidian_path)}" aria-label="Apri in Obsidian la nota di ${esc(n.title)}">◆</a>`
-              : ''
-          }
+          ${notesMenuHTML(n, ctx.notesByItem?.get(n.id))}
           ${pdfMenuHTML(n, ctx.filesByItem?.get(n.id))}
-          <button type="button" class="sub-count${points.length ? ' has-points' : ''}" data-add-point="${n.id}" title="${points.length ? `${points.length} voci nell’elenco, ${known} già sapute. Aggiungine un’altra` : 'Crea un elenco (es. le definizioni)'}" aria-label="Aggiungi voce all’elenco di ${esc(n.title)}">☰ ${countText}</button>
+          ${cheatsheetMenuHTML(n, ctx.notesByItem?.get(n.id))}
+          ${
+            ctx.isEditing
+              ? `<button type="button" class="sub-count${points.length ? ' has-points' : ''}" data-add-point="${n.id}" title="${points.length ? `${points.length} voci nell’elenco, ${known} già sapute. Aggiungine un’altra` : 'Crea un elenco (es. le definizioni)'}" aria-label="Aggiungi voce all’elenco di ${esc(n.title)}">☰ ${countText}</button>`
+              : points.length
+                ? `<span class="sub-count has-points" title="${points.length} voci nell’elenco, ${known} già sapute. Per aggiungerne usa Modifica">☰ ${countText}</span>`
+                : ''
+          }
           ${
             isGroup
               ? ciambellinaSVG(pct)
@@ -262,7 +332,7 @@ function rowHTML(n, ctx, depth = 0) {
 export function subjectTreeHTML({ subject, roots, showAddRoot, ctx }) {
   const tree = roots.map((n) => rowHTML(n, ctx)).join('')
   return `
-    ${materialHTML(ctx.materialBySubject?.get(subject.id))}
+    ${materialHTML(ctx.materialBySubject?.get(subject.id), ctx.studyNotesBySubject?.get(subject.id))}
     ${
       showAddRoot || ctx.isEditing
         ? `<form class="prog-inline-add-box prog-add-root" data-parent="" data-subject-id="${subject.id}">
