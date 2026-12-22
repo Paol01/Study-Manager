@@ -1562,11 +1562,9 @@ textarea {
 }
 .ses-topic:not(:has(input:checked)) .ses-chip-rate { display: none; }
 
-/* Argomenti della sessione: uno per riga, rientrati come nel Programma, su più colonne se c'è spazio */
-.ses-topics { columns: 300px; column-gap: 16px; }
+/* Argomenti della sessione: uno per riga, rientrati come nel Programma */
+.ses-topics { display: flex; flex-direction: column; gap: 2px; }
 .ses-topic {
-  break-inside: avoid;
-  margin-bottom: 2px;
   display: flex;
   align-items: center;
   gap: 8px;
