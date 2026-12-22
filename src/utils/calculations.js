@@ -25,6 +25,11 @@ export function buildTree(items) {
   return roots
 }
 
+// Elementi nell'ordine del programma: ogni argomento è seguito dai suoi sottoargomenti
+export function flattenTree(nodes, depth = 0) {
+  return nodes.flatMap((n) => [{ item: n, depth }, ...flattenTree(n.children, depth + 1)])
+}
+
 // Percentuale di un elemento senza figli: valore manuale, altrimenti derivato dallo stato
 export function leafPct(item) {
   if (item.completion_pct != null) return item.completion_pct
