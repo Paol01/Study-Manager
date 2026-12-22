@@ -14,7 +14,7 @@ import {
   maybeGenerateFirstReview,
   REVIEW_ELIGIBLE_STATUSES,
 } from '../../services/database.js'
-import { progressFromRating } from '../../utils/calculations.js'
+import { buildTree, flattenTree, progressFromRating } from '../../utils/calculations.js'
 import { MESI, toISO, localDate } from '../../utils/dates.js'
 import { esc } from '../../utils/html.js'
 import { askConfirm } from '../../utils/confirm.js'
@@ -294,6 +294,11 @@ function startTimerState({ plannedId = null, mode = 'guided', subjectId = null, 
   return active
 }
 
+// Argomenti di una materia nello stesso ordine del Programma, con il livello di rientro
+function subjectTopics(state, subjectId) {
+  return flattenTree(buildTree(state.items.filter((i) => i.subject_id === subjectId)))
+}
+
 function renderActiveSectionHTML(state) {
   const active = state.active
   if (!active) {
@@ -304,7 +309,7 @@ function renderActiveSectionHTML(state) {
           `<option value="${s.id}" ${s.id === state.guidedSubjectId ? 'selected' : ''}>${esc(s.name)}</option>`
       ),
     ].join('')
-    const subjItems = state.items.filter((i) => i.subject_id === state.guidedSubjectId)
+    const topics = subjectTopics(state, state.guidedSubjectId)
 
     return `
       <section class="card ses-panel ses-start-card">
@@ -315,14 +320,14 @@ function renderActiveSectionHTML(state) {
         <form id="ses-guided-form" class="stack ses-guided-form">
           <select name="subject_id" id="ses-guided-subject" aria-label="Materia">${subjOptions}</select>
           ${
-            subjItems.length
+            topics.length
               ? `<div class="ses-checklist">
                    <span class="muted">Argomenti da trattare (facoltativo):</span>
-                   <div class="ses-chips">
-                     ${subjItems
+                   <div class="ses-topics">
+                     ${topics
                        .map(
-                         (it) => `
-                       <label class="ses-chip">
+                         ({ item: it, depth }) => `
+                       <label class="ses-topic${it.children.length ? ' ses-topic-group' : ''}" style="--depth:${depth}">
                          <input type="checkbox" name="item_id" value="${it.id}" />
                          <span>${esc(it.title)}</span>
                        </label>
@@ -356,9 +361,9 @@ function renderActiveSectionHTML(state) {
 
   if (active.status === 'running' || active.status === 'paused') {
     const isRunning = active.status === 'running'
-    const selectedTitles = state.items
-      .filter((i) => (active.itemIds || []).includes(i.id))
-      .map((i) => i.title)
+    const selectedTitles = subjectTopics(state, active.subjectId)
+      .filter(({ item }) => (active.itemIds || []).includes(item.id))
+      .map(({ item }) => item.title)
 
     return `
       <section class="card ses-timer-card">
@@ -388,8 +393,7 @@ function renderActiveSectionHTML(state) {
   // active.status === 'summary'
   const computedMins = Math.max(1, Math.round(elapsedMs(active) / 60000))
   const subjId = active.subjectId || ''
-  const subjItems = state.items.filter((i) => i.subject_id === subjId)
-  const parentIds = new Set(subjItems.map((i) => i.parent_id).filter(Boolean))
+  const topics = subjectTopics(state, subjId)
 
   return `
     <section class="card ses-summary-card">
@@ -420,15 +424,15 @@ function renderActiveSectionHTML(state) {
 
         <div id="ses-sum-items-wrap">
           ${
-            subjItems.length
+            topics.length
               ? `<div class="ses-checklist">
                    <span class="muted">Argomenti trattati e voto di quanto ti sono venuti bene:</span>
-                   <div class="ses-chips">
-                     ${subjItems
-                       .map((it) => {
-                         const isGroup = parentIds.has(it.id)
+                   <div class="ses-topics">
+                     ${topics
+                       .map(({ item: it, depth }) => {
+                         const isGroup = it.children.length > 0
                          return `
-                       <label class="ses-chip${isGroup ? ' ses-chip-group' : ''}">
+                       <label class="ses-topic${isGroup ? ' ses-topic-group' : ''}" style="--depth:${depth}">
                          <input type="checkbox" name="item_id" value="${it.id}" data-parent="${it.parent_id || ''}" ${(active.itemIds || []).includes(it.id) ? 'checked' : ''} />
                          <span>${esc(it.title)}</span>
                          ${

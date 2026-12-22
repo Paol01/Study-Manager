@@ -1553,7 +1553,6 @@ textarea {
   color: var(--text);
 }
 .ses-chip input { flex: none; width: 15px; height: 15px; margin: 0; padding: 0; accent-color: var(--home-accent); }
-.ses-chip-group { font-weight: 600; }
 .ses-chip-rate {
   width: auto;
   min-width: 0;
@@ -1561,7 +1560,29 @@ textarea {
   font-size: 0.78rem;
   border-radius: 8px;
 }
-.ses-chip:not(:has(input:checked)) .ses-chip-rate { display: none; }
+.ses-topic:not(:has(input:checked)) .ses-chip-rate { display: none; }
+
+/* Argomenti della sessione: uno per riga, rientrati come nel Programma, su più colonne se c'è spazio */
+.ses-topics { columns: 300px; column-gap: 16px; }
+.ses-topic {
+  break-inside: avoid;
+  margin-bottom: 2px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  margin-left: calc(var(--depth, 0) * 20px);
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-size: 0.86rem;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+.ses-topic:hover { background: var(--card-elevated); }
+.ses-topic:has(input:checked) { background: color-mix(in srgb, var(--home-accent) 18%, var(--card-elevated)); }
+.ses-topic input { flex: none; width: 16px; height: 16px; margin: 0; padding: 0; accent-color: var(--home-accent); }
+.ses-topic span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ses-topic-group { font-weight: 600; }
 
 .ses-timer-card {
   text-align: center;
