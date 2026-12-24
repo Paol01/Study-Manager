@@ -1,0 +1,257 @@
+{
+  "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+  "type": "AdaptiveCard",
+  "version": "1.5",
+  "body": [
+    {
+      "type": "Container",
+      "$when": "${pronto == false}",
+      "items": [
+        {
+          "type": "TextBlock",
+          "text": "Apri Study Manager ed entra nel tuo account per collegare il widget.",
+          "wrap": true
+        }
+      ]
+    },
+    {
+      "type": "Container",
+      "$when": "${pronto == true}",
+      "selectAction": {
+        "type": "Action.Execute",
+        "verb": "cose-da-fare"
+      },
+      "items": [
+        {
+          "type": "ColumnSet",
+          "columns": [
+            {
+              "type": "Column",
+              "width": "auto",
+              "items": [
+                {
+                  "type": "Image",
+                  "url": "${anello}",
+                  "altText": "${titolo}",
+                  "width": "112px",
+                  "$when": "${anello != ''}"
+                }
+              ]
+            },
+            {
+              "type": "Column",
+              "width": "stretch",
+              "verticalContentAlignment": "Center",
+              "spacing": "Medium",
+              "items": [
+                {
+                  "type": "TextBlock",
+                  "text": "${titolo}",
+                  "wrap": false,
+                  "weight": "Bolder",
+                  "size": "Medium"
+                },
+                {
+                  "type": "TextBlock",
+                  "text": "${ritardo}",
+                  "wrap": false,
+                  "size": "Small",
+                  "weight": "Bolder",
+                  "color": "Attention",
+                  "spacing": "None",
+                  "$when": "${ritardo != ''}"
+                },
+                {
+                  "type": "TextBlock",
+                  "text": "${vuoto}",
+                  "wrap": false,
+                  "size": "Small",
+                  "isSubtle": true,
+                  "spacing": "None",
+                  "$when": "${vuoto != ''}"
+                },
+                {
+                  "type": "TextBlock",
+                  "text": "${lezione}",
+                  "wrap": false,
+                  "size": "Small",
+                  "isSubtle": true,
+                  "spacing": "Small"
+                },
+                {
+                  "type": "TextBlock",
+                  "text": "${quando}",
+                  "wrap": false,
+                  "size": "Small",
+                  "isSubtle": true,
+                  "spacing": "None"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "Container",
+          "$when": "${$host.widgetSize == 'medium'}",
+          "spacing": "Medium",
+          "items": [
+            {
+              "type": "ColumnSet",
+              "$data": "${cose}",
+              "spacing": "Small",
+              "columns": [
+                {
+                  "type": "Column",
+                  "width": "auto",
+                  "items": [
+                    {
+                      "type": "TextBlock",
+                      "text": "${segno}",
+                      "wrap": false,
+                      "color": "Accent",
+                      "weight": "Bolder"
+                    }
+                  ]
+                },
+                {
+                  "type": "Column",
+                  "width": "stretch",
+                  "spacing": "Small",
+                  "items": [
+                    {
+                      "type": "TextBlock",
+                      "text": "${titolo}",
+                      "wrap": false,
+                      "weight": "Bolder"
+                    },
+                    {
+                      "type": "TextBlock",
+                      "text": "${info}",
+                      "wrap": false,
+                      "size": "Small",
+                      "spacing": "None",
+                      "color": "${colore}"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "Container",
+          "$when": "${$host.widgetSize == 'large'}",
+          "spacing": "Medium",
+          "items": [
+            {
+              "type": "ColumnSet",
+              "$data": "${tutte}",
+              "spacing": "Small",
+              "columns": [
+                {
+                  "type": "Column",
+                  "width": "auto",
+                  "items": [
+                    {
+                      "type": "TextBlock",
+                      "text": "${segno}",
+                      "wrap": false,
+                      "color": "Accent",
+                      "weight": "Bolder"
+                    }
+                  ]
+                },
+                {
+                  "type": "Column",
+                  "width": "stretch",
+                  "spacing": "Small",
+                  "items": [
+                    {
+                      "type": "TextBlock",
+                      "text": "${titolo}",
+                      "wrap": false,
+                      "weight": "Bolder"
+                    },
+                    {
+                      "type": "TextBlock",
+                      "text": "${info}",
+                      "wrap": false,
+                      "size": "Small",
+                      "spacing": "None",
+                      "color": "${colore}"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "Container",
+          "$when": "${$host.widgetSize == 'large'}",
+          "style": "emphasis",
+          "spacing": "Small",
+          "selectAction": {
+            "type": "Action.Execute",
+            "verb": "attivita-giornaliere"
+          },
+          "items": [
+            {
+              "type": "TextBlock",
+              "text": "${attivita}",
+              "wrap": false,
+              "size": "Small",
+              "isSubtle": true
+            },
+            {
+              "type": "Container",
+              "$data": "${abitudini}",
+              "spacing": "Small",
+              "items": [
+                {
+                  "type": "ColumnSet",
+                  "columns": [
+                    {
+                      "type": "Column",
+                      "width": "stretch",
+                      "items": [
+                        {
+                          "type": "TextBlock",
+                          "text": "${nome}",
+                          "wrap": false,
+                          "size": "Small",
+                          "weight": "Bolder"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "Column",
+                      "width": "auto",
+                      "items": [
+                        {
+                          "type": "TextBlock",
+                          "text": "${giorni}",
+                          "wrap": false,
+                          "size": "Small",
+                          "weight": "Bolder"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "Image",
+                  "url": "${barra}",
+                  "altText": "${giorni} negli ultimi 7 giorni",
+                  "size": "Stretch",
+                  "spacing": "Small",
+                  "$when": "${barra != ''}"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 -- Widget per telefono e Windows (applicato il 24/12/2026).
--- Una sola riga per utente: il token del link segreto e la copia del timer in corso.
+-- Una sola riga per utente: i token dei due link segreti e il timer in corso.
+-- token: sola lettura (Esami, widget di Windows). write_token: anche le azioni (Studio, Oggi).
 -- Per cambiare il link (poi vanno aggiornati i widget):
 --   update public.widget_feed set token = replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '');
 create table if not exists public.widget_feed (
@@ -7,6 +8,8 @@ create table if not exists public.widget_feed (
   token text not null unique
     default replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''),
   timer jsonb,
+  write_token text not null unique
+    default replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''),
   updated_at timestamptz not null default now()
 );
 
@@ -29,24 +32,34 @@ create or replace function public.widget_payload(p_token text)
 returns json language sql stable security definer set search_path = '' as $$
   with me as (
     select user_id, timer, (now() at time zone 'Europe/Rome')::date as today
-    from public.widget_feed where token = p_token
+    from public.widget_feed where p_token in (token, write_token)
+  ), subs as (
+    select s.id, s.name, s.color, s.created_at
+    from public.subjects s
+    join public.semesters m on m.id = s.semester_id
+    join public.academic_years y on y.id = m.academic_year_id and y.is_current
+    join me on s.user_id = me.user_id
   )
   select json_build_object(
+    'day', me.today,
     'blocks', coalesce((
-      select json_agg(json_build_object('d', b.day_of_week, 's', b.start_minutes, 'e', b.end_minutes, 't', b.title, 'c', coalesce(s.color, b.color))
+      select json_agg(json_build_object('d', b.day_of_week, 's', b.start_minutes, 'e', b.end_minutes, 't', b.title, 'c', s.color)
         order by b.day_of_week, b.start_minutes)
-      from public.timetable_blocks b
-      join public.subjects s on s.id = b.subject_id
-      join public.semesters m on m.id = b.semester_id
-      join public.academic_years y on y.id = m.academic_year_id and y.is_current
+      from public.timetable_blocks b join subs s on s.id = b.subject_id
       where b.user_id = me.user_id), '[]'::json),
     'off', coalesce((
       select json_agg(json_build_object('a', c.start_date, 'b', c.end_date) order by c.start_date)
       from public.calendar_events c
       where c.user_id = me.user_id and c.end_date >= me.today
         and (c.kind = 'holiday' or c.title ilike 'sessione%')), '[]'::json),
+    'subjects', coalesce((
+      select json_agg(json_build_object('id', s.id, 't', s.name, 'c', s.color, 'p', (
+        select round(avg(coalesce(i.completion_pct, case i.status when 'not_started' then 0 when 'in_progress' then 50 else 100 end)))
+        from public.program_items i
+        where i.subject_id = s.id and not exists (select 1 from public.program_items k where k.parent_id = i.id)
+      )) order by s.created_at) from subs s), '[]'::json),
     'exams', coalesce((
-      select json_agg(json_build_object('t', coalesce(s.name, e.title), 'c', coalesce(s.color, '#f4c6aa'), 'l', a.label, 'd', a.exam_date, 'h', left(a.exam_time::text, 5))
+      select json_agg(json_build_object('t', coalesce(s.name, e.title), 'c', coalesce(s.color, '#a855f7'), 'l', a.label, 'd', a.exam_date, 'h', left(a.exam_time::text, 5), 'sid', e.subject_id)
         order by a.exam_date, a.exam_time)
       from public.exam_appointments a
       join public.exams e on e.id = a.exam_id
@@ -60,10 +73,85 @@ returns json language sql stable security definer set search_path = '' as $$
         where x.user_id = me.user_id and x.status = 'completed'
           and coalesce(x.ended_at, x.started_at, x.created_at) > now() - interval '15 days'
         group by 1) q), '[]'::json),
+    'tasks', coalesce((
+      select json_agg(json_build_object('id', q.id, 't', left(q.title, 120), 'd', q.due_date, 'p', q.priority, 's', q.name, 'c', q.color))
+      from (
+        select t.id, t.title, t.due_date, t.priority, s.name, s.color
+        from public.tasks t left join public.subjects s on s.id = t.subject_id
+        where t.user_id = me.user_id and not t.is_done
+        order by t.due_date nulls last, array_position(array['high','medium','low'], t.priority) limit 30) q), '[]'::json),
+    'reviews', coalesce((
+      select json_agg(json_build_object('t', left(q.title, 120), 'd', q.due_date, 'k', q.review_type, 's', q.name, 'c', q.color))
+      from (
+        select i.title, r.due_date, r.review_type, s.name, s.color
+        from public.reviews r
+        join public.program_items i on i.id = r.program_item_id
+        left join public.subjects s on s.id = i.subject_id
+        where r.user_id = me.user_id and r.status = 'pending' and r.due_date <= me.today + 7
+        order by r.due_date limit 30) q), '[]'::json),
+    'daily', coalesce((
+      select json_agg(json_build_object('t', a.title, 'c', a.color, 'w', a.days_of_week, 'from', (a.created_at at time zone 'Europe/Rome')::date,
+        'log', coalesce((select json_agg(l.log_date order by l.log_date desc) from public.daily_activity_logs l
+          where l.activity_id = a.id and l.is_done and l.log_date > me.today - 120), '[]'::json)) order by a.position)
+      from public.daily_activities a where a.user_id = me.user_id and a.is_active), '[]'::json),
     'goal', coalesce((select g.daily_goal_minutes from public.settings g where g.user_id = me.user_id), 180),
     'timer', me.timer)
   from me
 $$;
 
-revoke all on function public.widget_payload(text) from public, anon, authenticated;
-grant execute on function public.widget_payload(text) to service_role;
+-- Azioni dei widget: solo con write_token. Ogni azione si può ripetere senza fare danni.
+create or replace function public.widget_action(p_token text, p_action text, p_id uuid default null, p_done boolean default null)
+returns json language plpgsql security definer set search_path = '' as $$
+declare
+  me public.widget_feed;
+  t jsonb;
+  now_ms bigint := floor(extract(epoch from clock_timestamp()) * 1000);
+  elapsed bigint;
+  session_id uuid;
+  subject uuid;
+begin
+  select * into me from public.widget_feed where write_token = p_token for update;
+  if not found then return null; end if;
+  t := me.timer;
+  -- un timer dimenticato acceso da più di 12 ore non vale più
+  if t ? 'base' and now_ms - (t->>'base')::bigint > 43200000 then t := null; end if;
+
+  if p_action = 'task' then
+    update public.tasks set is_done = coalesce(p_done, true) where id = p_id and user_id = me.user_id;
+    return public.widget_payload(p_token);
+  elsif p_action = 'start' and t is null then
+    select jsonb_build_object('base', now_ms, 'started', now_ms, 'sid', s.id, 'name', s.name) into t
+      from public.subjects s where s.id = p_id and s.user_id = me.user_id;
+    if t is null then t := jsonb_build_object('base', now_ms, 'started', now_ms); end if;
+  elsif p_action = 'pause' and t ? 'base' then
+    t := (t - 'base') || jsonb_build_object('el', now_ms - (t->>'base')::bigint);
+  elsif p_action = 'resume' and t ? 'el' then
+    t := (t - 'el') || jsonb_build_object('base', now_ms - (t->>'el')::bigint);
+  elsif p_action = 'stop' and t is not null then
+    elapsed := case when t ? 'base' then now_ms - (t->>'base')::bigint else (t->>'el')::bigint end;
+    if elapsed >= 60000 then
+      select s.id into subject from public.subjects s where s.id = nullif(t->>'sid', '')::uuid and s.user_id = me.user_id;
+      update public.study_sessions set subject_id = subject, status = 'completed',
+          started_at = to_timestamp(coalesce((t->>'started')::bigint, now_ms - elapsed) / 1000.0), ended_at = now(), duration_minutes = round(elapsed / 60000.0)
+        where id = nullif(t->>'pid', '')::uuid and user_id = me.user_id and status = 'planned' returning id into session_id;
+      if session_id is null then
+        insert into public.study_sessions (user_id, subject_id, mode, status, started_at, ended_at, duration_minutes)
+        values (me.user_id, subject, 'free', 'completed', to_timestamp(coalesce((t->>'started')::bigint, now_ms - elapsed) / 1000.0), now(), round(elapsed / 60000.0))
+        returning id into session_id;
+      end if;
+      insert into public.session_items (user_id, session_id, program_item_id)
+        select me.user_id, session_id, i.id from public.program_items i
+        where i.user_id = me.user_id and t ? 'items' and (t->'items') ? i.id::text
+        on conflict do nothing;
+    end if;
+    t := null;
+  end if;
+
+  if t is distinct from me.timer then
+    update public.widget_feed set timer = t, updated_at = now() where user_id = me.user_id;
+  end if;
+  return public.widget_payload(p_token);
+end $$;
+
+revoke all on function public.widget_payload(text), public.widget_action(text, text, uuid, boolean) from public, anon, authenticated;
+grant execute on function public.widget_payload(text), public.widget_action(text, text, uuid, boolean) to service_role;

@@ -18,7 +18,7 @@ import { buildTree, flattenTree, progressFromRating } from '../../utils/calculat
 import { MESI, toISO, localDate } from '../../utils/dates.js'
 import { esc } from '../../utils/html.js'
 import { askConfirm } from '../../utils/confirm.js'
-import { syncWidgetTimer } from '../../services/widget.js'
+import { pushTimer, pullTimer } from '../../services/widget.js'
 
 const TIMER_KEY = 'sm-active-session'
 
@@ -42,12 +42,16 @@ function loadActiveTimer() {
   }
 }
 
-function saveActiveTimer(active) {
+function storeActiveTimer(active) {
   try {
     if (active) localStorage.setItem(TIMER_KEY, JSON.stringify(active))
     else localStorage.removeItem(TIMER_KEY)
   } catch {}
-  syncWidgetTimer(active)
+}
+
+function saveActiveTimer(active) {
+  storeActiveTimer(active)
+  pushTimer(active)
 }
 
 function elapsedMs(active) {
@@ -207,6 +211,23 @@ export async function renderSessions(root) {
     await reloadData(state)
     updateStatusLine(status, heroStats, state)
     draw(status, heroStats, body, state)
+
+    // Il timer può essere stato avviato, messo in pausa o salvato da un widget
+    const checkShared = async () => {
+      const active = await pullTimer(() => state.active).catch(() => undefined)
+      if (active === undefined || !body.isConnected) return
+      const ended = state.active && !active
+      state.active = active
+      storeActiveTimer(active)
+      if (ended) await reloadData(state).catch(() => null)
+      draw(status, heroStats, body, state)
+    }
+    const onVisible = () => {
+      if (!body.isConnected) document.removeEventListener('visibilitychange', onVisible)
+      else if (document.visibilityState === 'visible') checkShared()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    await checkShared()
   } catch (err) {
     status.textContent = 'Errore: ' + err.message
   }

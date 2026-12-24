@@ -339,19 +339,25 @@ export async function getWidgetToken() {
   return check(await supabase.from('widget_feed').select('token').maybeSingle())?.token ?? null
 }
 
-export async function getSubjectName(id) {
-  return check(await supabase.from('subjects').select('name').eq('id', id).maybeSingle())?.name ?? null
+// Il timer in corso, condiviso tra il sito e i widget: { timer, updated_at }
+export async function getSharedTimer() {
+  return check(await supabase.from('widget_feed').select('timer,updated_at').maybeSingle())
 }
 
-export async function setWidgetTimer(timer) {
+export async function setSharedTimer(timer) {
   const { data } = await supabase.auth.getSession()
   const userId = data.session?.user.id
-  if (!userId) return
-  check(
+  if (!userId) return null
+  if (timer?.sid) {
+    timer.name = check(await supabase.from('subjects').select('name').eq('id', timer.sid).maybeSingle())?.name ?? null
+  }
+  return check(
     await supabase
       .from('widget_feed')
       .update({ timer, updated_at: new Date().toISOString() })
       .eq('user_id', userId)
+      .select('updated_at')
+      .maybeSingle()
   )
 }
 
