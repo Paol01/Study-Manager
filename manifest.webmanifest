@@ -9,22 +9,103 @@
   "background_color": "#0e0e12",
   "theme_color": "#0e0e12",
   "icons": [
-    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
-    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
   ],
   "widgets": [
     {
-      "name": "Study Manager",
+      "name": "Study Manager · Esami",
+      "short_name": "Esami",
+      "description": "Giorni al prossimo esame, avanzamento del programma e tutti gli appelli.",
+      "tag": "esami",
+      "template": "esami",
+      "ms_ac_template": "widgets/esami.json",
+      "type": "application/json",
+      "icons": [
+        {
+          "src": "icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ],
+      "screenshots": [
+        {
+          "src": "widgets/esami.png",
+          "sizes": "300x304",
+          "type": "image/png",
+          "platform": "Windows",
+          "label": "Widget Esami"
+        }
+      ],
+      "auth": true,
+      "multiple": false,
+      "update": 900
+    },
+    {
+      "name": "Study Manager · Studio",
       "short_name": "Studio",
-      "description": "Prossimo esame, ore di studio di oggi, timer e prossima lezione.",
+      "description": "Ore di oggi, timer in corso e ultime due settimane.",
       "tag": "studio",
       "template": "studio",
       "ms_ac_template": "widgets/studio.json",
       "type": "application/json",
-      "icons": [{ "src": "icon-192.png", "sizes": "192x192", "type": "image/png" }],
+      "icons": [
+        {
+          "src": "icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ],
       "screenshots": [
-        { "src": "widgets/anteprima.png", "sizes": "300x304", "type": "image/png", "platform": "Windows", "label": "Widget di Study Manager" }
+        {
+          "src": "widgets/studio.png",
+          "sizes": "300x304",
+          "type": "image/png",
+          "platform": "Windows",
+          "label": "Widget Studio"
+        }
+      ],
+      "auth": true,
+      "multiple": false,
+      "update": 900
+    },
+    {
+      "name": "Study Manager · Oggi",
+      "short_name": "Oggi",
+      "description": "Cose da fare, ripassi in scadenza, attività giornaliere e prossima lezione.",
+      "tag": "oggi",
+      "template": "oggi",
+      "ms_ac_template": "widgets/oggi.json",
+      "type": "application/json",
+      "icons": [
+        {
+          "src": "icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ],
+      "screenshots": [
+        {
+          "src": "widgets/oggi.png",
+          "sizes": "300x304",
+          "type": "image/png",
+          "platform": "Windows",
+          "label": "Widget Oggi"
+        }
       ],
       "auth": true,
       "multiple": false,

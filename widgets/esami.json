@@ -1,0 +1,154 @@
+{
+  "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+  "type": "AdaptiveCard",
+  "version": "1.5",
+  "body": [
+    {
+      "type": "Container",
+      "$when": "${pronto == false}",
+      "items": [
+        {
+          "type": "TextBlock",
+          "text": "Apri Study Manager ed entra nel tuo account per collegare il widget.",
+          "wrap": true
+        }
+      ]
+    },
+    {
+      "type": "Container",
+      "$when": "${pronto == true}",
+      "selectAction": {
+        "type": "Action.Execute",
+        "verb": "esami"
+      },
+      "items": [
+        {
+          "type": "ColumnSet",
+          "columns": [
+            {
+              "type": "Column",
+              "width": "auto",
+              "items": [
+                {
+                  "type": "Image",
+                  "url": "${anello}",
+                  "altText": "${giorni} all'esame, ${quota}",
+                  "width": "112px",
+                  "$when": "${anello != ''}"
+                }
+              ]
+            },
+            {
+              "type": "Column",
+              "width": "stretch",
+              "verticalContentAlignment": "Center",
+              "spacing": "Medium",
+              "items": [
+                {
+                  "type": "TextBlock",
+                  "text": "${nome}",
+                  "wrap": false,
+                  "weight": "Bolder",
+                  "size": "Medium"
+                },
+                {
+                  "type": "TextBlock",
+                  "text": "${data}",
+                  "wrap": false,
+                  "size": "Small",
+                  "isSubtle": true,
+                  "spacing": "None"
+                },
+                {
+                  "type": "TextBlock",
+                  "text": "${quota}",
+                  "wrap": false,
+                  "size": "Small",
+                  "weight": "Bolder",
+                  "color": "Accent",
+                  "spacing": "Small"
+                },
+                {
+                  "type": "TextBlock",
+                  "text": "${ritmo}",
+                  "wrap": false,
+                  "size": "Small",
+                  "isSubtle": true,
+                  "spacing": "None",
+                  "$when": "${$host.widgetSize != 'small'}"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "Container",
+          "$when": "${$host.widgetSize != 'small'}",
+          "spacing": "Medium",
+          "items": [
+            {
+              "type": "Container",
+              "$data": "${altri}",
+              "$when": "${$index < 3 || $host.widgetSize == 'large'}",
+              "spacing": "Small",
+              "items": [
+                {
+                  "type": "ColumnSet",
+                  "columns": [
+                    {
+                      "type": "Column",
+                      "width": "stretch",
+                      "items": [
+                        {
+                          "type": "TextBlock",
+                          "text": "${nome}  ${quota}",
+                          "wrap": false,
+                          "size": "Small",
+                          "weight": "Bolder"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "Column",
+                      "width": "auto",
+                      "items": [
+                        {
+                          "type": "TextBlock",
+                          "text": "${quando}",
+                          "wrap": false,
+                          "size": "Small",
+                          "isSubtle": true
+                        }
+                      ]
+                    },
+                    {
+                      "type": "Column",
+                      "width": "auto",
+                      "items": [
+                        {
+                          "type": "TextBlock",
+                          "text": "${giorni}",
+                          "wrap": false,
+                          "size": "Small",
+                          "weight": "Bolder"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "Image",
+                  "url": "${barra}",
+                  "altText": "${quota} del programma",
+                  "size": "Stretch",
+                  "spacing": "Small",
+                  "$when": "${barra != ''}"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
