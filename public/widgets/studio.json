@@ -1,0 +1,198 @@
+{
+  "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+  "type": "AdaptiveCard",
+  "version": "1.5",
+  "body": [
+    {
+      "type": "Container",
+      "$when": "${pronto == false}",
+      "items": [
+        {
+          "type": "TextBlock",
+          "text": "Apri Study Manager ed entra nel tuo account per collegare il widget.",
+          "wrap": true
+        }
+      ]
+    },
+    {
+      "type": "Container",
+      "$when": "${pronto == true}",
+      "items": [
+        {
+          "type": "Container",
+          "style": "emphasis",
+          "spacing": "None",
+          "selectAction": {
+            "type": "Action.Execute",
+            "verb": "esami"
+          },
+          "items": [
+            {
+              "type": "TextBlock",
+              "text": "${esame}",
+              "wrap": false,
+              "weight": "Bolder"
+            },
+            {
+              "type": "TextBlock",
+              "text": "${giorni}",
+              "wrap": false,
+              "size": "ExtraLarge",
+              "weight": "Bolder",
+              "spacing": "None",
+              "$when": "${giorni != ''}"
+            },
+            {
+              "type": "TextBlock",
+              "text": "${data}",
+              "wrap": false,
+              "isSubtle": true,
+              "spacing": "None",
+              "$when": "${data != '' && $host.widgetSize != 'small'}"
+            },
+            {
+              "type": "Container",
+              "$when": "${$host.widgetSize == 'large'}",
+              "spacing": "Small",
+              "items": [
+                {
+                  "type": "ColumnSet",
+                  "$data": "${altri}",
+                  "spacing": "Small",
+                  "columns": [
+                    {
+                      "type": "Column",
+                      "width": "stretch",
+                      "items": [
+                        {
+                          "type": "TextBlock",
+                          "text": "${nome}",
+                          "wrap": false
+                        }
+                      ]
+                    },
+                    {
+                      "type": "Column",
+                      "width": "auto",
+                      "items": [
+                        {
+                          "type": "TextBlock",
+                          "text": "${giorni}",
+                          "wrap": false,
+                          "weight": "Bolder"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "ColumnSet",
+          "$when": "${$host.widgetSize != 'small'}",
+          "spacing": "Small",
+          "columns": [
+            {
+              "type": "Column",
+              "width": "stretch",
+              "style": "emphasis",
+              "selectAction": {
+                "type": "Action.Execute",
+                "verb": "sessioni"
+              },
+              "items": [
+                {
+                  "type": "TextBlock",
+                  "text": "Studio oggi",
+                  "wrap": false,
+                  "isSubtle": true,
+                  "size": "Small"
+                },
+                {
+                  "type": "TextBlock",
+                  "text": "${studio}",
+                  "wrap": false,
+                  "weight": "Bolder",
+                  "spacing": "None"
+                },
+                {
+                  "type": "TextBlock",
+                  "text": "${barra}",
+                  "wrap": false,
+                  "size": "Small",
+                  "spacing": "Small"
+                }
+              ]
+            },
+            {
+              "type": "Column",
+              "width": "stretch",
+              "style": "emphasis",
+              "selectAction": {
+                "type": "Action.Execute",
+                "verb": "orario"
+              },
+              "items": [
+                {
+                  "type": "TextBlock",
+                  "text": "Prossima lezione",
+                  "wrap": false,
+                  "isSubtle": true,
+                  "size": "Small"
+                },
+                {
+                  "type": "TextBlock",
+                  "text": "${lezione}",
+                  "wrap": false,
+                  "weight": "Bolder",
+                  "spacing": "None"
+                },
+                {
+                  "type": "TextBlock",
+                  "text": "${quando}",
+                  "wrap": false,
+                  "size": "Small",
+                  "spacing": "Small"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "TextBlock",
+          "text": "Oggi ${studio}",
+          "wrap": false,
+          "size": "Small",
+          "spacing": "Small",
+          "$when": "${$host.widgetSize == 'small'}"
+        },
+        {
+          "type": "TextBlock",
+          "text": "${timer}",
+          "wrap": false,
+          "size": "Small",
+          "color": "Accent",
+          "weight": "Bolder",
+          "spacing": "Small",
+          "$when": "${timer != ''}"
+        }
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "type": "Action.Execute",
+      "title": "Aggiorna",
+      "verb": "aggiorna",
+      "$when": "${$host.widgetSize != 'small'}"
+    },
+    {
+      "type": "Action.Execute",
+      "title": "Apri",
+      "verb": "home",
+      "$when": "${$host.widgetSize != 'small'}"
+    }
+  ]
+}

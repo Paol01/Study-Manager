@@ -334,6 +334,27 @@ export async function upsertProfile(userId, displayName) {
   )
 }
 
+// Widget: il token del link segreto e la copia del timer in corso (supabase/widget_feed.sql)
+export async function getWidgetToken() {
+  return check(await supabase.from('widget_feed').select('token').maybeSingle())?.token ?? null
+}
+
+export async function getSubjectName(id) {
+  return check(await supabase.from('subjects').select('name').eq('id', id).maybeSingle())?.name ?? null
+}
+
+export async function setWidgetTimer(timer) {
+  const { data } = await supabase.auth.getSession()
+  const userId = data.session?.user.id
+  if (!userId) return
+  check(
+    await supabase
+      .from('widget_feed')
+      .update({ timer, updated_at: new Date().toISOString() })
+      .eq('user_id', userId)
+  )
+}
+
 export async function getSettings(userId) {
   return check(
     await supabase

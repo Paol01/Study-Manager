@@ -48,6 +48,8 @@ Non c'è uno stato globale né un virtual DOM: ogni navigazione rifà il render 
 
 **Stato nel browser** — `localStorage` contiene solo preferenze UI: tema (`sm-theme`, applicato con `data-theme` su `<html>`), nodi compressi del programma e il timer della sessione in corso (`sessions.js`).
 
+**Widget** — I widget (telefono e bacheca di Windows) leggono i dati dalla funzione Supabase `widget` (`supabase/functions/widget/index.ts`), che chiama `widget_payload()` con il token segreto di `widget_feed` (`supabase/widget_feed.sql`). Il token non va mai scritto nel repo, che è pubblico. `src/services/widget.js` registra `public/sw.js` (solo Edge su Windows, solo per il widget: nessuna cache delle pagine) e copia nel database il timer in corso. La grafica del widget di Windows è l'Adaptive Card `public/widgets/studio.json`. `widget_feed` è fuori dal backup di proposito.
+
 **Stili** — Un unico `src/styles/main.css` con variabili CSS per i temi (`[data-theme=...]`) e uno stile "bento" (classi `bento-*`). `--navbar-h` viene aggiornata da `main.js` con un `ResizeObserver`.
 
 ## Delega ai sub-agenti

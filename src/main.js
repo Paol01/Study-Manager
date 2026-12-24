@@ -4,6 +4,7 @@ import { applyTheme, getSavedTheme, applyGlass, getSavedGlass } from './utils/th
 import { onAuthChange, signOut } from './services/auth.js'
 import { renderLogin } from './modules/auth/login.js'
 import { esc } from './utils/html.js'
+import { connectWidget, disconnectWidget } from './services/widget.js'
 
 // Ogni pagina è un file a parte che il browser scarica la prima volta che la si apre
 const PAGES = {
@@ -189,7 +190,13 @@ onAuthChange((s) => {
     rendered = true
     // setTimeout evita di chiamare Supabase dentro il callback di autenticazione
     setTimeout(route, 0)
+    if (changed) setTimeout(s ? connectWidget : disconnectWidget, 0)
   }
 })
 
 window.addEventListener('hashchange', route)
+
+// Clic su un riquadro del widget di Windows con il sito già aperto
+navigator.serviceWorker?.addEventListener('message', (e) => {
+  if (PAGES[e.data?.apri]) location.hash = e.data.apri
+})

@@ -18,6 +18,7 @@ import { buildTree, flattenTree, progressFromRating } from '../../utils/calculat
 import { MESI, toISO, localDate } from '../../utils/dates.js'
 import { esc } from '../../utils/html.js'
 import { askConfirm } from '../../utils/confirm.js'
+import { syncWidgetTimer } from '../../services/widget.js'
 
 const TIMER_KEY = 'sm-active-session'
 
@@ -46,6 +47,7 @@ function saveActiveTimer(active) {
     if (active) localStorage.setItem(TIMER_KEY, JSON.stringify(active))
     else localStorage.removeItem(TIMER_KEY)
   } catch {}
+  syncWidgetTimer(active)
 }
 
 function elapsedMs(active) {
