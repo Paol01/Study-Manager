@@ -16,7 +16,115 @@
     },
     {
       "type": "Container",
-      "$when": "${pronto == true}",
+      "$when": "${pronto == true && $host.widgetSize == 'small'}",
+      "items": [
+        {
+          "type": "ColumnSet",
+          "spacing": "Small",
+          "selectAction": {
+            "type": "Action.Execute",
+            "verb": "esami"
+          },
+          "columns": [
+            {
+              "type": "Column",
+              "width": "stretch",
+              "items": [
+                {
+                  "type": "TextBlock",
+                  "text": "${esame}",
+                  "wrap": false,
+                  "isSubtle": true
+                }
+              ]
+            },
+            {
+              "type": "Column",
+              "width": "auto",
+              "items": [
+                {
+                  "type": "TextBlock",
+                  "text": "${giorni}",
+                  "wrap": false,
+                  "weight": "Bolder"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "ColumnSet",
+          "spacing": "Small",
+          "selectAction": {
+            "type": "Action.Execute",
+            "verb": "sessioni"
+          },
+          "columns": [
+            {
+              "type": "Column",
+              "width": "stretch",
+              "items": [
+                {
+                  "type": "TextBlock",
+                  "text": "${studioNome}",
+                  "wrap": false,
+                  "isSubtle": true
+                }
+              ]
+            },
+            {
+              "type": "Column",
+              "width": "auto",
+              "items": [
+                {
+                  "type": "TextBlock",
+                  "text": "${studio}",
+                  "wrap": false,
+                  "weight": "Bolder"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "ColumnSet",
+          "spacing": "Small",
+          "selectAction": {
+            "type": "Action.Execute",
+            "verb": "orario"
+          },
+          "columns": [
+            {
+              "type": "Column",
+              "width": "stretch",
+              "items": [
+                {
+                  "type": "TextBlock",
+                  "text": "Lezione ${lezione}",
+                  "wrap": false,
+                  "isSubtle": true
+                }
+              ]
+            },
+            {
+              "type": "Column",
+              "width": "auto",
+              "items": [
+                {
+                  "type": "TextBlock",
+                  "text": "${quandoBreve}",
+                  "wrap": false,
+                  "weight": "Bolder"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "Container",
+      "$when": "${pronto == true && $host.widgetSize != 'small'}",
       "items": [
         {
           "type": "Container",
@@ -28,60 +136,52 @@
           },
           "items": [
             {
-              "type": "TextBlock",
-              "text": "${esame}",
-              "wrap": false,
-              "weight": "Bolder"
-            },
-            {
-              "type": "TextBlock",
-              "text": "${giorni}",
-              "wrap": false,
-              "size": "ExtraLarge",
-              "weight": "Bolder",
-              "spacing": "None",
-              "$when": "${giorni != ''}"
-            },
-            {
-              "type": "TextBlock",
-              "text": "${data}",
-              "wrap": false,
-              "isSubtle": true,
-              "spacing": "None",
-              "$when": "${data != '' && $host.widgetSize != 'small'}"
-            },
-            {
-              "type": "Container",
-              "$when": "${$host.widgetSize == 'large'}",
-              "spacing": "Small",
-              "items": [
+              "type": "ColumnSet",
+              "columns": [
                 {
-                  "type": "ColumnSet",
-                  "$data": "${altri}",
-                  "spacing": "Small",
-                  "columns": [
+                  "type": "Column",
+                  "width": "stretch",
+                  "verticalContentAlignment": "Center",
+                  "items": [
                     {
-                      "type": "Column",
-                      "width": "stretch",
-                      "items": [
-                        {
-                          "type": "TextBlock",
-                          "text": "${nome}",
-                          "wrap": false
-                        }
-                      ]
+                      "type": "TextBlock",
+                      "text": "${esame}",
+                      "wrap": false,
+                      "size": "Small",
+                      "isSubtle": true
                     },
                     {
-                      "type": "Column",
-                      "width": "auto",
-                      "items": [
-                        {
-                          "type": "TextBlock",
-                          "text": "${giorni}",
-                          "wrap": false,
-                          "weight": "Bolder"
-                        }
-                      ]
+                      "type": "TextBlock",
+                      "text": "${giorni}",
+                      "wrap": false,
+                      "size": "Large",
+                      "weight": "Bolder",
+                      "spacing": "None"
+                    }
+                  ]
+                },
+                {
+                  "type": "Column",
+                  "width": "auto",
+                  "verticalContentAlignment": "Center",
+                  "$when": "${$host.widgetSize != 'small'}",
+                  "items": [
+                    {
+                      "type": "TextBlock",
+                      "text": "${data}",
+                      "wrap": false,
+                      "size": "Small",
+                      "isSubtle": true,
+                      "horizontalAlignment": "Right"
+                    },
+                    {
+                      "type": "Image",
+                      "url": "${linea}",
+                      "altText": "Prossimi appelli su una linea del tempo",
+                      "width": "112px",
+                      "horizontalAlignment": "Right",
+                      "spacing": "Small",
+                      "$when": "${linea != ''}"
                     }
                   ]
                 }
@@ -90,109 +190,182 @@
           ]
         },
         {
-          "type": "ColumnSet",
-          "$when": "${$host.widgetSize != 'small'}",
+          "type": "Container",
+          "$when": "${$host.widgetSize == 'large'}",
           "spacing": "Small",
-          "columns": [
+          "items": [
             {
-              "type": "Column",
-              "width": "stretch",
-              "style": "emphasis",
-              "selectAction": {
-                "type": "Action.Execute",
-                "verb": "sessioni"
-              },
-              "items": [
+              "type": "ColumnSet",
+              "$data": "${altri}",
+              "spacing": "Small",
+              "columns": [
                 {
-                  "type": "TextBlock",
-                  "text": "Studio oggi",
-                  "wrap": false,
-                  "isSubtle": true,
-                  "size": "Small"
+                  "type": "Column",
+                  "width": "stretch",
+                  "items": [
+                    {
+                      "type": "TextBlock",
+                      "text": "${nome}",
+                      "wrap": false
+                    }
+                  ]
                 },
                 {
-                  "type": "TextBlock",
-                  "text": "${studio}",
-                  "wrap": false,
-                  "weight": "Bolder",
-                  "spacing": "None"
+                  "type": "Column",
+                  "width": "auto",
+                  "items": [
+                    {
+                      "type": "TextBlock",
+                      "text": "${quando}",
+                      "wrap": false,
+                      "isSubtle": true
+                    }
+                  ]
                 },
                 {
-                  "type": "TextBlock",
-                  "text": "${barra}",
-                  "wrap": false,
-                  "size": "Small",
-                  "spacing": "Small"
-                }
-              ]
-            },
-            {
-              "type": "Column",
-              "width": "stretch",
-              "style": "emphasis",
-              "selectAction": {
-                "type": "Action.Execute",
-                "verb": "orario"
-              },
-              "items": [
-                {
-                  "type": "TextBlock",
-                  "text": "Prossima lezione",
-                  "wrap": false,
-                  "isSubtle": true,
-                  "size": "Small"
-                },
-                {
-                  "type": "TextBlock",
-                  "text": "${lezione}",
-                  "wrap": false,
-                  "weight": "Bolder",
-                  "spacing": "None"
-                },
-                {
-                  "type": "TextBlock",
-                  "text": "${quando}",
-                  "wrap": false,
-                  "size": "Small",
-                  "spacing": "Small"
+                  "type": "Column",
+                  "width": "auto",
+                  "items": [
+                    {
+                      "type": "TextBlock",
+                      "text": "${giorni}",
+                      "wrap": false,
+                      "weight": "Bolder"
+                    }
+                  ]
                 }
               ]
             }
           ]
         },
         {
-          "type": "TextBlock",
-          "text": "Oggi ${studio}",
-          "wrap": false,
-          "size": "Small",
+          "type": "Container",
+          "style": "emphasis",
           "spacing": "Small",
-          "$when": "${$host.widgetSize == 'small'}"
+          "selectAction": {
+            "type": "Action.Execute",
+            "verb": "sessioni"
+          },
+          "items": [
+            {
+              "type": "ColumnSet",
+              "columns": [
+                {
+                  "type": "Column",
+                  "width": "stretch",
+                  "verticalContentAlignment": "Center",
+                  "items": [
+                    {
+                      "type": "TextBlock",
+                      "text": "${studioNome}",
+                      "wrap": false,
+                      "size": "Small",
+                      "isSubtle": true
+                    },
+                    {
+                      "type": "TextBlock",
+                      "text": "${studio}",
+                      "wrap": false,
+                      "size": "Large",
+                      "weight": "Bolder",
+                      "spacing": "None"
+                    }
+                  ]
+                },
+                {
+                  "type": "Column",
+                  "width": "auto",
+                  "verticalContentAlignment": "Center",
+                  "$when": "${$host.widgetSize != 'small'}",
+                  "items": [
+                    {
+                      "type": "TextBlock",
+                      "text": "${studioInfo}",
+                      "wrap": false,
+                      "size": "Small",
+                      "isSubtle": true,
+                      "horizontalAlignment": "Right"
+                    },
+                    {
+                      "type": "Image",
+                      "url": "${settimana}",
+                      "altText": "Studio negli ultimi 7 giorni",
+                      "width": "112px",
+                      "horizontalAlignment": "Right",
+                      "spacing": "Small",
+                      "$when": "${settimana != ''}"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
         },
         {
-          "type": "TextBlock",
-          "text": "${timer}",
-          "wrap": false,
-          "size": "Small",
-          "color": "Accent",
-          "weight": "Bolder",
+          "type": "Container",
+          "style": "emphasis",
           "spacing": "Small",
-          "$when": "${timer != ''}"
+          "selectAction": {
+            "type": "Action.Execute",
+            "verb": "orario"
+          },
+          "items": [
+            {
+              "type": "ColumnSet",
+              "columns": [
+                {
+                  "type": "Column",
+                  "width": "stretch",
+                  "verticalContentAlignment": "Center",
+                  "items": [
+                    {
+                      "type": "TextBlock",
+                      "text": "${lezioneNome}",
+                      "wrap": false,
+                      "size": "Small",
+                      "isSubtle": true
+                    },
+                    {
+                      "type": "TextBlock",
+                      "text": "${lezione}",
+                      "wrap": false,
+                      "size": "Large",
+                      "weight": "Bolder",
+                      "spacing": "None"
+                    }
+                  ]
+                },
+                {
+                  "type": "Column",
+                  "width": "auto",
+                  "verticalContentAlignment": "Center",
+                  "$when": "${$host.widgetSize != 'small'}",
+                  "items": [
+                    {
+                      "type": "TextBlock",
+                      "text": "${quando}",
+                      "wrap": false,
+                      "size": "Small",
+                      "isSubtle": true,
+                      "horizontalAlignment": "Right"
+                    },
+                    {
+                      "type": "TextBlock",
+                      "text": "${poi}",
+                      "wrap": false,
+                      "size": "Small",
+                      "isSubtle": true,
+                      "horizontalAlignment": "Right",
+                      "spacing": "None",
+                      "$when": "${poi != ''}"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
         }
       ]
-    }
-  ],
-  "actions": [
-    {
-      "type": "Action.Execute",
-      "title": "Aggiorna",
-      "verb": "aggiorna",
-      "$when": "${$host.widgetSize != 'small'}"
-    },
-    {
-      "type": "Action.Execute",
-      "title": "Apri",
-      "verb": "home",
-      "$when": "${$host.widgetSize != 'small'}"
     }
   ]
 }
