@@ -1,6 +1,6 @@
 // Plugin Obsidian "Study Manager": collega note e cheatsheet del vault agli argomenti del programma.
 // I collegamenti stanno in program_items.obsidian_path e nella tabella program_notes.
-import { Plugin, PluginSettingTab, Setting, Notice, FuzzySuggestModal, TFile, TFolder } from 'obsidian'
+import { Plugin, PluginSettingTab, Setting, Notice, FuzzySuggestModal, Modal, TFile, TFolder } from 'obsidian'
 import { createClient } from '@supabase/supabase-js'
 
 const SUPABASE_URL = 'https://brqlquwxasnpxfpwvjeu.supabase.co'
@@ -114,6 +114,11 @@ export default class StudyManagerPlugin extends Plugin {
       callback: async () => {
         if (await this.refresh()) new Notice(`Study Manager: ${this.items.length} argomenti caricati`)
       },
+    })
+    this.addCommand({
+      id: 'controlla-collegamenti-rotti',
+      name: 'Controlla i collegamenti rotti',
+      callback: () => this.checkBrokenLinks(),
     })
 
     // Se una nota, un PDF o una cartella viene rinominata o spostata, aggiorna i percorsi sul sito
@@ -413,6 +418,295 @@ export default class StudyManagerPlugin extends Plugin {
     new Notice(
       `Study Manager: ${total === 1 ? '1 riga aggiornata' : `${total} righe aggiornate`} (${formatRowCounts(itemIds.length, noteRows.length)})`
     )
+  }
+
+  // Legge tutti i percorsi da program_items.obsidian_path e program_notes.vault_path e verifica quali file mancano nel vault
+  async checkBrokenLinks() {
+    if (!(await this.refresh())) return
+
+    const { data: noteRows, error } = await this.db
+      .from('program_notes')
+      .select('id,subject_id,program_item_id,kind,title,vault_path,group_label')
+      .order('position')
+      .order('created_at')
+    if (error) return new Notice(`Study Manager: errore nel caricamento (${error.message})`)
+
+    const itemsById = new Map(this.items.map((i) => [i.id, i]))
+    const entries = []
+
+    for (const item of this.items) {
+      if (!item.obsidian_path) continue
+      entries.push({
+        source: 'program_items',
+        id: item.id,
+        subjectId: item.subject_id,
+        subjectName: this.subjects.get(item.subject_id) || 'Materia sconosciuta',
+        argomento: this.label(item),
+        tipo: 'nota',
+        path: item.obsidian_path,
+      })
+    }
+
+    for (const note of noteRows) {
+      if (!note.vault_path) continue
+      const subjectName = this.subjects.get(note.subject_id) || 'Materia sconosciuta'
+      let argomento
+      let tipo
+      if (note.program_item_id) {
+        const item = itemsById.get(note.program_item_id)
+        argomento = item ? this.label(item) : `${subjectName} › ${note.title}`
+        tipo = note.kind === 'cheatsheet' ? 'cheatsheet' : 'nota'
+      } else {
+        argomento = note.group_label ? `${note.group_label} › ${note.title}` : note.title
+        tipo = 'nota di studio'
+      }
+      entries.push({
+        source: 'program_notes',
+        id: note.id,
+        subjectId: note.subject_id,
+        subjectName,
+        argomento,
+        noteTitle: note.program_item_id ? note.title : null,
+        tipo,
+        path: note.vault_path,
+      })
+    }
+
+    // Indicizza i file del vault per nome (con estensione) per suggerire spostamenti in un'altra cartella
+    const filesByName = new Map()
+    for (const f of this.app.vault.getFiles()) {
+      const list = filesByName.get(f.name) || []
+      list.push(f)
+      filesByName.set(f.name, list)
+    }
+
+    const missing = []
+    for (const entry of entries) {
+      const found = this.app.vault.getAbstractFileByPath(entry.path)
+      if (found instanceof TFile) continue
+
+      const fileName = entry.path.split(/[\\/]/).pop()
+      const candidates = fileName
+        ? (filesByName.get(fileName) || []).filter((f) => f.path !== entry.path)
+        : []
+      entry.suggestion = candidates.length === 1 ? candidates[0].path : null
+      missing.push(entry)
+    }
+
+    new BrokenLinksModal(this, entries.length, missing).open()
+  }
+
+  async updateBrokenEntryPath(entry, newPath) {
+    if (entry.source === 'program_items') {
+      return this.setPath([entry.id], newPath)
+    }
+    const { error } = await this.db.from('program_notes').update({ vault_path: newPath }).eq('id', entry.id)
+    if (error) {
+      this.notifySaveError(error)
+      return false
+    }
+    return true
+  }
+
+  async unlinkBrokenEntry(entry) {
+    if (entry.source === 'program_items') {
+      return this.setPath([entry.id], null)
+    }
+    const { error } = await this.db.from('program_notes').delete().eq('id', entry.id)
+    if (error) {
+      this.notifySaveError(error)
+      return false
+    }
+    return true
+  }
+}
+
+class BrokenLinksModal extends Modal {
+  constructor(plugin, total, missing) {
+    super(plugin.app)
+    this.plugin = plugin
+    this.total = total
+    this.missing = [...missing]
+  }
+
+  onOpen() {
+    this.render()
+  }
+
+  onClose() {
+    this.contentEl.empty()
+  }
+
+  render() {
+    const { contentEl } = this
+    contentEl.empty()
+
+    contentEl.createEl('h2', { text: 'Controllo collegamenti rotti' })
+
+    if (!this.missing.length) {
+      contentEl.createEl('p', {
+        text: `Controllati ${this.total} collegamenti · 0 mancanti`,
+      }).style.color = 'var(--text-muted)'
+      const okEl = contentEl.createEl('p', { text: 'Tutti i collegamenti funzionano' })
+      okEl.style.fontWeight = '600'
+      return
+    }
+
+    const mancantiLabel = this.missing.length === 1 ? '1 mancante' : `${this.missing.length} mancanti`
+    const summary = contentEl.createEl('p', {
+      text: `Controllati ${this.total} collegamenti · ${mancantiLabel}`,
+    })
+    summary.style.color = 'var(--text-muted)'
+
+    const bySubject = new Map()
+    for (const entry of this.missing) {
+      const list = bySubject.get(entry.subjectName) || []
+      list.push(entry)
+      bySubject.set(entry.subjectName, list)
+    }
+
+    const sortedSubjects = [...bySubject.entries()].sort(([a], [b]) => a.localeCompare(b, 'it'))
+
+    for (const [subjectName, rows] of sortedSubjects) {
+      const section = contentEl.createDiv()
+      section.style.marginTop = '16px'
+      section.createEl('h3', { text: `${subjectName} (${rows.length})` })
+
+      for (const entry of rows) {
+        this.renderRow(section, entry)
+      }
+    }
+  }
+
+  renderRow(container, entry) {
+    const card = container.createDiv()
+    card.style.border = '1px solid var(--background-modifier-border)'
+    card.style.borderRadius = '6px'
+    card.style.padding = '10px 12px'
+    card.style.marginBottom = '8px'
+
+    const header = card.createDiv()
+    header.style.display = 'flex'
+    header.style.justifyContent = 'space-between'
+    header.style.alignItems = 'baseline'
+    header.style.gap = '8px'
+    header.style.flexWrap = 'wrap'
+
+    const titleEl = header.createEl('strong', { text: entry.argomento })
+    titleEl.style.wordBreak = 'break-word'
+
+    const typeBadge = header.createEl('span', { text: entry.tipo })
+    typeBadge.style.fontSize = '0.8em'
+    typeBadge.style.padding = '2px 6px'
+    typeBadge.style.borderRadius = '4px'
+    typeBadge.style.background = 'var(--background-modifier-hover)'
+    typeBadge.style.color = 'var(--text-muted)'
+
+    if (entry.noteTitle) {
+      const noteTitleEl = card.createDiv({ text: `Titolo: ${entry.noteTitle}` })
+      noteTitleEl.style.fontSize = '0.85em'
+      noteTitleEl.style.color = 'var(--text-muted)'
+      noteTitleEl.style.marginTop = '4px'
+    }
+
+    const pathRow = card.createDiv()
+    pathRow.style.fontSize = '0.85em'
+    pathRow.style.marginTop = '6px'
+    pathRow.style.wordBreak = 'break-all'
+    pathRow.createSpan({ text: 'Percorso: ' }).style.color = 'var(--text-muted)'
+    pathRow.createEl('code', { text: entry.path })
+
+    if (entry.suggestion) {
+      const suggRow = card.createDiv()
+      suggRow.style.fontSize = '0.85em'
+      suggRow.style.marginTop = '4px'
+      suggRow.style.wordBreak = 'break-all'
+      suggRow.createSpan({ text: 'Trovato in: ' }).style.color = 'var(--text-accent)'
+      suggRow.createEl('code', { text: entry.suggestion })
+    }
+
+    const actions = card.createDiv()
+    actions.style.display = 'flex'
+    actions.style.gap = '8px'
+    actions.style.marginTop = '10px'
+    actions.style.flexWrap = 'wrap'
+
+    if (entry.suggestion) {
+      const useBtn = actions.createEl('button', { text: 'Usa questo', cls: 'mod-cta' })
+      useBtn.addEventListener('click', async () => {
+        useBtn.disabled = true
+        const ok = await this.plugin.updateBrokenEntryPath(entry, entry.suggestion)
+        if (!ok) {
+          useBtn.disabled = false
+          return
+        }
+        new Notice('Study Manager: collegamento aggiornato')
+        this.missing = this.missing.filter((m) => m !== entry)
+        this.render()
+      })
+    }
+
+    const unlinkBtn = actions.createEl('button', { text: 'Scollega', cls: 'mod-warning' })
+    unlinkBtn.addEventListener('click', () => {
+      new ConfirmUnlinkModal(this.app, entry, async () => {
+        unlinkBtn.disabled = true
+        const ok = await this.plugin.unlinkBrokenEntry(entry)
+        if (!ok) {
+          unlinkBtn.disabled = false
+          return
+        }
+        new Notice('Study Manager: collegamento rimosso')
+        this.missing = this.missing.filter((m) => m !== entry)
+        this.render()
+      }).open()
+    })
+  }
+}
+
+class ConfirmUnlinkModal extends Modal {
+  constructor(app, entry, onConfirm) {
+    super(app)
+    this.entry = entry
+    this.onConfirm = onConfirm
+  }
+
+  onOpen() {
+    const { contentEl } = this
+    contentEl.empty()
+
+    contentEl.createEl('h3', { text: 'Conferma scollegamento' })
+    const desc =
+      this.entry.source === 'program_notes'
+        ? 'Vuoi davvero rimuovere questo collegamento da Study Manager? Il file nel vault non viene toccato.'
+        : "Vuoi davvero scollegare questa nota dall'argomento? Il file nel vault non viene toccato."
+    contentEl.createEl('p', { text: desc })
+
+    const details = contentEl.createDiv()
+    details.style.fontSize = '0.85em'
+    details.style.color = 'var(--text-muted)'
+    details.style.marginBottom = '16px'
+    details.style.wordBreak = 'break-all'
+    details.createDiv({ text: `${this.entry.argomento} (${this.entry.tipo})` })
+    details.createEl('code', { text: this.entry.path })
+
+    const buttons = contentEl.createDiv()
+    buttons.style.display = 'flex'
+    buttons.style.justifyContent = 'flex-end'
+    buttons.style.gap = '8px'
+
+    const cancelBtn = buttons.createEl('button', { text: 'Annulla' })
+    cancelBtn.addEventListener('click', () => this.close())
+
+    const confirmBtn = buttons.createEl('button', { text: 'Scollega', cls: 'mod-warning' })
+    confirmBtn.addEventListener('click', async () => {
+      confirmBtn.disabled = true
+      this.close()
+      await this.onConfirm()
+    })
+  }
+
+  onClose() {
+    this.contentEl.empty()
   }
 }
 
