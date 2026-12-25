@@ -1,6 +1,6 @@
 # Plugin Obsidian "Study Manager"
 
-Collega le note del vault agli argomenti del programma (colonna `program_items.obsidian_path`).
+Collega note (`.md`) e cheatsheet (`.pdf` e `.md`) del vault agli argomenti del programma di Study Manager (`program_items.obsidian_path` e `program_notes`).
 Non fa parte del sito: Vite e il deploy non lo toccano.
 
 - `npm install && npm run build` crea `dist/main.js` e `dist/manifest.json`.
@@ -8,10 +8,11 @@ Non fa parte del sito: Vite e il deploy non lo toccano.
 - Accesso con email e password dell'account del sito (Impostazioni → Study Manager).
   La password non viene salvata: il plugin tiene solo la sessione di Supabase nel suo `data.json`.
 
-Comandi (Ctrl+P):
-- **Collega questa nota a un argomento**: scegli l'argomento, il sito mostrerà l'icona ◆ per aprirla.
-- **Scollega questa nota**
-- **Apri l'argomento su Study Manager**
-- **Aggiorna i dati da Study Manager**
+Comandi (`Ctrl+P`):
+- **Collega questa nota a un argomento** (solo `.md`): imposta la nota principale dell'argomento (`program_items.obsidian_path`, icona ◆).
+- **Collega questo file come nota o cheatsheet** (`.md` o `.pdf`): aggiunge un collegamento in `program_notes` (`cheatsheet` per i `.pdf`, `nota` per i `.md`, senza duplicati).
+- **Scollega questa nota** (`.md` o `.pdf`): rimuove il file sia da `program_items.obsidian_path` sia da `program_notes`.
+- **Apri l'argomento su Study Manager** (`.md` o `.pdf`): apre la materia collegata sul sito (cerca sia in `obsidian_path` sia in `program_notes`; se collegato in più posti apre il primo e avvisa).
+- **Aggiorna i dati da Study Manager**: ricarica materie e argomenti.
 
-Se rinomini o sposti una nota collegata, il plugin aggiorna da solo il percorso sul sito.
+Se rinomini o sposti una nota, un PDF o un'intera cartella, il plugin aggiorna da solo i percorsi sul sito (in un colpo solo per le cartelle, senza aggiornamenti doppi sui singoli file).
