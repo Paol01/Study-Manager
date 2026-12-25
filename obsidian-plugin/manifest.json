@@ -1,7 +1,7 @@
 {
   "id": "study-manager-bridge",
   "name": "Study Manager",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "minAppVersion": "1.5.0",
   "description": "Collega note e cheatsheet del vault agli argomenti del programma di Study Manager.",
   "author": "Paolo",

@@ -14,5 +14,6 @@ Comandi (`Ctrl+P`):
 - **Scollega questa nota** (`.md` o `.pdf`): rimuove il file sia da `program_items.obsidian_path` sia da `program_notes`.
 - **Apri l'argomento su Study Manager** (`.md` o `.pdf`): apre la materia collegata sul sito (cerca sia in `obsidian_path` sia in `program_notes`; se collegato in più posti apre il primo e avvisa).
 - **Aggiorna i dati da Study Manager**: ricarica materie e argomenti.
+- **Controlla i collegamenti rotti**: verifica che tutti i file collegati in `program_items.obsidian_path` e `program_notes.vault_path` esistano ancora nel vault. Mostra i mancanti raggruppati per materia (argomento, tipo e percorso); se trova un unico file con lo stesso nome in un'altra cartella (es. spostato o rinominato fuori da Obsidian), propone il pulsante **Usa questo** per aggiornare il percorso sul sito, oppure permette di rimuovere il collegamento con **Scollega** (previa conferma).
 
 Se rinomini o sposti una nota, un PDF o un'intera cartella, il plugin aggiorna da solo i percorsi sul sito (in un colpo solo per le cartelle, senza aggiornamenti doppi sui singoli file).
