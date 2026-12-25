@@ -1,0 +1,617 @@
+[1mdiff --git a/src/modules/sessions/sessions.js b/src/modules/sessions/sessions.js[m
+[1mindex 6865bf7..8acaefa 100644[m
+[1m--- a/src/modules/sessions/sessions.js[m
+[1m+++ b/src/modules/sessions/sessions.js[m
+[36m@@ -10,6 +10,7 @@[m [mimport {[m
+   updateTask,[m
+   updateTaskSubitem,[m
+ } from '../../services/database.js'[m
+[32m+[m[32mimport { buildTree, KINDS, leafPct, nodeProgress, pctColor, STATUSES } from '../../utils/calculations.js'[m
+ import { MESI, toISO } from '../../utils/dates.js'[m
+ import { esc } from '../../utils/html.js'[m
+ [m
+[36m@@ -192,6 +193,9 @@[m [mexport async function renderSessions(root) {[m
+       dismissed: new Set(),[m
+       active: loadActiveTimer(),[m
+       guidedSubjectId: '',[m
+[32m+[m[32m      guidedItemIds: [],[m
+[32m+[m[32m      guidedPicker: createPickerState(),[m
+[32m+[m[32m      summaryPicker: createPickerState(),[m
+       plannedSubjectId: '',[m
+       error: '',[m
+       tickTimer: null,[m
+[36m@@ -269,6 +273,248 @@[m [mfunction startTimerState({ plannedId = null, mode = 'guided', subjectId = null,[m
+   return active[m
+ }[m
+ [m
+[32m+[m[32mfunction createPickerState() {[m
+[32m+[m[32m  return { open: false, query: '', collapsed: new Set() }[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32mfunction resetPickers(state) {[m
+[32m+[m[32m  state.guidedItemIds = [][m
+[32m+[m[32m  state.guidedPicker = createPickerState()[m
+[32m+[m[32m  state.summaryPicker = createPickerState()[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32mfunction statusLabel(id) {[m
+[32m+[m[32m  return STATUSES.find((s) => s.id === id)?.label || ''[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32mfunction kindLabel(id) {[m
+[32m+[m[32m  return KINDS.find((k) => k.id === id)?.label || ''[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32mfunction collectGroupIds(nodes) {[m
+[32m+[m[32m  const ids = [][m
+[32m+[m[32m  for (const n of nodes) {[m
+[32m+[m[32m    if (n.children.length) {[m
+[32m+[m[32m      ids.push(n.id, ...collectGroupIds(n.children))[m
+[32m+[m[32m    }[m
+[32m+[m[32m  }[m
+[32m+[m[32m  return ids[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32mfunction filterTopicTree(nodes, query) {[m
+[32m+[m[32m  if (!query) return nodes[m
+[32m+[m[32m  const res = [][m
+[32m+[m[32m  for (const n of nodes) {[m
+[32m+[m[32m    const selfMatch = n.title.toLowerCase().includes(query)[m
+[32m+[m[32m    if (selfMatch) {[m
+[32m+[m[32m      res.push(n)[m
+[32m+[m[32m    } else if (n.children.length) {[m
+[32m+[m[32m      const children = filterTopicTree(n.children, query)[m
+[32m+[m[32m      if (children.length) res.push({ ...n, children })[m
+[32m+[m[32m    }[m
+[32m+[m[32m  }[m
+[32m+[m[32m  return res[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32mfunction topicBadgeText(selectedCount, totalCount) {[m
+[32m+[m[32m  if (selectedCount > 0) return `${selectedCount} / ${totalCount}`[m
+[32m+[m[32m  return `${totalCount} argoment${totalCount === 1 ? 'o' : 'i'}`[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32mfunction renderSelectedChipsHTML(selectedItems) {[m
+[32m+[m[32m  return selectedItems[m
+[32m+[m[32m    .map([m
+[32m+[m[32m      (it) => `[m
+[32m+[m[32m      <span class="ses-selected-pill">[m
+[32m+[m[32m        <span>${esc(it.title)}</span>[m
+[32m+[m[32m        <button type="button" class="ses-pill-remove" data-topic-remove="${it.id}" aria-label="Rimuovi ${esc(it.title)}">×</button>[m
+[32m+[m[32m      </span>`[m
+[32m+[m[32m    )[m
+[32m+[m[32m    .join('')[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32mfunction renderTopicRowsHTML(nodes, selectedSet, picker, hasGroups, depth = 0) {[m
+[32m+[m[32m  const query = picker.query.trim().toLowerCase()[m
+[32m+[m[32m  const filtered = filterTopicTree(nodes, query)[m
+[32m+[m[32m  if (!filtered.length) {[m
+[32m+[m[32m    return '<p class="muted ses-topic-empty">Nessun argomento trovato.</p>'[m
+[32m+[m[32m  }[m
+[32m+[m
+[32m+[m[32m  const walk = (list, level) =>[m
+[32m+[m[32m    list[m
+[32m+[m[32m      .map((n) => {[m
+[32m+[m[32m        const isGroup = n.children.length > 0[m
+[32m+[m[32m        const isCollapsed = !query && isGroup && picker.collapsed.has(n.id)[m
+[32m+[m[32m        const isChecked = selectedSet.has(n.id)[m
+[32m+[m[32m        const pct = isGroup ? nodeProgress(n) : leafPct(n)[m
+[32m+[m[32m        const toggleHTML =[m
+[32m+[m[32m          !query && isGroup[m
+[32m+[m[32m            ? `<button type="button" class="ses-tree-toggle" data-topic-group="${n.id}" aria-label="${isCollapsed ? 'Espandi' : 'Comprimi'} ${esc(n.title)}">${isCollapsed ? '▸' : '▾'}</button>`[m
+[32m+[m[32m            : hasGroups[m
+[32m+[m[32m              ? '<span class="ses-tree-spacer"></span>'[m
+[32m+[m[32m              : ''[m
+[32m+[m
+[32m+[m[32m        return `[m
+[32m+[m[32m          <div class="ses-topic-row${isGroup ? ' is-group' : ''}${isChecked ? ' is-checked' : ''}" style="--depth:${level}">[m
+[32m+[m[32m            ${toggleHTML}[m
+[32m+[m[32m            <label class="ses-topic-label">[m
+[32m+[m[32m              <input type="checkbox" data-topic-check="${n.id}" ${isChecked ? 'checked' : ''} />[m
+[32m+[m[32m              <span class="ses-topic-dot" style="--sc:${pctColor(pct)}" title="${esc(statusLabel(n.status))}"></span>[m
+[32m+[m[32m              <span class="ses-topic-title">${esc(n.title)}</span>[m
+[32m+[m[32m              ${n.kind && n.kind !== 'topic' ? `<span class="ses-topic-kind">${esc(kindLabel(n.kind))}</span>` : ''}[m
+[32m+[m[32m            </label>[m
+[32m+[m[32m          </div>[m
+[32m+[m[32m          ${isGroup && !isCollapsed ? walk(n.children, level + 1) : ''}[m
+[32m+[m[32m        `[m
+[32m+[m[32m      })[m
+[32m+[m[32m      .join('')[m
+[32m+[m
+[32m+[m[32m  return walk(filtered, depth)[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32mfunction renderTopicPickerHTML({ scope, label, items, selectedIds, picker }) {[m
+[32m+[m[32m  if (!items.length) return ''[m
+[32m+[m[32m  const itemById = new Map(items.map((i) => [i.id, i]))[m
+[32m+[m[32m  const validSelected = [...new Set(selectedIds)].filter((id) => itemById.has(id))[m
+[32m+[m[32m  const selectedItems = validSelected.map((id) => itemById.get(id))[m
+[32m+[m[32m  const tree = buildTree(items)[m
+[32m+[m[32m  const groupIds = collectGroupIds(tree)[m
+[32m+[m[32m  const hasGroups = groupIds.length > 0[m
+[32m+[m[32m  const allCollapsed = hasGroups && groupIds.every((id) => picker.collapsed.has(id))[m
+[32m+[m
+[32m+[m[32m  return `[m
+[32m+[m[32m    <div class="ses-topic-picker" data-topic-picker="${scope}">[m
+[32m+[m[32m      <button type="button" class="ses-topic-trigger${picker.open ? ' is-open' : ''}" data-topic-trigger aria-expanded="${picker.open}">[m
+[32m+[m[32m        <span class="ses-topic-trigger-left">[m
+[32m+[m[32m          <span class="ses-topic-label-text">${esc(label)}</span>[m
+[32m+[m[32m          <span class="badge ses-topic-count${validSelected.length ? ' is-selected' : ''}" data-topic-badge>${topicBadgeText(validSelected.length, items.length)}</span>[m
+[32m+[m[32m        </span>[m
+[32m+[m[32m        <span class="ses-topic-caret" data-topic-caret>${picker.open ? 'Chiudi ▴' : 'Scegli ▾'}</span>[m
+[32m+[m[32m      </button>[m
+[32m+[m[32m      <div class="ses-selected-chips" data-topic-selected ${selectedItems.length ? '' : 'hidden'}>[m
+[32m+[m[32m        ${renderSelectedChipsHTML(selectedItems)}[m
+[32m+[m[32m      </div>[m
+[32m+[m[32m      <div class="ses-topic-drawer" data-topic-drawer ${picker.open ? '' : 'hidden'}>[m
+[32m+[m[32m        <div class="ses-topic-toolbar">[m
+[32m+[m[32m          <input type="search" class="ses-topic-search" data-topic-search value="${esc(picker.query)}" placeholder="Cerca argomento…" aria-label="Cerca argomento" />[m
+[32m+[m[32m          ${hasGroups ? `<button type="button" class="ghost ses-topic-action" data-topic-collapse-all>${allCollapsed ? 'Espandi' : 'Comprimi'}</button>` : ''}[m
+[32m+[m[32m          <button type="button" class="ghost ses-topic-action" data-topic-clear ${validSelected.length ? '' : 'hidden'}>Svuota</button>[m
+[32m+[m[32m        </div>[m
+[32m+[m[32m        <div class="ses-topic-list" data-topic-list>[m
+[32m+[m[32m          ${renderTopicRowsHTML(tree, new Set(validSelected), picker, hasGroups)}[m
+[32m+[m[32m        </div>[m
+[32m+[m[32m      </div>[m
+[32m+[m[32m    </div>[m
+[32m+[m[32m  `[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32mfunction bindTopicPicker({ pickerEl, items, picker, getSelectedIds, setSelectedIds }) {[m
+[32m+[m[32m  if (!pickerEl || !items.length) return[m
+[32m+[m[32m  const itemById = new Map(items.map((i) => [i.id, i]))[m
+[32m+[m[32m  const tree = buildTree(items)[m
+[32m+[m[32m  const groupIds = collectGroupIds(tree)[m
+[32m+[m[32m  const hasGroups = groupIds.length > 0[m
+[32m+[m
+[32m+[m[32m  const triggerEl = pickerEl.querySelector('[data-topic-trigger]')[m
+[32m+[m[32m  const caretEl = pickerEl.querySelector('[data-topic-caret]')[m
+[32m+[m[32m  const badgeEl = pickerEl.querySelector('[data-topic-badge]')[m
+[32m+[m[32m  const selectedEl = pickerEl.querySelector('[data-topic-selected]')[m
+[32m+[m[32m  const drawerEl = pickerEl.querySelector('[data-topic-drawer]')[m
+[32m+[m[32m  const searchEl = pickerEl.querySelector('[data-topic-search]')[m
+[32m+[m[32m  const collapseAllEl = pickerEl.querySelector('[data-topic-collapse-all]')[m
+[32m+[m[32m  const clearEl = pickerEl.querySelector('[data-topic-clear]')[m
+[32m+[m[32m  const listEl = pickerEl.querySelector('[data-topic-list]')[m
+[32m+[m
+[32m+[m[32m  const syncSummary = () => {[m
+[32m+[m[32m    const valid = [...new Set(getSelectedIds())].filter((id) => itemById.has(id))[m
+[32m+[m[32m    const selectedItems = valid.map((id) => itemById.get(id))[m
+[32m+[m[32m    badgeEl.textContent = topicBadgeText(valid.length, items.length)[m
+[32m+[m[32m    badgeEl.classList.toggle('is-selected', valid.length > 0)[m
+[32m+[m[32m    selectedEl.innerHTML = renderSelectedChipsHTML(selectedItems)[m
+[32m+[m[32m    selectedEl.hidden = selectedItems.length === 0[m
+[32m+[m[32m    clearEl.hidden = valid.length === 0[m
+[32m+[m[32m  }[m
+[32m+[m
+[32m+[m[32m  const redrawRows = () => {[m
+[32m+[m[32m    const scrollTop = listEl.scrollTop[m
+[32m+[m[32m    const validSet = new Set(getSelectedIds().filter((id) => itemById.has(id)))[m
+[32m+[m[32m    listEl.innerHTML = renderTopicRowsHTML(tree, validSet, picker, hasGroups)[m
+[32m+[m[32m    listEl.scrollTop = scrollTop[m
+[32m+[m[32m    if (collapseAllEl) {[m
+[32m+[m[32m      const allCollapsed = groupIds.length > 0 && groupIds.every((id) => picker.collapsed.has(id))[m
+[32m+[m[32m      collapseAllEl.textContent = allCollapsed ? 'Espandi' : 'Comprimi'[m
+[32m+[m[32m    }[m
+[32m+[m[32m  }[m
+[32m+[m
+[32m+[m[32m  triggerEl.addEventListener('click', () => {[m
+[32m+[m[32m    picker.open = !picker.open[m
+[32m+[m[32m    drawerEl.hidden = !picker.open[m
+[32m+[m[32m    triggerEl.classList.toggle('is-open', picker.open)[m
+[32m+[m[32m    triggerEl.setAttribute('aria-expanded', String(picker.open))[m
+[32m+[m[32m    caretEl.textContent = picker.open ? 'Chiudi ▴' : 'Scegli ▾'[m
+[32m+[m[32m  })[m
+[32m+[m
+[32m+[m[32m  searchEl.addEventListener('input', () => {[m
+[32m+[m[32m    picker.query = searchEl.value[m
+[32m+[m[32m    redrawRows()[m
+[32m+[m[32m  })[m
+[32m+[m
+[32m+[m[32m  // Evita che Invio nella barra di ricerca invii il form della sessione[m
+[32m+[m[32m  searchEl.addEventListener('keydown', (e) => {[m
+[32m+[m[32m    if (e.key === 'Enter') e.preventDefault()[m
+[32m+[m[32m  })[m
+[32m+[m
+[32m+[m[32m  listEl.addEventListener('change', (e) => {[m
+[32m+[m[32m    const cb = e.target.closest('[data-topic-check]')[m
+[32m+[m[32m    if (!cb) return[m
+[32m+[m[32m    const id = cb.dataset.topicCheck[m
+[32m+[m[32m    const next = new Set(getSelectedIds().filter((x) => itemById.has(x)))[m
+[32m+[m[32m    if (cb.checked) next.add(id)[m
+[32m+[m[32m    else next.delete(id)[m
+[32m+[m[32m    setSelectedIds([...next])[m
+[32m+[m[32m    cb.closest('.ses-topic-row')?.classList.toggle('is-checked', cb.checked)[m
+[32m+[m[32m    syncSummary()[m
+[32m+[m[32m  })[m
+[32m+[m
+[32m+[m[32m  listEl.addEventListener('click', (e) => {[m
+[32m+[m[32m    const btn = e.target.closest('[data-topic-group]')[m
+[32m+[m[32m    if (!btn) return[m
+[32m+[m[32m    const id = btn.dataset.topicGroup[m
+[32m+[m[32m    if (picker.collapsed.has(id)) picker.collapsed.delete(id)[m
+[32m+[m[32m    else picker.collapsed.add(id)[m
+[32m+[m[32m    redrawRows()[m
+[32m+[m[32m  })[m
+[32m+[m
+[32m+[m[32m  selectedEl.addEventListener('click', (e) => {[m
+[32m+[m[32m    const btn = e.target.closest('[data-topic-remove]')[m
+[32m+[m[32m    if (!btn) return[m
+[32m+[m[32m    const id = btn.dataset.topicRemove[m
+[32m+[m[32m    setSelectedIds(getSelectedIds().filter((x) => x !== id))[m
+[32m+[m[32m    for (const cb of listEl.querySelectorAll('[data-topic-check]')) {[m
+[32m+[m[32m      if (cb.dataset.topicCheck === id) {[m
+[32m+[m[32m        cb.checked = false[m
+[32m+[m[32m        cb.closest('.ses-topic-row')?.classList.remove('is-checked')[m
+[32m+[m[32m      }[m
+[32m+[m[32m    }[m
+[32m+[m[32m    syncSummary()[m
+[32m+[m[32m  })[m
+[32m+[m
+[32m+[m[32m  clearEl.addEventListener('click', () => {[m
+[32m+[m[32m    setSelectedIds([])[m
+[32m+[m[32m    for (const cb of listEl.querySelectorAll('[data-topic-check]')) {[m
+[32m+[m[32m      cb.checked = false[m
+[32m+[m[32m      cb.closest('.ses-topic-row')?.classList.remove('is-checked')[m
+[32m+[m[32m    }[m
+[32m+[m[32m    syncSummary()[m
+[32m+[m[32m  })[m
+[32m+[m
+[32m+[m[32m  collapseAllEl?.addEventListener('click', () => {[m
+[32m+[m[32m    const allCollapsed = groupIds.every((id) => picker.collapsed.has(id))[m
+[32m+[m[32m    picker.collapsed = allCollapsed ? new Set() : new Set(groupIds)[m
+[32m+[m[32m    redrawRows()[m
+[32m+[m[32m  })[m
+[32m+[m[32m}[m
+[32m+[m
+ function renderActiveSectionHTML(state) {[m
+   const active = state.active[m
+   if (!active) {[m
+[36m@@ -289,25 +535,13 @@[m [mfunction renderActiveSectionHTML(state) {[m
+         </div>[m
+         <form id="ses-guided-form" class="stack ses-guided-form">[m
+           <select name="subject_id" id="ses-guided-subject" aria-label="Materia">${subjOptions}</select>[m
+[31m-          ${[m
+[31m-            subjItems.length[m
+[31m-              ? `<div class="ses-checklist">[m
+[31m-                   <span class="muted">Argomenti da trattare (facoltativo):</span>[m
+[31m-                   <div class="ses-chips">[m
+[31m-                     ${subjItems[m
+[31m-                       .map([m
+[31m-                         (it) => `[m
+[31m-                       <label class="ses-chip">[m
+[31m-                         <input type="checkbox" name="item_id" value="${it.id}" />[m
+[31m-                         <span>${esc(it.title)}</span>[m
+[31m-                       </label>[m
+[31m-                     `[m
+[31m-                       )[m
+[31m-                       .join('')}[m
+[31m-                   </div>[m
+[31m-                 </div>`[m
+[31m-              : ''[m
+[31m-          }[m
+[32m+[m[32m          ${renderTopicPickerHTML({[m
+[32m+[m[32m            scope: 'guided',[m
+[32m+[m[32m            label: 'Argomenti da trattare (facoltativo)',[m
+[32m+[m[32m            items: subjItems,[m
+[32m+[m[32m            selectedIds: state.guidedItemIds,[m
+[32m+[m[32m            picker: state.guidedPicker,[m
+[32m+[m[32m          })}[m
+           <div class="ses-checklist">[m
+             <span class="muted">Attività previste (facoltativo):</span>[m
+             <div class="ses-chips">[m
+[36m@@ -393,25 +627,13 @@[m [mfunction renderActiveSectionHTML(state) {[m
+         </div>[m
+ [m
+         <div id="ses-sum-items-wrap">[m
+[31m-          ${[m
+[31m-            subjItems.length[m
+[31m-              ? `<div class="ses-checklist">[m
+[31m-                   <span class="muted">Argomenti trattati:</span>[m
+[31m-                   <div class="ses-chips">[m
+[31m-                     ${subjItems[m
+[31m-                       .map([m
+[31m-                         (it) => `[m
+[31m-                       <label class="ses-chip">[m
+[31m-                         <input type="checkbox" name="item_id" value="${it.id}" ${(active.itemIds || []).includes(it.id) ? 'checked' : ''} />[m
+[31m-                         <span>${esc(it.title)}</span>[m
+[31m-                       </label>[m
+[31m-                     `[m
+[31m-                       )[m
+[31m-                       .join('')}[m
+[31m-                   </div>[m
+[31m-                 </div>`[m
+[31m-              : ''[m
+[31m-          }[m
+[32m+[m[32m          ${renderTopicPickerHTML({[m
+[32m+[m[32m            scope: 'summary',[m
+[32m+[m[32m            label: 'Argomenti trattati',[m
+[32m+[m[32m            items: subjItems,[m
+[32m+[m[32m            selectedIds: active.itemIds || [],[m
+[32m+[m[32m            picker: state.summaryPicker,[m
+[32m+[m[32m          })}[m
+         </div>[m
+ [m
+         <div class="ses-checklist">[m
+[36m@@ -661,11 +883,24 @@[m [mfunction draw(status, heroStats, body, state) {[m
+   if (guidedSubject) {[m
+     guidedSubject.addEventListener('change', () => {[m
+       state.guidedSubjectId = guidedSubject.value[m
+[32m+[m[32m      state.guidedItemIds = [][m
+[32m+[m[32m      state.guidedPicker = createPickerState()[m
+       draw(status, heroStats, body, state)[m
+     })[m
+   }[m
+ [m
+[32m+[m[32m  bindTopicPicker({[m
+[32m+[m[32m    pickerEl: body.querySelector('[data-topic-picker="guided"]'),[m
+[32m+[m[32m    items: state.items.filter((i) => i.subject_id === state.guidedSubjectId),[m
+[32m+[m[32m    picker: state.guidedPicker,[m
+[32m+[m[32m    getSelectedIds: () => state.guidedItemIds,[m
+[32m+[m[32m    setSelectedIds: (next) => {[m
+[32m+[m[32m      state.guidedItemIds = next[m
+[32m+[m[32m    },[m
+[32m+[m[32m  })[m
+[32m+[m
+   body.querySelector('#ses-start-free')?.addEventListener('click', () => {[m
+[32m+[m[32m    resetPickers(state)[m
+     state.active = startTimerState({ mode: 'free', subjectId: null })[m
+     draw(status, heroStats, body, state)[m
+   })[m
+[36m@@ -673,11 +908,16 @@[m [mfunction draw(status, heroStats, body, state) {[m
+   body.querySelector('#ses-guided-form')?.addEventListener('submit', (e) => {[m
+     e.preventDefault()[m
+     const f = e.target[m
+[31m-    const itemIds = [...f.querySelectorAll('[name="item_id"]:checked')].map((x) => x.value)[m
+[32m+[m[32m    const subjectId = f.subject_id.value || null[m
+[32m+[m[32m    const validIds = new Set([m
+[32m+[m[32m      state.items.filter((i) => i.subject_id === subjectId).map((i) => i.id)[m
+[32m+[m[32m    )[m
+[32m+[m[32m    const itemIds = state.guidedItemIds.filter((id) => validIds.has(id))[m
+     const activityTypes = [...f.querySelectorAll('[name="activity_type"]:checked')].map((x) => x.value)[m
+[32m+[m[32m    resetPickers(state)[m
+     state.active = startTimerState({[m
+       mode: 'guided',[m
+[31m-      subjectId: f.subject_id.value || null,[m
+[32m+[m[32m      subjectId,[m
+       itemIds,[m
+       activityTypes,[m
+     })[m
+[36m@@ -706,6 +946,7 @@[m [mfunction draw(status, heroStats, body, state) {[m
+     const last = segs[segs.length - 1][m
+     if (last && !last.end) last.end = Date.now()[m
+     state.active.status = 'summary'[m
+[32m+[m[32m    state.summaryPicker = createPickerState()[m
+     saveActiveTimer(state.active)[m
+     draw(status, heroStats, body, state)[m
+   })[m
+[36m@@ -713,6 +954,7 @@[m [mfunction draw(status, heroStats, body, state) {[m
+   body.querySelector('#ses-cancel')?.addEventListener('click', () => {[m
+     if (!confirm('Annullare la sessione in corso?')) return[m
+     state.active = null[m
+[32m+[m[32m    resetPickers(state)[m
+     saveActiveTimer(null)[m
+     draw(status, heroStats, body, state)[m
+   })[m
+[36m@@ -723,11 +965,26 @@[m [mfunction draw(status, heroStats, body, state) {[m
+     sumSubject.addEventListener('change', () => {[m
+       state.active.subjectId = sumSubject.value || null[m
+       state.active.itemIds = [][m
+[32m+[m[32m      state.summaryPicker = createPickerState()[m
+       saveActiveTimer(state.active)[m
+       draw(status, heroStats, body, state)[m
+     })[m
+   }[m
+ [m
+[32m+[m[32m  if (state.active?.status === 'summary') {[m
+[32m+[m[32m    const sumSubjId = state.active.subjectId || ''[m
+[32m+[m[32m    bindTopicPicker({[m
+[32m+[m[32m      pickerEl: body.querySelector('[data-topic-picker="summary"]'),[m
+[32m+[m[32m      items: state.items.filter((i) => i.subject_id === sumSubjId),[m
+[32m+[m[32m      picker: state.summaryPicker,[m
+[32m+[m[32m      getSelectedIds: () => state.active.itemIds || [],[m
+[32m+[m[32m      setSelectedIds: (next) => {[m
+[32m+[m[32m        state.active.itemIds = next[m
+[32m+[m[32m        saveActiveTimer(state.active)[m
+[32m+[m[32m      },[m
+[32m+[m[32m    })[m
+[32m+[m[32m  }[m
+[32m+[m
+   body.querySelector('#ses-back-timer')?.addEventListener('click', () => {[m
+     state.active.segments.push({ start: Date.now(), end: null })[m
+     state.active.status = 'running'[m
+[36m@@ -738,6 +995,7 @@[m [mfunction draw(status, heroStats, body, state) {[m
+   body.querySelector('#ses-discard')?.addEventListener('click', () => {[m
+     if (!confirm('Scartare la sessione senza salvarla?')) return[m
+     state.active = null[m
+[32m+[m[32m    resetPickers(state)[m
+     saveActiveTimer(null)[m
+     draw(status, heroStats, body, state)[m
+   })[m
+[36m@@ -745,7 +1003,11 @@[m [mfunction draw(status, heroStats, body, state) {[m
+   body.querySelector('#ses-summary-form')?.addEventListener('submit', async (e) => {[m
+     e.preventDefault()[m
+     const f = e.target[m
+[31m-    const itemIds = [...f.querySelectorAll('[name="item_id"]:checked')].map((x) => x.value)[m
+[32m+[m[32m    const subjectId = f.subject_id.value || null[m
+[32m+[m[32m    const validIds = new Set([m
+[32m+[m[32m      state.items.filter((i) => i.subject_id === subjectId).map((i) => i.id)[m
+[32m+[m[32m    )[m
+[32m+[m[32m    const itemIds = (state.active.itemIds || []).filter((id) => validIds.has(id))[m
+     const activityTypes = [...f.querySelectorAll('[name="activity_type"]:checked')].map((x) => x.value)[m
+     const ratingVal = f.comprehension_rating.value ? Number(f.comprehension_rating.value) : null[m
+     const patch = {[m
+[36m@@ -776,6 +1038,7 @@[m [mfunction draw(status, heroStats, body, state) {[m
+         }[m
+       }[m
+       state.active = null[m
+[32m+[m[32m      resetPickers(state)[m
+       saveActiveTimer(null)[m
+       state.error = ''[m
+       await reloadData(state)[m
+[36m@@ -800,6 +1063,7 @@[m [mfunction draw(status, heroStats, body, state) {[m
+     btn.addEventListener('click', () => {[m
+       const s = sugByKey.get(btn.dataset.sugStart)[m
+       if (!s) return[m
+[32m+[m[32m      resetPickers(state)[m
+       state.active = startTimerState({[m
+         mode: 'guided',[m
+         subjectId: s.subjectId,[m
+[36m@@ -868,6 +1132,7 @@[m [mfunction draw(status, heroStats, body, state) {[m
+     btn.addEventListener('click', () => {[m
+       const s = state.sessions.find((x) => x.id === btn.dataset.planStart)[m
+       if (!s) return[m
+[32m+[m[32m      resetPickers(state)[m
+       state.active = startTimerState({[m
+         plannedId: s.id,[m
+         mode: s.mode || 'guided',[m
+[1mdiff --git a/src/styles/main.css b/src/styles/main.css[m
+[1mindex 3bac8ac..35356d2 100644[m
+[1m--- a/src/styles/main.css[m
+[1m+++ b/src/styles/main.css[m
+[36m@@ -1452,6 +1452,143 @@[m [mtextarea {[m
+ }[m
+ .ses-chip input { flex: none; width: 15px; height: 15px; margin: 0; padding: 0; accent-color: var(--home-accent); }[m
+ [m
+[32m+[m[32m/* Selettore compatto ad albero per gli argomenti delle sessioni */[m
+[32m+[m[32m.ses-topic-picker { display: flex; flex-direction: column; gap: 6px; }[m
+[32m+[m[32m.ses-topic-trigger {[m
+[32m+[m[32m  width: 100%;[m
+[32m+[m[32m  display: flex;[m
+[32m+[m[32m  align-items: center;[m
+[32m+[m[32m  justify-content: space-between;[m
+[32m+[m[32m  gap: 10px;[m
+[32m+[m[32m  padding: 9px 12px;[m
+[32m+[m[32m  background: var(--card-elevated);[m
+[32m+[m[32m  border: 1px solid var(--border);[m
+[32m+[m[32m  border-radius: 10px;[m
+[32m+[m[32m  color: var(--text);[m
+[32m+[m[32m  font-weight: 500;[m
+[32m+[m[32m  font-size: 0.88rem;[m
+[32m+[m[32m  text-align: left;[m
+[32m+[m[32m  transition: border-color 0.15s ease, background 0.15s ease;[m
+[32m+[m[32m}[m
+[32m+[m[32m.ses-topic-trigger:hover,[m
+[32m+[m[32m.ses-topic-trigger.is-open { border-color: var(--border-accent); }[m
+[32m+[m[32m.ses-topic-trigger-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }[m
+[32m+[m[32m.ses-topic-label-text { color: var(--muted); font-size: 0.86rem; }[m
+[32m+[m[32m.ses-topic-trigger.is-open .ses-topic-label-text { color: var(--text); }[m
+[32m+[m[32m.ses-topic-count.is-selected {[m
+[32m+[m[32m  color: var(--text);[m
+[32m+[m[32m  border-color: var(--border-accent);[m
+[32m+[m[32m  background: color-mix(in srgb, var(--home-accent) 18%, transparent);[m
+[32m+[m[32m}[m
+[32m+[m[32m.ses-topic-caret { flex: none; color: var(--muted); font-size: 0.78rem; font-weight: 600; white-space: nowrap; }[m
+[32m+[m
+[32m+[m[32m.ses-selected-chips { display: flex; flex-wrap: wrap; gap: 5px; }[m
+[32m+[m[32m.ses-selected-chips[hidden] { display: none; }[m
+[32m+[m[32m.ses-selected-pill {[m
+[32m+[m[32m  display: inline-flex;[m
+[32m+[m[32m  align-items: center;[m
+[32m+[m[32m  gap: 5px;[m
+[32m+[m[32m  padding: 3px 6px 3px 10px;[m
+[32m+[m[32m  border-radius: 999px;[m
+[32m+[m[32m  border: 1px solid var(--border-accent);[m
+[32m+[m[32m  background: color-mix(in srgb, var(--home-accent) 16%, var(--card-elevated));[m
+[32m+[m[32m  color: var(--text);[m
+[32m+[m[32m  font-size: 0.79rem;[m
+[32m+[m[32m  max-width: 100%;[m
+[32m+[m[32m}[m
+[32m+[m[32m.ses-selected-pill span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }[m
+[32m+[m[32m.ses-pill-remove {[m
+[32m+[m[32m  flex: none;[m
+[32m+[m[32m  display: inline-flex;[m
+[32m+[m[32m  align-items: center;[m
+[32m+[m[32m  justify-content: center;[m
+[32m+[m[32m  width: 18px;[m
+[32m+[m[32m  height: 18px;[m
+[32m+[m[32m  padding: 0;[m
+[32m+[m[32m  border-radius: 999px;[m
+[32m+[m[32m  background: transparent;[m
+[32m+[m[32m  color: var(--muted);[m
+[32m+[m[32m  font-size: 0.95rem;[m
+[32m+[m[32m  line-height: 1;[m
+[32m+[m[32m}[m
+[32m+[m[32m.ses-pill-remove:hover { color: var(--text); background: rgba(255, 255, 255, 0.12); }[m
+[32m+[m
+[32m+[m[32m.ses-topic-drawer {[m
+[32m+[m[32m  display: flex;[m
+[32m+[m[32m  flex-direction: column;[m
+[32m+[m[32m  gap: 8px;[m
+[32m+[m[32m  padding: 10px;[m
+[32m+[m[32m  border: 1px solid var(--border);[m
+[32m+[m[32m  border-radius: 12px;[m
+[32m+[m[32m  background: rgba(10, 10, 14, 0.6);[m
+[32m+[m[32m}[m
+[32m+[m[32m.ses-topic-drawer[hidden] { display: none; }[m
+[32m+[m[32m.ses-topic-toolbar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }[m
+[32m+[m[32m.ses-topic-search { flex: 1 1 160px; min-width: 0; padding: 7px 10px; font-size: 0.85rem; }[m
+[32m+[m[32m.ses-topic-action { flex: none; padding: 6px 10px; font-size: 0.78rem; }[m
+[32m+[m[32m.ses-topic-action[hidden] { display: none; }[m
+[32m+[m
+[32m+[m[32m.ses-topic-list {[m
+[32m+[m[32m  max-height: 220px;[m
+[32m+[m[32m  overflow-y: auto;[m
+[32m+[m[32m  scrollbar-width: thin;[m
+[32m+[m[32m  display: flex;[m
+[32m+[m[32m  flex-direction: column;[m
+[32m+[m[32m  gap: 2px;[m
+[32m+[m[32m  padding-right: 2px;[m
+[32m+[m[32m}[m
+[32m+[m[32m.ses-topic-row {[m
+[32m+[m[32m  display: flex;[m
+[32m+[m[32m  align-items: center;[m
+[32m+[m[32m  gap: 4px;[m
+[32m+[m[32m  padding: 4px 8px 4px calc(6px + min(var(--depth, 0), 4) * 16px);[m
+[32m+[m[32m  border-radius: 8px;[m
+[32m+[m[32m  border: 1px solid transparent;[m
+[32m+[m[32m  transition: background 0.12s ease, border-color 0.12s ease;[m
+[32m+[m[32m}[m
+[32m+[m[32m.ses-topic-row:hover { background: rgba(255, 255, 255, 0.045); }[m
+[32m+[m[32m.ses-topic-row.is-checked {[m
+[32m+[m[32m  background: color-mix(in srgb, var(--home-accent) 14%, transparent);[m
+[32m+[m[32m  border-color: color-mix(in srgb, var(--home-accent) 35%, transparent);[m
+[32m+[m[32m}[m
+[32m+[m[32m.ses-tree-toggle,[m
+[32m+[m[32m.ses-tree-spacer { flex: none; width: 20px; height: 20px; }[m
+[32m+[m[32m.ses-tree-toggle {[m
+[32m+[m[32m  display: inline-flex;[m
+[32m+[m[32m  align-items: center;[m
+[32m+[m[32m  justify-content: center;[m
+[32m+[m[32m  padding: 0;[m
+[32m+[m[32m  border-radius: 6px;[m
+[32m+[m[32m  background: transparent;[m
+[32m+[m[32m  color: var(--muted);[m
+[32m+[m[32m  font-size: 0.75rem;[m
+[32m+[m[32m}[m
+[32m+[m[32m.ses-tree-toggle:hover { color: var(--text); background: rgba(255, 255, 255, 0.08); }[m
+[32m+[m[32m.ses-topic-label {[m
+[32m+[m[32m  flex: 1 1 auto;[m
+[32m+[m[32m  min-width: 0;[m
+[32m+[m[32m  display: flex;[m
+[32m+[m[32m  align-items: center;[m
+[32m+[m[32m  gap: 8px;[m
+[32m+[m[32m  padding: 2px 0;[m
+[32m+[m[32m  cursor: pointer;[m
+[32m+[m[32m  font-size: 0.85rem;[m
+[32m+[m[32m  line-height: 1.3;[m
+[32m+[m[32m}[m
+[32m+[m[32m.ses-topic-label input[type='checkbox'] {[m
+[32m+[m[32m  flex: none;[m
+[32m+[m[32m  width: 15px;[m
+[32m+[m[32m  height: 15px;[m
+[32m+[m[32m  margin: 0;[m
+[32m+[m[32m  padding: 0;[m
+[32m+[m[32m  accent-color: var(--home-accent);[m
+[32m+[m[32m}[m
+[32m+[m[32m.ses-topic-dot { flex: none; width: 7px; height: 7px; border-radius: 999px; background: var(--sc, var(--muted)); }[m
+[32m+[m[32m.ses-topic-title { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }[m
+[32m+[m[32m.ses-topic-row.is-group .ses-topic-title { font-weight: 600; }[m
+[32m+[m[32m.ses-topic-kind { flex: none; font-size: 0.72rem; color: var(--muted); white-space: nowrap; }[m
+[32m+[m[32m.ses-topic-empty { margin: 6px 4px; font-size: 0.84rem; }[m
+[32m+[m
+ .ses-timer-card {[m
+   text-align: center;[m
+   border-color: var(--border-accent);[m
