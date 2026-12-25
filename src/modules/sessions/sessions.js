@@ -569,10 +569,53 @@ function renderSuggestionsHTML(state) {
   `
 }
 
+function renderPlannedItemHTML(s, state, isOverdue) {
+  const color = s.subjects?.color || '#4f8cff'
+  const topics = (s.session_items || [])
+    .map((si) => si.program_items?.title)
+    .filter(Boolean)
+  const timeRange = [
+    s.planned_start ? s.planned_start.slice(0, 5) : '',
+    s.planned_end ? `–${s.planned_end.slice(0, 5)}` : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
+  const when = isOverdue
+    ? timeRange
+    : [s.planned_date ? formatDateIT(s.planned_date) : 'Da datare', timeRange].filter(Boolean).join(' ')
+  const details = [when ? esc(when) : '', topics.map(esc).join(', ')].filter(Boolean).join(' · ')
+
+  return `
+    <div class="ses-item" style="--c:${esc(color)}">
+      <div class="ses-item-main">
+        <div class="ses-item-top">
+          <strong>${esc(s.subjects?.name || 'Sessione di studio')}</strong>
+          ${isOverdue ? `<span class="badge badge-late">Scaduta il ${esc(formatDateIT(s.planned_date))}</span>` : ''}
+        </div>
+        ${details ? `<span class="muted">${details}</span>` : ''}
+        ${s.notes ? `<small class="muted">${esc(s.notes)}</small>` : ''}
+      </div>
+      <div class="row">
+        ${
+          isOverdue
+            ? `<button type="button" class="ghost" data-plan-today="${s.id}">Sposta a oggi</button>
+               <button type="button" class="ghost" data-plan-cancel="${s.id}">Annulla</button>`
+            : ''
+        }
+        <button type="button" class="bento-primary-btn" data-plan-start="${s.id}" ${state.active ? 'disabled' : ''}>Avvia</button>
+        <button type="button" class="ghost" data-plan-del="${s.id}" aria-label="Elimina">✕</button>
+      </div>
+    </div>
+  `
+}
+
 function renderPlannedHTML(state) {
+  const today = todayISO()
   const planned = state.sessions
     .filter((s) => s.status === 'planned')
     .sort((a, b) => (a.planned_date || '9').localeCompare(b.planned_date || '9'))
+  const overdue = planned.filter((s) => s.planned_date && s.planned_date < today)
+  const upcoming = planned.filter((s) => !s.planned_date || s.planned_date >= today)
 
   const subjOptions = [
     `<option value="">Materia (facoltativa)</option>`,
@@ -586,46 +629,36 @@ function renderPlannedHTML(state) {
     <section class="card ses-panel">
       <div class="home-ov-head">
         <h2>Sessioni programmate</h2>
-        <span class="badge">${planned.length}</span>
+        <div class="ses-head-badges">
+          ${overdue.length ? `<span class="badge badge-late">${overdue.length} ${overdue.length === 1 ? 'scaduta' : 'scadute'}</span>` : ''}
+          <span class="badge">${planned.length}</span>
+        </div>
       </div>
       ${
-        planned.length
-          ? `<div class="ses-items-grid">
-              ${planned
-                .map((s) => {
-                  const color = s.subjects?.color || '#4f8cff'
-                  const topics = (s.session_items || [])
-                    .map((si) => si.program_items?.title)
-                    .filter(Boolean)
-                  const when = [
-                    s.planned_date ? formatDateIT(s.planned_date) : 'Da datare',
-                    s.planned_start ? s.planned_start.slice(0, 5) : '',
-                    s.planned_end ? `–${s.planned_end.slice(0, 5)}` : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' ')
-                  return `
-                    <div class="ses-item" style="--c:${esc(color)}">
-                      <div class="ses-item-main">
-                        <strong>${esc(s.subjects?.name || 'Sessione di studio')}</strong>
-                        <span class="muted">${esc(when)}${topics.length ? ` · ${topics.map(esc).join(', ')}` : ''}</span>
-                        ${s.notes ? `<small class="muted">${esc(s.notes)}</small>` : ''}
-                      </div>
-                      <div class="row">
-                        <button type="button" class="bento-primary-btn" data-plan-start="${s.id}" ${state.active ? 'disabled' : ''}>Avvia</button>
-                        <button type="button" class="ghost" data-plan-del="${s.id}" aria-label="Elimina">✕</button>
-                      </div>
-                    </div>
-                  `
-                })
-                .join('')}
+        overdue.length
+          ? `<div class="ses-overdue-box">
+              <div class="home-ov-head">
+                <h3 class="st-warn">Scadute</h3>
+              </div>
+              <div class="ses-items-grid">
+                ${overdue.map((s) => renderPlannedItemHTML(s, state, true)).join('')}
+              </div>
             </div>`
-          : '<p class="muted st-empty">Nessuna sessione programmata.</p>'
+          : ''
+      }
+      ${
+        upcoming.length
+          ? `<div class="ses-items-grid">
+              ${upcoming.map((s) => renderPlannedItemHTML(s, state, false)).join('')}
+            </div>`
+          : overdue.length
+            ? ''
+            : '<p class="muted st-empty">Nessuna sessione programmata.</p>'
       }
 
       <form id="ses-plan-form" class="ses-plan-form">
         <select name="subject_id" aria-label="Materia">${subjOptions}</select>
-        <input type="date" name="planned_date" value="${todayISO()}" aria-label="Data" />
+        <input type="date" name="planned_date" value="${today}" aria-label="Data" />
         <input type="time" name="planned_start" aria-label="Ora inizio" />
         <input type="time" name="planned_end" aria-label="Ora fine" />
         <input type="text" name="notes" placeholder="Obiettivo / nota (facoltativo)" aria-label="Obiettivo o nota della sessione" />
@@ -956,6 +989,32 @@ function draw(status, heroStats, body, state) {
       draw(status, heroStats, body, state)
     }
   })
+
+  const updatePlannedSession = async (btn, id, patch) => {
+    if (btn.disabled) return
+    btn.closest('.row')?.querySelectorAll('button').forEach((b) => (b.disabled = true))
+    try {
+      await updateStudySession(id, patch)
+      state.error = ''
+      await reloadData(state)
+      draw(status, heroStats, body, state)
+    } catch (err) {
+      state.error = 'Errore: ' + err.message
+      draw(status, heroStats, body, state)
+    }
+  }
+
+  body.querySelectorAll('[data-plan-today]').forEach((btn) =>
+    btn.addEventListener('click', () =>
+      updatePlannedSession(btn, btn.dataset.planToday, { planned_date: todayISO() })
+    )
+  )
+
+  body.querySelectorAll('[data-plan-cancel]').forEach((btn) =>
+    btn.addEventListener('click', () =>
+      updatePlannedSession(btn, btn.dataset.planCancel, { status: 'cancelled' })
+    )
+  )
 
   body.querySelectorAll('[data-plan-start]').forEach((btn) =>
     btn.addEventListener('click', () => {

@@ -1599,9 +1599,19 @@ textarea {
 .ses-inline-field { display: flex; flex-direction: column; gap: 4px; flex: 1 1 120px; }
 .ses-inline-field input { flex: none; padding: 8px 10px; }
 
+.ses-head-badges { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ses-overdue-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--card);
+}
 .ses-items-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
   gap: 8px;
 }
 .ses-item {
@@ -1616,7 +1626,8 @@ textarea {
   border-left: 4px solid var(--c, var(--home-accent));
   border-radius: 12px;
 }
-.ses-item-main { display: flex; flex-direction: column; gap: 2px; flex: 1 1 180px; min-width: 0; }
+.ses-item-main { display: flex; flex-direction: column; gap: 2px; flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
+.ses-item-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .ses-item-main strong { font-size: 0.9rem; }
 .ses-item .row { gap: 6px; }
 .ses-item button { padding: 7px 11px; font-size: 0.82rem; }
