@@ -204,6 +204,8 @@ export async function renderSessions(root) {
       dismissed: new Set(),
       active: loadActiveTimer(),
       guidedSubjectId: '',
+      guidedPicker: createPickerState(),
+      summaryPicker: null,
       plannedSubjectId: '',
       error: '',
       tickTimer: null,
@@ -217,8 +219,13 @@ export async function renderSessions(root) {
       const active = await pullTimer(() => state.active).catch(() => undefined)
       if (active === undefined || !body.isConnected) return
       const ended = state.active && !active
+      const summaryChanged =
+        state.active?.status !== active?.status ||
+        state.active?.subjectId !== active?.subjectId ||
+        state.active?.startedAt !== active?.startedAt
       state.active = active
       storeActiveTimer(active)
+      if (!active || active.status !== 'summary' || summaryChanged) state.summaryPicker = null
       if (ended) await reloadData(state).catch(() => null)
       draw(status, heroStats, body, state)
     }
@@ -317,9 +324,273 @@ function startTimerState({ plannedId = null, mode = 'guided', subjectId = null, 
   return active
 }
 
-// Argomenti di una materia nello stesso ordine del Programma, con il livello di rientro
+// Argomenti di una materia nello stesso ordine del Programma, con albero e livello di rientro
+function subjectTopicTree(state, subjectId) {
+  const roots = buildTree(state.items.filter((i) => i.subject_id === subjectId))
+  return { roots, topics: flattenTree(roots) }
+}
+
 function subjectTopics(state, subjectId) {
-  return flattenTree(buildTree(state.items.filter((i) => i.subject_id === subjectId)))
+  return subjectTopicTree(state, subjectId).topics
+}
+
+function createPickerState(open = false) {
+  return { open, query: '', collapsed: new Set() }
+}
+
+// Normalizza testo per la ricerca senza distinzione di maiuscole o accenti
+function normalizeSearch(text) {
+  return String(text || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+}
+
+function formatTopicCount(selectedCount, totalCount) {
+  if (selectedCount > 0) {
+    return `${selectedCount} scelt${selectedCount === 1 ? 'o' : 'i'} su ${totalCount}`
+  }
+  return `${totalCount} argoment${totalCount === 1 ? 'o' : 'i'}`
+}
+
+// Calcola gli ID visibili nell'elenco senza rimuovere nodi dal DOM
+function computeVisibleTopicIds(roots, normQuery, collapsed) {
+  const visible = new Set()
+  const walk = (list, ancestorCollapsed, ancestorMatched) => {
+    let anyMatched = false
+    for (const node of list) {
+      const selfMatch = !normQuery || normalizeSearch(node.title).includes(normQuery)
+      if (normQuery) {
+        // Durante la ricerca ignora i capitoli chiusi per mostrare sempre i risultati e i loro capitoli
+        const childMatched = walk(node.children, false, ancestorMatched || selfMatch)
+        if (ancestorMatched || selfMatch || childMatched) {
+          visible.add(node.id)
+          anyMatched = true
+        }
+      } else {
+        if (!ancestorCollapsed) visible.add(node.id)
+        walk(node.children, ancestorCollapsed || collapsed.has(node.id), false)
+      }
+    }
+    return anyMatched
+  }
+  walk(roots, false, false)
+  return visible
+}
+
+function renderPickedTagsHTML(items) {
+  return items
+    .map(
+      (it) => `
+      <span class="ses-picked-tag">
+        <span>${esc(it.title)}</span>
+        <button type="button" class="ses-picked-x" data-topic-remove="${esc(it.id)}" aria-label="Togli ${esc(it.title)}">×</button>
+      </span>`
+    )
+    .join('')
+}
+
+function renderTopicPickerHTML({ idPrefix, roots, topics, selectedIds, subjectColor, picker, showRatings, hint }) {
+  if (!topics.length) return ''
+
+  const selectedSet = new Set(selectedIds || [])
+  const selectedItems = topics.filter(({ item }) => selectedSet.has(item.id)).map(({ item }) => item)
+  const groupIds = topics.filter(({ item }) => item.children.length > 0).map(({ item }) => item.id)
+  const hasGroups = groupIds.length > 0
+  const normQuery = normalizeSearch(picker.query)
+  const visibleIds = computeVisibleTopicIds(roots, normQuery, picker.collapsed)
+  const allCollapsed = hasGroups && groupIds.every((id) => picker.collapsed.has(id))
+
+  return `
+    <div class="ses-picker" data-topic-picker="${idPrefix}" style="--c:${esc(subjectColor || 'var(--home-accent)')}">
+      <div class="ses-picker-head">
+        <div class="ses-picker-title">
+          <span class="ses-picker-label">Argomenti</span>
+          <span class="badge ses-picker-count${selectedItems.length ? ' has-selection' : ''}" data-picker-count>${formatTopicCount(selectedItems.length, topics.length)}</span>
+        </div>
+        <button type="button" class="ghost ses-picker-toggle" data-picker-toggle aria-expanded="${picker.open ? 'true' : 'false'}">${picker.open ? 'Chiudi ▴' : 'Scegli ▾'}</button>
+      </div>
+      <div class="ses-picker-tags" data-picker-tags ${selectedItems.length ? '' : 'hidden'}>
+        ${renderPickedTagsHTML(selectedItems)}
+      </div>
+      <div class="ses-picker-panel" data-picker-panel ${picker.open ? '' : 'hidden'}>
+        ${hint ? `<span class="muted ses-picker-hint">${esc(hint)}</span>` : ''}
+        <div class="ses-picker-tools">
+          <input type="search" class="ses-picker-search" data-picker-search placeholder="Cerca argomento…" aria-label="Cerca argomento" value="${esc(picker.query)}" />
+          <div class="ses-picker-actions">
+            ${
+              hasGroups
+                ? `<button type="button" class="ghost ses-picker-action" data-picker-collapse-all ${normQuery ? 'disabled' : ''}>${allCollapsed ? 'Espandi tutto' : 'Comprimi tutto'}</button>`
+                : ''
+            }
+            <button type="button" class="ghost ses-picker-action" data-picker-clear ${selectedItems.length ? '' : 'disabled'}>Togli tutte le spunte</button>
+          </div>
+        </div>
+        <div class="ses-topics" data-picker-list>
+          ${topics
+            .map(({ item: it, depth }) => {
+              const isGroup = it.children.length > 0
+              const isCollapsed = !normQuery && isGroup && picker.collapsed.has(it.id)
+              const isHidden = !visibleIds.has(it.id)
+              const isChecked = selectedSet.has(it.id)
+              return `
+                <div class="ses-topic-row${isGroup ? ' is-group' : ''}" style="--depth:${depth}" data-topic-row="${esc(it.id)}" ${isHidden ? 'hidden' : ''}>
+                  ${
+                    hasGroups
+                      ? isGroup
+                        ? `<button type="button" class="ghost ses-topic-toggle" data-topic-toggle="${esc(it.id)}" aria-expanded="${!isCollapsed}" aria-label="${isCollapsed ? 'Apri' : 'Chiudi'} ${esc(it.title)}" ${normQuery ? 'disabled' : ''}>${isCollapsed ? '▸' : '▾'}</button>`
+                        : '<span class="ses-topic-spacer" aria-hidden="true"></span>'
+                      : ''
+                  }
+                  <label class="ses-topic${isGroup ? ' ses-topic-group' : ''}">
+                    <input type="checkbox" name="item_id" value="${esc(it.id)}" ${showRatings ? `data-parent="${esc(it.parent_id || '')}"` : ''} ${isChecked ? 'checked' : ''} />
+                    <span>${esc(it.title)}</span>
+                    ${
+                      showRatings && !isGroup
+                        ? `<select class="ses-chip-rate" data-item-rating="${esc(it.id)}" aria-label="Voto per ${esc(it.title)}">
+                             <option value="">—</option>
+                             ${[1, 2, 3, 4, 5].map((n) => `<option value="${n}">${n}</option>`).join('')}
+                           </select>`
+                        : ''
+                    }
+                  </label>
+                </div>
+              `
+            })
+            .join('')}
+        </div>
+        <p class="muted ses-picker-empty" data-picker-empty ${visibleIds.size ? 'hidden' : ''}>Nessun argomento trovato.</p>
+      </div>
+    </div>
+  `
+}
+
+function guardSearchEnterSubmit(form) {
+  if (!form) return () => false
+  let allowSubmit = false
+  form.addEventListener('pointerdown', (e) => {
+    allowSubmit = Boolean(e.target.closest('[type="submit"]'))
+  })
+  form.addEventListener('focusin', (e) => {
+    if (e.target.matches('[data-picker-search]')) allowSubmit = false
+  })
+  form.addEventListener('input', (e) => {
+    if (e.target.matches('[data-picker-search]')) allowSubmit = false
+  })
+  return () => {
+    const blocked = Boolean(document.activeElement?.matches('[data-picker-search]')) && !allowSubmit
+    allowSubmit = false
+    return blocked
+  }
+}
+
+function bindTopicPicker({ pickerEl, roots, topics, picker }) {
+  if (!pickerEl) return null
+
+  const toggleBtn = pickerEl.querySelector('[data-picker-toggle]')
+  const countEl = pickerEl.querySelector('[data-picker-count]')
+  const tagsEl = pickerEl.querySelector('[data-picker-tags]')
+  const panelEl = pickerEl.querySelector('[data-picker-panel]')
+  const searchEl = pickerEl.querySelector('[data-picker-search]')
+  const collapseAllBtn = pickerEl.querySelector('[data-picker-collapse-all]')
+  const clearBtn = pickerEl.querySelector('[data-picker-clear]')
+  const emptyEl = pickerEl.querySelector('[data-picker-empty]')
+  const rowsById = new Map(
+    [...pickerEl.querySelectorAll('[data-topic-row]')].map((el) => [el.dataset.topicRow, el])
+  )
+  const toggleById = new Map(
+    [...pickerEl.querySelectorAll('[data-topic-toggle]')].map((el) => [el.dataset.topicToggle, el])
+  )
+  const boxes = [...pickerEl.querySelectorAll('input[name="item_id"]')]
+  const itemById = new Map(topics.map(({ item }) => [item.id, item]))
+  const groupIds = topics.filter(({ item }) => item.children.length > 0).map(({ item }) => item.id)
+
+  const syncSelection = () => {
+    const selectedItems = boxes.filter((b) => b.checked).map((b) => itemById.get(b.value)).filter(Boolean)
+    countEl.textContent = formatTopicCount(selectedItems.length, topics.length)
+    countEl.classList.toggle('has-selection', selectedItems.length > 0)
+    tagsEl.innerHTML = renderPickedTagsHTML(selectedItems)
+    tagsEl.hidden = selectedItems.length === 0
+    clearBtn.disabled = selectedItems.length === 0
+  }
+
+  const syncTreeVisibility = () => {
+    const normQuery = normalizeSearch(picker.query)
+    const visibleIds = computeVisibleTopicIds(roots, normQuery, picker.collapsed)
+    for (const [id, row] of rowsById) {
+      row.hidden = !visibleIds.has(id)
+    }
+    for (const [id, btn] of toggleById) {
+      const isCollapsed = !normQuery && picker.collapsed.has(id)
+      const title = itemById.get(id)?.title || ''
+      btn.textContent = isCollapsed ? '▸' : '▾'
+      btn.setAttribute('aria-expanded', String(!isCollapsed))
+      btn.setAttribute('aria-label', `${isCollapsed ? 'Apri' : 'Chiudi'} ${title}`)
+      btn.disabled = Boolean(normQuery)
+    }
+    if (collapseAllBtn) {
+      const allCollapsed = groupIds.length > 0 && groupIds.every((id) => picker.collapsed.has(id))
+      collapseAllBtn.textContent = allCollapsed ? 'Espandi tutto' : 'Comprimi tutto'
+      collapseAllBtn.disabled = Boolean(normQuery)
+    }
+    emptyEl.hidden = visibleIds.size > 0
+  }
+
+  toggleBtn.addEventListener('click', () => {
+    picker.open = !picker.open
+    panelEl.hidden = !picker.open
+    toggleBtn.textContent = picker.open ? 'Chiudi ▴' : 'Scegli ▾'
+    toggleBtn.setAttribute('aria-expanded', String(picker.open))
+  })
+
+  const blockEnterSubmit = (e) => {
+    if (e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter' || e.keyCode === 13 || e.which === 13) {
+      e.preventDefault()
+      e.stopPropagation()
+    }
+  }
+  searchEl.addEventListener('keydown', blockEnterSubmit)
+  searchEl.addEventListener('keypress', blockEnterSubmit)
+
+  searchEl.addEventListener('input', () => {
+    picker.query = searchEl.value
+    syncTreeVisibility()
+  })
+
+  pickerEl.addEventListener('click', (e) => {
+    const removeBtn = e.target.closest('[data-topic-remove]')
+    if (removeBtn) {
+      const cb = boxes.find((b) => b.value === removeBtn.dataset.topicRemove)
+      if (cb && cb.checked) {
+        cb.checked = false
+        cb.dispatchEvent(new Event('change', { bubbles: true }))
+      }
+      return
+    }
+    const groupBtn = e.target.closest('[data-topic-toggle]')
+    if (groupBtn && !normalizeSearch(picker.query)) {
+      const id = groupBtn.dataset.topicToggle
+      if (picker.collapsed.has(id)) picker.collapsed.delete(id)
+      else picker.collapsed.add(id)
+      syncTreeVisibility()
+    }
+  })
+
+  collapseAllBtn?.addEventListener('click', () => {
+    if (normalizeSearch(picker.query)) return
+    const allCollapsed = groupIds.length > 0 && groupIds.every((id) => picker.collapsed.has(id))
+    if (allCollapsed) picker.collapsed.clear()
+    else groupIds.forEach((id) => picker.collapsed.add(id))
+    syncTreeVisibility()
+  })
+
+  clearBtn.addEventListener('click', () => {
+    for (const b of boxes) b.checked = false
+    syncSelection()
+  })
+
+  return { syncSelection }
 }
 
 function renderActiveSectionHTML(state) {
@@ -332,7 +603,8 @@ function renderActiveSectionHTML(state) {
           `<option value="${s.id}" ${s.id === state.guidedSubjectId ? 'selected' : ''}>${esc(s.name)}</option>`
       ),
     ].join('')
-    const topics = subjectTopics(state, state.guidedSubjectId)
+    const guidedSubj = state.subjects.find((s) => s.id === state.guidedSubjectId)
+    const { roots, topics } = subjectTopicTree(state, state.guidedSubjectId)
 
     return `
       <section class="card ses-panel ses-start-card">
@@ -342,25 +614,16 @@ function renderActiveSectionHTML(state) {
         </div>
         <form id="ses-guided-form" class="stack ses-guided-form">
           <select name="subject_id" id="ses-guided-subject" aria-label="Materia">${subjOptions}</select>
-          ${
-            topics.length
-              ? `<div class="ses-checklist">
-                   <span class="muted">Argomenti da trattare (facoltativo):</span>
-                   <div class="ses-topics">
-                     ${topics
-                       .map(
-                         ({ item: it, depth }) => `
-                       <label class="ses-topic${it.children.length ? ' ses-topic-group' : ''}" style="--depth:${depth}">
-                         <input type="checkbox" name="item_id" value="${it.id}" />
-                         <span>${esc(it.title)}</span>
-                       </label>
-                     `
-                       )
-                       .join('')}
-                   </div>
-                 </div>`
-              : ''
-          }
+          ${renderTopicPickerHTML({
+            idPrefix: 'guided',
+            roots,
+            topics,
+            selectedIds: [],
+            subjectColor: guidedSubj?.color,
+            picker: state.guidedPicker,
+            showRatings: false,
+            hint: 'Argomenti da trattare (facoltativo):',
+          })}
           <div class="ses-checklist">
             <span class="muted">Attività previste (facoltativo):</span>
             <div class="ses-chips">
@@ -416,7 +679,13 @@ function renderActiveSectionHTML(state) {
   // active.status === 'summary'
   const computedMins = Math.max(1, Math.round(elapsedMs(active) / 60000))
   const subjId = active.subjectId || ''
-  const topics = subjectTopics(state, subjId)
+  const { roots, topics } = subjectTopicTree(state, subjId)
+  const selectedIds = active.itemIds || []
+  if (!state.summaryPicker) {
+    const topicIds = new Set(topics.map(({ item }) => item.id))
+    const hasPreselected = selectedIds.some((id) => topicIds.has(id))
+    state.summaryPicker = createPickerState(hasPreselected)
+  }
 
   return `
     <section class="card ses-summary-card">
@@ -446,34 +715,16 @@ function renderActiveSectionHTML(state) {
         </div>
 
         <div id="ses-sum-items-wrap">
-          ${
-            topics.length
-              ? `<div class="ses-checklist">
-                   <span class="muted">Argomenti trattati e voto di quanto ti sono venuti bene:</span>
-                   <div class="ses-topics">
-                     ${topics
-                       .map(({ item: it, depth }) => {
-                         const isGroup = it.children.length > 0
-                         return `
-                       <label class="ses-topic${isGroup ? ' ses-topic-group' : ''}" style="--depth:${depth}">
-                         <input type="checkbox" name="item_id" value="${it.id}" data-parent="${it.parent_id || ''}" ${(active.itemIds || []).includes(it.id) ? 'checked' : ''} />
-                         <span>${esc(it.title)}</span>
-                         ${
-                           isGroup
-                             ? ''
-                             : `<select class="ses-chip-rate" data-item-rating="${it.id}" aria-label="Voto per ${esc(it.title)}">
-                                  <option value="">—</option>
-                                  ${[1, 2, 3, 4, 5].map((n) => `<option value="${n}">${n}</option>`).join('')}
-                                </select>`
-                         }
-                       </label>
-                     `
-                       })
-                       .join('')}
-                   </div>
-                 </div>`
-              : ''
-          }
+          ${renderTopicPickerHTML({
+            idPrefix: 'summary',
+            roots,
+            topics,
+            selectedIds,
+            subjectColor: subj?.color,
+            picker: state.summaryPicker,
+            showRatings: true,
+            hint: 'Argomenti trattati e voto di quanto ti sono venuti bene:',
+          })}
         </div>
 
         <div class="ses-checklist">
@@ -756,20 +1007,39 @@ function draw(status, heroStats, body, state) {
   if (guidedSubject) {
     guidedSubject.addEventListener('change', () => {
       state.guidedSubjectId = guidedSubject.value
+      state.guidedPicker = createPickerState()
       draw(status, heroStats, body, state)
     })
   }
 
+  const guidedTree = subjectTopicTree(state, state.guidedSubjectId)
+  const guidedPickerAPI = bindTopicPicker({
+    pickerEl: body.querySelector('[data-topic-picker="guided"]'),
+    roots: guidedTree.roots,
+    topics: guidedTree.topics,
+    picker: state.guidedPicker,
+  })
+  const guidedForm = body.querySelector('#ses-guided-form')
+  const isGuidedSearchBlocked = guardSearchEnterSubmit(guidedForm)
+  guidedForm?.addEventListener('change', (e) => {
+    if (e.target.name === 'item_id') guidedPickerAPI?.syncSelection()
+  })
+
   body.querySelector('#ses-start-free')?.addEventListener('click', () => {
+    state.guidedPicker = createPickerState()
+    state.summaryPicker = null
     state.active = startTimerState({ mode: 'free', subjectId: null })
     draw(status, heroStats, body, state)
   })
 
-  body.querySelector('#ses-guided-form')?.addEventListener('submit', (e) => {
+  guidedForm?.addEventListener('submit', (e) => {
     e.preventDefault()
+    if (isGuidedSearchBlocked()) return
     const f = e.target
     const itemIds = [...f.querySelectorAll('[name="item_id"]:checked')].map((x) => x.value)
     const activityTypes = [...f.querySelectorAll('[name="activity_type"]:checked')].map((x) => x.value)
+    state.guidedPicker = createPickerState()
+    state.summaryPicker = null
     state.active = startTimerState({
       mode: 'guided',
       subjectId: f.subject_id.value || null,
@@ -801,6 +1071,7 @@ function draw(status, heroStats, body, state) {
     const last = segs[segs.length - 1]
     if (last && !last.end) last.end = Date.now()
     state.active.status = 'summary'
+    state.summaryPicker = null
     saveActiveTimer(state.active)
     draw(status, heroStats, body, state)
   })
@@ -808,6 +1079,7 @@ function draw(status, heroStats, body, state) {
   body.querySelector('#ses-cancel')?.addEventListener('click', async () => {
     if (!await askConfirm('Annullare la sessione in corso?')) return
     state.active = null
+    state.summaryPicker = null
     saveActiveTimer(null)
     draw(status, heroStats, body, state)
   })
@@ -818,6 +1090,7 @@ function draw(status, heroStats, body, state) {
     sumSubject.addEventListener('change', () => {
       state.active.subjectId = sumSubject.value || null
       state.active.itemIds = []
+      state.summaryPicker = null
       saveActiveTimer(state.active)
       draw(status, heroStats, body, state)
     })
@@ -826,6 +1099,7 @@ function draw(status, heroStats, body, state) {
   body.querySelector('#ses-back-timer')?.addEventListener('click', () => {
     state.active.segments.push({ start: Date.now(), end: null })
     state.active.status = 'running'
+    state.summaryPicker = null
     saveActiveTimer(state.active)
     draw(status, heroStats, body, state)
   })
@@ -833,12 +1107,26 @@ function draw(status, heroStats, body, state) {
   body.querySelector('#ses-discard')?.addEventListener('click', async () => {
     if (!await askConfirm('Scartare la sessione senza salvarla?')) return
     state.active = null
+    state.summaryPicker = null
     saveActiveTimer(null)
     draw(status, heroStats, body, state)
   })
 
+  const summaryTree = state.active?.status === 'summary'
+    ? subjectTopicTree(state, state.active.subjectId || '')
+    : { roots: [], topics: [] }
+  const summaryPickerAPI = state.active?.status === 'summary'
+    ? bindTopicPicker({
+        pickerEl: body.querySelector('[data-topic-picker="summary"]'),
+        roots: summaryTree.roots,
+        topics: summaryTree.topics,
+        picker: state.summaryPicker,
+      })
+    : null
+
   // Riepilogo: spuntare un capitolo spunta (o toglie) anche i suoi sottoargomenti
   const summaryForm = body.querySelector('#ses-summary-form')
+  const isSummarySearchBlocked = guardSearchEnterSubmit(summaryForm)
   summaryForm?.addEventListener('change', (e) => {
     const t = e.target
     if (t.name === 'item_id') {
@@ -851,6 +1139,7 @@ function draw(status, heroStats, body, state) {
         }
       }
       mark(t.value)
+      summaryPickerAPI?.syncSelection()
     } else if (t.id === 'ses-sum-rating') {
       // Il voto della sessione fa da valore di partenza per i voti non toccati a mano
       summaryForm.querySelectorAll('[data-item-rating]').forEach((sel) => {
@@ -863,6 +1152,7 @@ function draw(status, heroStats, body, state) {
 
   summaryForm?.addEventListener('submit', async (e) => {
     e.preventDefault()
+    if (isSummarySearchBlocked()) return
     const f = e.target
     // Il salvataggio fa diverse chiamate: il pulsante resta bloccato finché la pagina non si ridisegna
     f.querySelectorAll('[type="submit"]').forEach((b) => (b.disabled = true))
@@ -901,6 +1191,7 @@ function draw(status, heroStats, body, state) {
         }
       }
       state.active = null
+      state.summaryPicker = null
       saveActiveTimer(null)
       state.error = ''
       await reloadData(state)
@@ -925,6 +1216,8 @@ function draw(status, heroStats, body, state) {
     btn.addEventListener('click', () => {
       const s = sugByKey.get(btn.dataset.sugStart)
       if (!s) return
+      state.guidedPicker = createPickerState()
+      state.summaryPicker = null
       state.active = startTimerState({
         mode: 'guided',
         subjectId: s.subjectId,
@@ -1020,6 +1313,8 @@ function draw(status, heroStats, body, state) {
     btn.addEventListener('click', () => {
       const s = state.sessions.find((x) => x.id === btn.dataset.planStart)
       if (!s) return
+      state.guidedPicker = createPickerState()
+      state.summaryPicker = null
       state.active = startTimerState({
         plannedId: s.id,
         mode: s.mode || 'guided',
