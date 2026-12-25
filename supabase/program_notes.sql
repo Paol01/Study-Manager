@@ -23,6 +23,6 @@ alter table public.program_notes enable row level security;
 
 create policy "note proprie" on public.program_notes
   for all to authenticated
-  using (user_id = auth.uid()) with check (user_id = auth.uid());
+  using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
 
 grant select, insert, update, delete on public.program_notes to authenticated;
