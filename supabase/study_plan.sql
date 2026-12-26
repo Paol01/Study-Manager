@@ -59,3 +59,11 @@ grant select, insert, update, delete on public.plan_notes, public.plan_days to a
 -- ripristino di un backup inserisce gli esami prima degli appelli.
 alter table public.exams add column if not exists plan_excluded boolean not null default false;
 alter table public.exams add column if not exists plan_appointment_id uuid;
+
+-- Livello letto dal Programma l'ultima volta (solo teoria): il piano cambia livello quando cambia.
+alter table public.plan_notes add column if not exists program_level smallint;
+-- Voto di una simulazione: { score, max, weak: [id delle note di teoria andate male], day }.
+alter table public.plan_notes add column if not exists result jsonb;
+-- Bozza dei giorni successivi, riscritta a ogni calcolo: la leggono i widget. Quando si apre il
+-- sito il piano del giorno si fissa e draft diventa false.
+alter table public.plan_days add column if not exists draft boolean not null default false;

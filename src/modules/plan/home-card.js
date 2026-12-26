@@ -1,0 +1,90 @@
+import { getPlanDay, listPlanNotes, listProgramNotes } from '../../services/database.js'
+import { showAlert } from '../../utils/confirm.js'
+import { shiftISO, todayISO } from '../../utils/daily.js'
+import { esc } from '../../utils/html.js'
+import { KINDS, planExams } from '../../utils/plan.js'
+import { clock, itemsMinutes, itemTitle } from './format.js'
+import { formatHours } from '../timetable/format.js'
+import { computeRest, openPlan, setItemDone } from './state.js'
+
+// Riquadro «Piano di oggi» della Home: si carica dopo il resto e, se qualcosa non va, resta nascosto.
+// home: { exams, subjects, items, schedule } già caricati dalla Home.
+export async function renderPlanCard(el, home) {
+  const today = todayISO()
+  if (!planExams(home.exams, today).length) return
+  try {
+    const [notes, planDay] = await Promise.all([listPlanNotes(), getPlanDay(today)])
+    if (!notes.length) return
+    const programNotes = await listProgramNotes([...new Set(notes.map((n) => n.subject_id))])
+    const state = await openPlan({
+      today,
+      notes,
+      exams: home.exams,
+      subjects: new Map(home.subjects.map((s) => [s.id, s])),
+      schedule: home.schedule,
+      items: home.items,
+      programNotes,
+      planDay,
+    })
+    if (el.isConnected) draw(el, state)
+  } catch (err) {
+    console.warn('Piano di oggi non caricato:', err.message)
+  }
+}
+
+function draw(el, state) {
+  const items = state.planDay?.items || []
+  const next = state.rest.days.find((d) => d.items.length)
+  if (!items.length && !next) return
+  el.hidden = false
+  el.innerHTML = `
+    <div class="home-ov-head">
+      <h3>Piano di oggi</h3>
+      <div class="bento-daily-meta">
+        ${items.length ? `<span class="badge">${formatHours(itemsMinutes(items.filter((i) => i.done)))} di ${formatHours(itemsMinutes(items))}</span>` : ''}
+        <a class="home-ov-link" href="#piano">Apri ›</a>
+      </div>
+    </div>
+    ${
+      items.length
+        ? `<ul class="home-plan-list">${items.map((i) => rowHTML(state, i)).join('')}</ul>`
+        : `<p class="muted home-ov-empty">Oggi non c’è niente nel piano. ${nextText(state, next)}</p>`
+    }
+  `
+  el.querySelectorAll('[data-plan-done]').forEach((box) =>
+    box.addEventListener('change', async () => {
+      // Un salvataggio alla volta
+      el.querySelectorAll('[data-plan-done]').forEach((b) => (b.disabled = true))
+      try {
+        await setItemDone(state, box.dataset.planDone, box.checked)
+        computeRest(state)
+      } catch (err) {
+        showAlert('Errore: ' + err.message)
+      }
+      if (el.isConnected) draw(el, state)
+    })
+  )
+}
+
+function rowHTML(state, item) {
+  const subject = state.subjects.get(item.subject_id) || { name: 'Materia', color: '#888' }
+  const kind = item.type === 'finale' || item.type === 'ripasso' ? '' : ` · ${KINDS[item.type]}`
+  const title = itemTitle(state.notes, item)
+  const time = `${clock(item.start)}–${clock(item.end)}`
+  return `
+    <li class="home-plan-item${item.done ? ' done' : ''}" style="--subj:${esc(subject.color || '#888')}">
+      <label>
+        <input type="checkbox" data-plan-done="${item.id}" ${item.done ? 'checked' : ''} />
+        <span class="home-plan-time">${time}</span>
+        <span class="home-plan-main"><strong>${esc(title)}</strong><small class="muted">${esc(subject.name)}${kind}</small></span>
+      </label>
+    </li>`
+}
+
+function nextText(state, next) {
+  const day =
+    next.day === shiftISO(state.today, 1)
+      ? 'Domani'
+      : new Date(next.day + 'T12:00:00').toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' })
+  return `${day[0].toUpperCase()}${day.slice(1)}: ${formatHours(itemsMinutes(next.items))} di studio, dalle ${clock(next.items[0].start)}.`
+}

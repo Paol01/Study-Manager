@@ -36,6 +36,7 @@ import {
   splitInlineList,
 } from '../../utils/annotations.js'
 import { renderCalendar } from '../calendar/calendar.js'
+import { renderPlanCard } from '../plan/home-card.js'
 import { parsePeriod } from '../calendar/periods.js'
 import { applyTheme, getSavedTheme } from '../../utils/theme.js'
 import { askConfirm, showAlert } from '../../utils/confirm.js'
@@ -101,6 +102,8 @@ export async function renderHome(root, session) {
           <div id="home-notice" class="home-notice" hidden></div>
         </section>
 
+        <section class="card home-plan" id="home-plan" hidden></section>
+
         <div class="bento-main-split">
           <div class="bento-col bento-col-left">
             <section class="card bento-calendar">
@@ -147,9 +150,11 @@ export async function renderHome(root, session) {
     calCtrl: null,
   }
 
-  await loadAll(root, state)
+  if (!(await loadAll(root, state))) return
+  await renderPlanCard(root.querySelector('#home-plan'), state)
 }
 
+// true quando gli esami e l'Orario, da cui dipende il piano, sono caricati
 async function loadAll(root, state) {
   const userId = state.session.user.id
   // se una lista non si carica la pagina resta usabile, ma lo segnaliamo invece di mostrarla vuota
@@ -189,7 +194,7 @@ async function loadAll(root, state) {
     soft(listDailyActivityLogs(), []),
   ])
 
-  if (!root.querySelector('#calendar')) return
+  if (!root.querySelector('#calendar')) return false
 
   if (profile?.display_name) {
     root.querySelector('#user-name').textContent = profile.display_name
@@ -245,6 +250,7 @@ async function loadAll(root, state) {
   }
 
   renderDayDetail(root, state)
+  return !failed
 }
 
 const BACKUP_KEY = 'sm-last-backup'

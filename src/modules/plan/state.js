@@ -1,0 +1,153 @@
+import {
+  fixPlanDay,
+  savePlanDrafts,
+  updateItem,
+  updatePlanDay,
+  updatePlanNote,
+  updatePlanNotes,
+} from '../../services/database.js'
+import { shiftISO, todayISO } from '../../utils/daily.js'
+import { afterItems, buildPlan, planExams, planWithMoreTime, progressPatch, weakPatches } from '../../utils/plan.js'
+import { itemsToMark, levelFromProgram, levelPatch, programLinks } from '../../utils/plan-program.js'
+
+// Stato del piano e salvataggi: li usano la pagina Piano e il riquadro della Home
+
+// Studio in più al giorno provato nel riepilogo quando non entra tutto
+const EXTRA_MINUTES = [60, 120]
+// Giorni successivi salvati come bozza: li leggono i widget prima che si apra il sito
+const DRAFT_DAYS = 7
+
+export const nowMinutes = () => {
+  const d = new Date()
+  return Math.ceil((d.getHours() * 60 + d.getMinutes()) / 5) * 5
+}
+
+// data: { today, notes, exams, subjects (Map), schedule, items, programNotes, planDay }.
+// La prima volta che si apre il sito il piano di oggi si fissa: poi cambia solo a richiesta.
+export async function openPlan({ items, programNotes, planDay, ...data }) {
+  const state = {
+    ...data,
+    links: programLinks(data.notes, items, programNotes),
+    planDay: planDay?.draft ? null : planDay,
+    rest: null,
+    moreTime: [],
+  }
+  await syncLevels(state)
+  if (!state.planDay) {
+    // Una bozza può essere già stata seguita dal widget: si tiene la giornata intera
+    const planned = todayItems(state, [], planDay?.items.length ? 0 : nowMinutes())
+    if (planned.length) state.planDay = await fixPlanDay(state.today, planned)
+  }
+  computeRest(state)
+  return state
+}
+
+const patchNotes = async (state, ids, patch) => {
+  await updatePlanNotes(ids, patch)
+  for (const note of state.notes) if (ids.includes(note.id)) Object.assign(note, patch)
+}
+
+// Porta nel piano i livelli di teoria cambiati nel Programma
+async function syncLevels(state) {
+  const groups = new Map()
+  for (const note of state.notes) {
+    const patch = levelPatch(note, levelFromProgram(state.links.get(note.id)))
+    if (!patch) continue
+    const key = JSON.stringify(patch)
+    groups.set(key, { patch, ids: [...(groups.get(key)?.ids || []), note.id] })
+  }
+  for (const { ids, patch } of groups.values()) await patchNotes(state, ids, patch)
+}
+
+// Voci di oggi da `from` (minuti) in poi; quelle già fatte restano dove sono
+function todayItems(state, done, from) {
+  const plan = buildPlan({
+    notes: state.notes,
+    exams: planExams(state.exams, state.today),
+    blocksOn: state.schedule.blocksOn,
+    from: state.today,
+    fromMinutes: Math.max(from, ...done.map((i) => i.end)),
+  })
+  const items = plan.days[0]?.items || []
+  return [...done, ...items.map((i) => ({ ...i, id: crypto.randomUUID(), done: false }))]
+}
+
+// Rifà il piano di oggi da adesso, tenendo le voci già fatte
+export async function recomputeToday(state) {
+  const next = todayItems(state, (state.planDay?.items || []).filter((i) => i.done), nowMinutes())
+  if (state.planDay) state.planDay = await updatePlanDay(state.planDay.id, next)
+  else if (next.length) state.planDay = await fixPlanDay(state.today, next)
+}
+
+export function computeRest(state) {
+  const items = state.planDay?.items || []
+  const options = {
+    notes: afterItems(state.notes, items, state.today),
+    exams: planExams(state.exams, state.today),
+    blocksOn: state.schedule.blocksOn,
+    from: shiftISO(state.today, 1),
+  }
+  state.rest = buildPlan(options)
+  // Se non entra tutto, dice quanto servirebbe studiare in più
+  state.moreTime = state.rest.share < 100 ? EXTRA_MINUTES.map((m) => planWithMoreTime(options, m)) : []
+  saveDrafts(state)
+}
+
+// Le bozze servono solo ai widget: se non si salvano il sito funziona lo stesso
+function saveDrafts(state) {
+  const planned = new Map(state.rest.days.map((d) => [d.day, d.items]))
+  const rows = Array.from({ length: DRAFT_DAYS }, (_, i) => shiftISO(state.today, i + 1))
+    // Una pagina rimasta aperta dopo mezzanotte non deve toccare il piano già fissato di oggi
+    .filter((day) => day > todayISO())
+    .map((day) => ({ day, items: planned.get(day) || [], draft: true }))
+  const key = JSON.stringify(rows)
+  if (!rows.length || key === state.drafts) return
+  state.drafts = key
+  savePlanDrafts(rows).catch(() => (state.drafts = ''))
+}
+
+// Segna fatta (o annulla) una voce di oggi. Una nota di teoria finita segna come studiati anche i
+// suoi argomenti nel Programma: item.program ricorda com'erano, per poterlo annullare.
+export async function setItemDone(state, id, done) {
+  const item = state.planDay.items.find((i) => i.id === id)
+  if (!item || item.done === done) return
+  const patches = state.notes
+    .filter((n) => item.note_ids.includes(n.id))
+    .map((n) => [n, progressPatch(n, item, state.today, done)])
+  const after = state.notes.map((n) => ({ ...n, ...patches.find(([note]) => note === n)?.[1] }))
+  const marked = done && item.type === 'teoria' ? after.filter((n) => item.note_ids.includes(n.id) && n.finished_on) : []
+  const topics = [...state.links.values()].flatMap((l) => l.items)
+  const changes = done
+    ? marked.flatMap((n) => itemsToMark(n, after, state.links)).map((t) => [t, { status: 'studied', completion_pct: null }])
+    : (item.program || [])
+        .map(({ id: topicId, ...before }) => [topics.find((t) => t.id === topicId), before])
+        .filter(([t]) => t?.status === 'studied')
+  const next = { ...item, done }
+  delete next.program
+  if (done && changes.length) {
+    next.program = changes.map(([t]) => ({ id: t.id, status: t.status, completion_pct: t.completion_pct }))
+  }
+  state.planDay = await updatePlanDay(state.planDay.id, state.planDay.items.map((i) => (i === item ? next : i)))
+  for (const [note, patch] of patches) Object.assign(note, await updatePlanNote(note.id, patch))
+  if (!changes.length) return
+  for (const [topic, patch] of changes) {
+    await updateItem(topic.id, patch)
+    Object.assign(topic, patch)
+  }
+  // Il cambio viene dal piano: alla prossima apertura non va riportato sui livelli
+  for (const note of state.notes) {
+    const level = levelFromProgram(state.links.get(note.id))
+    if (level !== null && level !== note.program_level) await patchNotes(state, [note.id], { program_level: level })
+  }
+}
+
+// Voto di una simulazione. Gli argomenti andati male tornano nel piano; correggendo il voto
+// contano solo quelli aggiunti.
+export async function saveResult(state, simulation, { score, max, weak }) {
+  const before = simulation.result?.day >= simulation.finished_on ? simulation.result.weak : []
+  const notes = state.notes.filter((n) => n.subject_id === simulation.subject_id)
+  for (const { ids, patch } of weakPatches(notes, weak.filter((id) => !before.includes(id)))) {
+    await patchNotes(state, ids, patch)
+  }
+  await patchNotes(state, [simulation.id], { result: { score, max, weak, day: state.today } })
+}

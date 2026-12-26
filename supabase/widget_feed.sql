@@ -1,6 +1,7 @@
 -- Widget per telefono e Windows (applicato il 24/12/2026).
 -- Una sola riga per utente: i token dei due link segreti e il timer in corso.
 -- token: sola lettura (Esami, widget di Windows). write_token: anche le azioni (Studio, Oggi).
+-- Prima serve study_plan.sql (piano di studio).
 -- Per cambiare il link (poi vanno aggiornati i widget):
 --   update public.widget_feed set token = replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '');
 create table if not exists public.widget_feed (
@@ -102,6 +103,16 @@ returns json language sql stable security definer set search_path = '' as $$
         'log', coalesce((select json_agg(l.log_date order by l.log_date desc) from public.daily_activity_logs l
           where l.activity_id = a.id and l.is_done and l.log_date > me.today - 120), '[]'::json)) order by a.position)
       from public.daily_activities a where a.user_id = me.user_id and a.is_active), '[]'::json),
+    -- piano di studio di oggi e di domani (study_plan.sql): fissato dal sito o ancora in bozza
+    'plan', coalesce((
+      select json_agg(json_build_object('d', d.day, 's', (x.v->>'start')::int, 'e', (x.v->>'end')::int, 'k', x.v->>'type',
+        't', case x.v->>'type' when 'ripasso' then 'Ripasso' when 'finale' then 'Ripasso finale' else left(coalesce(n.title, 'Studio'), 120) end,
+        'n', s.name, 'c', s.color, 'ok', coalesce((x.v->>'done')::boolean, false)) order by d.day, (x.v->>'start')::int)
+      from public.plan_days d
+      cross join lateral jsonb_array_elements(d.items) x(v)
+      left join public.plan_notes n on n.user_id = me.user_id and n.id::text = x.v->'note_ids'->>0
+      left join public.subjects s on s.user_id = me.user_id and s.id::text = x.v->>'subject_id'
+      where d.user_id = me.user_id and d.day between me.today and me.today + 1), '[]'::json),
     'goal', coalesce((select g.daily_goal_minutes from public.settings g where g.user_id = me.user_id), 180),
     'timer', me.timer)
   from me

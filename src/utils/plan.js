@@ -143,21 +143,44 @@ export function progressPatch(note, item, day, done) {
   }
 }
 
+const RESET = { minutes_done: 0, finished_on: null }
+const isPractice = (n) => !['teoria', 'simulazione'].includes(n.kind)
+const studied = (n) => n.finished_on || n.level === 3 || n.minutes_done * 2 >= noteMinutes(n)
+const ids = (list) => list.map((n) => n.id)
+
 // Modifiche alle note di una materia dopo un appello non superato: [{ ids, patch }].
 // Il lavoro torna in forma ridotta, perché di solito nel frattempo c'è un altro esame: la teoria
 // si ripassa una volta (Quasi pronto), gli esercizi si rifanno a metà (Visto) e delle simulazioni
 // si ripetono le ultime. Quello che non era ancora studiato e i sotto-argomenti già saputi restano.
 export function retakePatches(notes) {
-  const reset = { minutes_done: 0, finished_on: null }
-  const studied = (n) => n.finished_on || n.level === 3 || n.minutes_done * 2 >= noteMinutes(n)
   const theory = notes.filter((n) => n.kind === 'teoria' && studied(n))
-  const practice = notes.filter((n) => !['teoria', 'simulazione'].includes(n.kind) && n.level < 3 && studied(n))
+  const practice = notes.filter((n) => isPractice(n) && n.level < 3 && studied(n))
   const simulations = notes.filter((n) => n.kind === 'simulazione' && n.finished_on).slice(-RETAKE_SIMULATIONS)
-  const ids = (list) => list.map((n) => n.id)
   return [
-    { ids: ids(theory), patch: { ...reset, level: 2, reviews_done: REVIEW_AFTER_DAYS.length } },
-    { ids: ids(practice.filter((n) => n.level === 0)), patch: { ...reset, level: 1 } },
-    { ids: ids([...practice.filter((n) => n.level > 0), ...simulations]), patch: reset },
+    { ids: ids(theory), patch: { ...RESET, level: 2, reviews_done: REVIEW_AFTER_DAYS.length } },
+    { ids: ids(practice.filter((n) => n.level === 0)), patch: { ...RESET, level: 1 } },
+    { ids: ids([...practice.filter((n) => n.level > 0), ...simulations]), patch: RESET },
+  ].filter((p) => p.ids.length)
+}
+
+// Simulazioni finite di cui non si è ancora scritto il voto
+export function pendingResults(notes) {
+  return notes.filter((n) => n.kind === 'simulazione' && n.finished_on && !(n.result?.day >= n.finished_on))
+}
+
+// Modifiche dopo una simulazione andata male su certe note di teoria (weak: id): [{ ids, patch }].
+// Quello che era già studiato torna nel piano: un ripasso della teoria e metà degli esercizi del suo
+// capitolo. Quello che è ancora da studiare diventa più difficile e riceve più tempo.
+export function weakPatches(notes, weak) {
+  const theory = notes.filter((n) => n.kind === 'teoria' && weak.includes(n.id))
+  const chapters = new Set(theory.map((n) => n.chapter))
+  const practice = notes.filter((n) => isPractice(n) && chapters.has(n.chapter))
+  const open = [...theory, ...practice].filter((n) => !studied(n))
+  return [
+    { ids: ids(theory.filter(studied)), patch: { ...RESET, level: 2, reviews_done: REVIEW_AFTER_DAYS.length } },
+    { ids: ids(practice.filter(studied)), patch: { ...RESET, level: 1 } },
+    { ids: ids(open.filter((n) => n.difficulty === 1)), patch: { difficulty: 2 } },
+    { ids: ids(open.filter((n) => n.difficulty === 2)), patch: { difficulty: 3 } },
   ].filter((p) => p.ids.length)
 }
 
@@ -274,7 +297,7 @@ function attempt(frame, notes, exams, shares, othersShare) {
         kind: n.kind,
         theory,
         chapter: n.chapter,
-        left: theory || left >= MIN_PIECE ? left : 0,
+        left: left >= MIN_PIECE ? left : theory && left ? MIN_PIECE : 0,
         target,
         spans: sectionSpans(n.sections, target),
         finished_on: n.finished_on,
@@ -311,8 +334,8 @@ function attempt(frame, notes, exams, shares, othersShare) {
       .slice(0, Math.min(MAX_REVIEWS_PER_DAY, Math.floor(free / REVIEW_MINUTES / 2)))
     for (const e of upcoming) {
       const own = due.filter((w) => w.subject_id === e.subjectId)
-      const minutes = own.length * REVIEW_MINUTES
-      if (!minutes) continue
+      if (!own.length) continue
+      const minutes = Math.max(MIN_PIECE, own.length * REVIEW_MINUTES)
       const short = slots.find((s) => s.end - s.start <= 60 && s.end - s.start >= minutes)
       const slot = short || [...slots].reverse().find((s) => s.end - s.start >= minutes)
       if (!slot) continue
@@ -375,19 +398,22 @@ function attempt(frame, notes, exams, shares, othersShare) {
         if (!secondary && forOthers >= MIN_PIECE && forMain >= MIN_PIECE) minutes = Math.min(minutes, round5(forMain))
         const reserved = secondary ? forOther.get(work.subject_id) || 0 : 0
         if (reserved >= MIN_PIECE) minutes = Math.min(minutes, reserved)
-        // Niente avanzi più corti di un quarto d'ora
+        // Niente avanzi più corti di un quarto d'ora: si accorcia questa voce o si allunga l'avanzo
         const rest = work.left - minutes
-        if (rest > 0 && rest < MIN_PIECE && minutes - (MIN_PIECE - rest) >= MIN_PIECE) minutes -= MIN_PIECE - rest
+        const short = rest > 0 && rest < MIN_PIECE ? MIN_PIECE - rest : 0
+        if (short && minutes - short >= MIN_PIECE) minutes -= short
+        const from = work.target - work.left
         items.push({
           type: work.kind,
           subject_id: work.subject_id,
           note_ids: [work.id],
           start: slot.start,
           end: slot.start + minutes,
-          topics: topicsBetween(work.spans, work.target - work.left, work.target - work.left + minutes),
+          topics: topicsBetween(work.spans, from, from + minutes),
         })
         slot.start += minutes
         work.left -= minutes
+        if (work.left > 0) work.left = Math.max(MIN_PIECE, work.left)
         if (secondary) {
           forOthers -= minutes
           if (reserved) forOther.set(work.subject_id, reserved - minutes)
@@ -418,8 +444,8 @@ function attempt(frame, notes, exams, shares, othersShare) {
     days: result,
     missing: missed(works),
     missingTheory: new Map([...bySubject].map(([id, list]) => [id, missed(list.filter((w) => w.theory))])),
-    // Gli avanzi sotto il quarto d'ora non contano come lavoro che non entra
-    fits: works.every((w) => (w.missed || 0) < MIN_PIECE),
+    // Gli avanzi di un quarto d'ora non contano come lavoro che non entra
+    fits: works.every((w) => (w.missed || 0) <= MIN_PIECE),
   }
 }
 
@@ -472,7 +498,7 @@ export function buildPlan({ notes, exams, blocksOn, from, fromMinutes = 0 }) {
     })
   }
 
-  const practice = used.filter((n) => !['teoria', 'simulazione'].includes(n.kind) && !n.finished_on)
+  const practice = used.filter((n) => isPractice(n) && !n.finished_on)
   const cut = sum(practice, (n) => {
     const target = Math.max(n.minutes_done, round5((noteMinutes(n) * shares.get(n.subject_id)) / 100))
     return Math.max(0, noteMinutes(n) - target)

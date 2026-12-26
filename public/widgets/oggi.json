@@ -19,7 +19,7 @@
       "$when": "${pronto == true}",
       "selectAction": {
         "type": "Action.Execute",
-        "verb": "cose-da-fare"
+        "verb": "${pagina}"
       },
       "items": [
         {
