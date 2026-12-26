@@ -1,0 +1,270 @@
+/*
+  Stile "sobrio" (predefinito dal 26/12/2026): scuro, riquadri pieni, niente trasparenze né sfumature.
+  Tutto è sotto html[data-stile='sobrio']: con "Vecchio (classico)" in Impostazioni › Aspetto resta main.css.
+  :where() tiene bassa la specificità: le regole di stato di main.css (attivo, in ritardo, colore materia) vincono ancora.
+*/
+@font-face {
+  font-family: 'IBM Plex Sans';
+  font-weight: 400;
+  font-display: swap;
+  src: url('../assets/fonts/ibm-plex-sans-latin-400-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'IBM Plex Sans';
+  font-weight: 600;
+  font-display: swap;
+  src: url('../assets/fonts/ibm-plex-sans-latin-600-normal.woff2') format('woff2');
+}
+
+/* ---------- Colori ---------- */
+html[data-stile='sobrio'][data-theme] {
+  --bg: #15171a;
+  --surface: #1f2226;
+  --raised: #282c31;
+  --card: #282c31;
+  --card-elevated: #25282d;
+  --border: #3b4048;
+  --text: #eceef1;
+  --muted: #a8afb9;
+  --on-accent: #15171a;
+  --home-accent: #ff8552;
+  --accent: var(--home-accent);
+  --home-soft: transparent;
+  --home-glow: transparent;
+  --border-accent: color-mix(in srgb, var(--home-accent) 45%, var(--border));
+  /* Il menu non sta in alto: main.js scrive la sua altezza qui, ma niente deve più scansarlo */
+  --navbar-h: 0px !important;
+}
+html[data-stile='sobrio'][data-theme='purple'],
+html[data-stile='sobrio'] [data-theme-pick='purple'] { --home-accent: #b79aff; --pick: #b79aff; }
+html[data-stile='sobrio'][data-theme='green'],
+html[data-stile='sobrio'] [data-theme-pick='green'] { --home-accent: #5cc98f; --pick: #5cc98f; }
+html[data-stile='sobrio'][data-theme='blue'],
+html[data-stile='sobrio'] [data-theme-pick='blue'] { --home-accent: #74abff; --pick: #74abff; }
+html[data-stile='sobrio'][data-theme='teal'],
+html[data-stile='sobrio'] [data-theme-pick='teal'] { --home-accent: #4fc4cf; --pick: #4fc4cf; }
+html[data-stile='sobrio'][data-theme='pink'],
+html[data-stile='sobrio'] [data-theme-pick='pink'] { --home-accent: #f28db8; --pick: #f28db8; }
+html[data-stile='sobrio'] [data-theme-pick='orange'] { --pick: #ff8552; }
+
+/* ---------- Base ---------- */
+html[data-stile='sobrio'] body {
+  background: var(--bg);
+  font-family: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+:where(html[data-stile='sobrio']) :is(button, input, select, textarea) { font-family: inherit; }
+:where(html[data-stile='sobrio']) button { border-radius: 8px; color: var(--on-accent); }
+:where(html[data-stile='sobrio']) .ghost { color: var(--text); }
+:where(html[data-stile='sobrio']) :is(input, select, textarea) { background-color: var(--bg); border-color: var(--border); }
+:where(html[data-stile='sobrio']) input:is([type='checkbox'], [type='radio']) { accent-color: var(--home-accent); }
+html[data-stile='sobrio'] select option,
+html[data-stile='sobrio'] select optgroup { background-color: var(--surface); }
+:where(html[data-stile='sobrio']) :focus-visible { outline: 2px solid var(--home-accent); outline-offset: 2px; }
+
+:where(html[data-stile='sobrio']) .card {
+  background: var(--surface);
+  border-color: var(--border);
+  border-radius: 12px;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+/* Riquadri che tengono il bordo colorato di main.css */
+html[data-stile='sobrio'] .ex-card { border-left-color: var(--c); }
+html[data-stile='sobrio'] :is(.ex-confirm, .ses-timer-card, .ses-summary-card) { border-color: var(--border-accent); }
+html[data-stile='sobrio'] .sub-modal.card { background: var(--surface); border-width: 1px; }
+html[data-stile='sobrio'] .sub-modal :is(input, textarea, select) { background-color: var(--bg); border-color: var(--border); }
+html[data-stile='sobrio'] :is(.sub-list-box, .node-row) { background: var(--raised); }
+html[data-stile='sobrio'] .node-row.is-sub { background: var(--card-elevated); }
+html[data-stile='sobrio'] .node-row select.sub-status-select { background-color: var(--surface); }
+html[data-stile='sobrio'] .prog-card.is-open > .prog-card-head {
+  background: var(--surface);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* ---------- Intestazione delle pagine: titolo sullo sfondo, statistiche in un riquadro ---------- */
+html[data-stile='sobrio'] .bento-hero {
+  padding: 6px 0 2px;
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+html[data-stile='sobrio'] .bento-date-badge {
+  margin: 0;
+  font-size: 1.75rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 1.15;
+  text-transform: lowercase;
+}
+html[data-stile='sobrio'] .bento-date-badge::first-letter { text-transform: uppercase; }
+html[data-stile='sobrio'] .bento-date-badge span { color: inherit; }
+html[data-stile='sobrio'] .pill {
+  background: var(--surface);
+  border-radius: 12px;
+}
+html[data-stile='sobrio'] .stats { gap: 6px 26px; font-size: 0.85rem; color: var(--muted); }
+html[data-stile='sobrio'] .stats strong { font-size: 1.3rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+html[data-stile='sobrio'] .stats strong.home-warn,
+html[data-stile='sobrio'] .stats .home-warn strong { color: #ff8084; }
+
+/* ---------- Pulsanti di scelta: tutti con il colore del sito ---------- */
+html[data-stile='sobrio'] :is(.gym-chip.active, .bento-primary-btn) { color: var(--on-accent); }
+html[data-stile='sobrio'] .cal-cell.today .cal-num { color: var(--on-accent); }
+html[data-stile='sobrio'] .st-periods {
+  padding: 3px;
+  background: var(--surface);
+  border-color: var(--border);
+  border-radius: 10px;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+html[data-stile='sobrio'] .st-period-btn.active { box-shadow: none; background: var(--raised); }
+html[data-stile='sobrio'] :is(.bento-progress-fill, .theme-dot.active) { box-shadow: none; }
+:where(html[data-stile='sobrio']) :is(.td-chip, .tt-chip, .sub-qpill, .gym-chip, .gym-toggle, .gym-toggle button, .st-period-btn) { border-radius: 8px; }
+:where(html[data-stile='sobrio']) .badge { border-radius: 6px; font-size: 0.75rem; }
+
+/* ---------- Calendario, tabelle e orario ---------- */
+:where(html[data-stile='sobrio']) .cal-cell { background: var(--card-elevated); border-color: transparent; border-radius: 8px; }
+html[data-stile='sobrio'] .cal-cell.empty { background: none; }
+html[data-stile='sobrio'] :is(.ex-dot.later) { background: var(--surface); }
+html[data-stile='sobrio'] .ex-dot { box-shadow: 0 0 0 2px var(--surface); }
+html[data-stile='sobrio'] .st-da-table-wrap { background: var(--surface); border-color: var(--border); }
+html[data-stile='sobrio'] .st-da-table :is(thead th, tfoot td, .st-da-sticky, tfoot th.st-da-sticky) { background: var(--card-elevated); }
+html[data-stile='sobrio'] .scol { background-color: var(--bg); }
+html[data-stile='sobrio'] .scol.today { border: 1px solid var(--home-accent); }
+html[data-stile='sobrio'] .sh .today { color: var(--home-accent); }
+/* Le percentuali basse sono rosso scuro: più chiare si leggono meglio */
+html[data-stile='sobrio'] .st-da-pct { filter: brightness(1.5); }
+/* I blocchi tengono il loro colore, ma smorzato: il testo resta sempre chiaro */
+html[data-stile='sobrio'] .bl[data-block] {
+  background: color-mix(in srgb, var(--block) 36%, var(--surface)) !important;
+  color: var(--text) !important;
+  font-weight: 600;
+  box-shadow: none;
+}
+html[data-stile='sobrio'] .bl.is-other {
+  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--block) 30%, var(--surface)) 0 8px, color-mix(in srgb, var(--block) 20%, var(--surface)) 8px 16px) !important;
+}
+html[data-stile='sobrio'] .bl.sel { box-shadow: 0 0 0 2px var(--text); }
+html[data-stile='sobrio'] .bl small { opacity: 1; font-weight: 400; }
+
+/* ---------- Sessione in corso ---------- */
+html[data-stile='sobrio'] .ses-timer-card { background: var(--surface); }
+html[data-stile='sobrio'] .ses-clock { font-weight: 600; letter-spacing: 0; }
+
+/* ---------- Menu ---------- */
+html[data-stile='sobrio'] .app-navbar::before { display: none; }
+html[data-stile='sobrio'] .app-navbar .bento-nav-pill {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  padding: 0;
+}
+html[data-stile='sobrio'] .bento-tile-dot { flex: none; }
+html[data-stile='sobrio'] .app-navbar .bento-nav-item .bento-tile-dot { display: none; }
+html[data-stile='sobrio'] .app-navbar .bento-nav-item svg { display: block; flex: none; width: 21px; height: 21px; }
+html[data-stile='sobrio'] .app-navbar .bento-nav-item.active { background: none; box-shadow: none; }
+
+/* Telefono e tablet: barra in basso con quattro pagine e «Altro» */
+@media (max-width: 1060px) {
+  html[data-stile='sobrio'] #app-view { padding-bottom: calc(68px + env(safe-area-inset-bottom)); }
+  html[data-stile='sobrio'] .app-navbar {
+    position: fixed;
+    inset: auto 0 0;
+    max-width: none;
+    padding: 5px 6px calc(6px + env(safe-area-inset-bottom));
+    background: #1a1d20;
+    border-top: 1px solid var(--border);
+  }
+  html[data-stile='sobrio'] :is(.bento-brand, .bento-controls, .app-navbar .bento-nav-item:not(.is-tab, .bento-nav-more)) { display: none; }
+  html[data-stile='sobrio'] .bento-topbar { justify-content: center; }
+  html[data-stile='sobrio'] .app-navbar .bento-nav-pill { flex: 1 1 auto; flex-wrap: nowrap; justify-content: center; }
+  html[data-stile='sobrio'] .app-navbar .bento-nav-item:is(.is-tab, .bento-nav-more) {
+    display: flex;
+    flex: 1 1 0;
+    max-width: 130px;
+    min-width: 0;
+    min-height: 50px;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    padding: 4px 0;
+    border-radius: 8px;
+    font-size: 0.8rem;
+  }
+  html[data-stile='sobrio'] .app-navbar .bento-nav-item.active { color: var(--home-accent); }
+  html[data-stile='sobrio'] .bento-hero-inner { gap: 12px; }
+}
+@media (max-width: 640px) {
+  /* Tanti pulsanti sullo stesso argomento: vanno a capo invece di uscire dallo schermo */
+  html[data-stile='sobrio'] .sub-row-right { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; }
+  html[data-stile='sobrio'] .bento-date-badge { font-size: 1.5rem; }
+  html[data-stile='sobrio'] .bento-hero .stats { width: 100%; justify-content: space-around; }
+  html[data-stile='sobrio'] .stats { gap: 10px 14px; }
+  html[data-stile='sobrio'] .stats span { flex: 1 1 26%; }
+  /* Orario: comandi della settimana su meno righe, così la griglia si vede prima */
+  html[data-stile='sobrio'] .tt-until { flex: 1 1 100%; flex-wrap: nowrap; }
+  html[data-stile='sobrio'] .tt-until label { flex: 1 1 auto; min-width: 0; font-size: 0.86rem; }
+  html[data-stile='sobrio'] .tt-until input { flex: 1 1 0; width: 100%; min-width: 0; padding: 8px; }
+  html[data-stile='sobrio'] .tt-scope-lbl { flex-basis: 100%; }
+  html[data-stile='sobrio'] .tt-weekbar .tt-pill { flex: 1 1 0; padding: 7px 8px; }
+}
+
+/* PC: menu a sinistra con tutte le sezioni */
+@media (min-width: 1061px) {
+  html[data-stile='sobrio'] #app { --side: 208px; }
+  html[data-stile='sobrio'] #app-view { padding-left: var(--side); }
+  html[data-stile='sobrio'] .app-navbar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: var(--side);
+    margin: 0;
+    padding: 20px 12px;
+    overflow-y: auto;
+    background: #1a1d20;
+    border-right: 1px solid var(--border);
+  }
+  html[data-stile='sobrio'] :is(.bento-topbar, .app-navbar .bento-nav-pill, .bento-controls) {
+    flex-flow: column nowrap;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 2px;
+  }
+  html[data-stile='sobrio'] .bento-topbar { min-height: 100%; }
+  html[data-stile='sobrio'] .bento-brand {
+    margin: 0 10px 16px;
+    font-size: 1.05rem;
+    font-weight: 600;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+  html[data-stile='sobrio'] .bento-brand-dot { display: none; }
+  html[data-stile='sobrio'] :is(.app-navbar .bento-nav-item, .bento-icon-btn) {
+    justify-content: flex-start;
+    gap: 11px;
+    width: auto;
+    height: auto;
+    min-height: 40px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 8px;
+    font-size: 0.94rem;
+    font-weight: 400;
+    text-decoration: none;
+    color: var(--muted);
+    background: none;
+  }
+  html[data-stile='sobrio'] .bento-nav-more { display: none; }
+  html[data-stile='sobrio'] .bento-icon-btn span { display: inline; }
+  html[data-stile='sobrio'] .bento-icon-btn svg { width: 21px; height: 21px; flex: none; }
+  html[data-stile='sobrio'] .bento-controls { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+  html[data-stile='sobrio'] :is(.app-navbar .bento-nav-item, .bento-icon-btn):hover { background: var(--card-elevated); color: var(--text); }
+  html[data-stile='sobrio'] :is(.app-navbar .bento-nav-item, .bento-icon-btn).active { background: var(--raised); color: var(--text); font-weight: 600; }
+  html[data-stile='sobrio'] :is(.app-navbar .bento-nav-item, .bento-icon-btn).active svg { color: var(--home-accent); }
+}

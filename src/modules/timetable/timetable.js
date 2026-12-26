@@ -346,7 +346,7 @@ function renderGridHTML(state) {
             data-block="${b.id}"
             ${locked ? '' : 'tabindex="0" role="button"'}
             aria-label="${esc(b.title)} ${fromMinutes(b.start_minutes)}-${fromMinutes(b.end_minutes)}"
-            style="top:${top}px;height:${height}px;left:calc(${leftPct}% + 2px);width:calc(${widthPct}% - 4px);background:${bg};color:${fg}"
+            style="top:${top}px;height:${height}px;left:calc(${leftPct}% + 2px);width:calc(${widthPct}% - 4px);--block:${bg};background:${bg};color:${fg}"
           >
             <div class="bl-handle top" data-resize="top" title="Trascina per cambiare l'ora di inizio"></div>
             <div class="bl-content">

@@ -3,6 +3,8 @@ export const THEMES = [
   { id: 'purple', label: 'Viola' },
   { id: 'green', label: 'Verde' },
   { id: 'blue', label: 'Blu' },
+  { id: 'teal', label: 'Turchese' },
+  { id: 'pink', label: 'Rosa' },
 ]
 
 export function getSavedTheme() {
@@ -16,13 +18,45 @@ export function applyTheme(themeId) {
   return valid
 }
 
-// Effetto "liquid glass" (spento di default), salvato come preferenza del browser
+// Stile del sito: "sobrio" (sobrio.css, predefinito) oppure "classico", quello di prima del 26/12/2026
+export function getSavedStyle() {
+  return localStorage.getItem('sm-stile') === 'classico' ? 'classico' : 'sobrio'
+}
+
+export function applyStyle(style) {
+  const valid = style === 'classico' ? 'classico' : 'sobrio'
+  localStorage.setItem('sm-stile', valid)
+  document.documentElement.dataset.stile = valid
+  applyGlass(getSavedGlass())
+  return valid
+}
+
+// Effetto "liquid glass" (spento di default), salvato come preferenza del browser: vale solo nello stile classico
 export function getSavedGlass() {
   return localStorage.getItem('sm-glass') === '1'
 }
 
 export function applyGlass(on) {
-  document.documentElement.classList.toggle('liquid-glass', !!on)
+  document.documentElement.classList.toggle('liquid-glass', !!on && getSavedStyle() === 'classico')
   localStorage.setItem('sm-glass', on ? '1' : '0')
   return !!on
+}
+
+// Pulsanti per scegliere il colore, usati in Impostazioni e nella pagina Altro
+export function themeButtonsHTML() {
+  return `<div class="theme-picks" role="group" aria-label="Colore del sito">
+    ${THEMES.map(
+      (t) => `<button type="button" class="ghost theme-pick" data-theme-pick="${t.id}" aria-pressed="${t.id === getSavedTheme()}">${t.label}</button>`
+    ).join('')}
+  </div>`
+}
+
+export function wireThemeButtons(root) {
+  const picks = root.querySelectorAll('[data-theme-pick]')
+  picks.forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const id = applyTheme(btn.dataset.themePick)
+      picks.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themePick === id)))
+    })
+  )
 }
