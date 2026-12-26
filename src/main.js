@@ -10,6 +10,7 @@ import { connectWidget, disconnectWidget } from './services/widget.js'
 const PAGES = {
   home: () => import('./modules/home/home.js').then((m) => m.renderHome),
   orario: () => import('./modules/timetable/timetable.js').then((m) => m.renderTimetable),
+  piano: () => import('./modules/plan/plan.js').then((m) => m.renderPlan),
   programma: () => import('./modules/program/program.js').then((m) => m.renderProgram),
   sessioni: () => import('./modules/sessions/sessions.js').then((m) => m.renderSessions),
   'cose-da-fare': () => import('./modules/todos/todos.js').then((m) => m.renderTodos),
@@ -26,6 +27,7 @@ const PAGES = {
 const PAGE_TITLES = {
   home: 'Home',
   orario: 'Orario',
+  piano: 'Piano',
   programma: 'Programma',
   sessioni: 'Sessioni',
   'cose-da-fare': 'Cose da fare',
@@ -41,6 +43,7 @@ const PAGE_TITLES = {
 const NAV_SECTIONS = [
   { id: 'home', label: 'Home', color: 'var(--home-accent)' },
   { id: 'orario', label: 'Orario', color: '#a8c8f0' },
+  { id: 'piano', label: 'Piano', color: '#8fd6d2' },
   { id: 'programma', label: 'Programma', color: '#e0a0dc' },
   { id: 'sessioni', label: 'Sessioni', color: '#b4b4b4' },
   { id: 'cose-da-fare', label: 'Cose da fare', color: '#9fe3b4' },

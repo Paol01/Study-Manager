@@ -1,0 +1,351 @@
+import { shiftISO } from './daily.js'
+
+// Calcolo del piano di studio: funzioni pure, nessun accesso ai dati.
+// Il tempo di una nota è parole x minuti ogni 1000 parole x difficoltà x quanto manca (livello).
+// Il calendario parte dagli esami: prima si riservano ripasso finale e simulazioni, poi si
+// riempiono i giorni con teoria, esercizi e ripassi. Se le ore non bastano, ogni capitolo
+// perde la stessa parte di esercizi; la teoria resta intera.
+
+export const LEVELS = ['Da iniziare', 'Visto', 'Quasi pronto', 'Pronto']
+export const DIFFICULTIES = { 1: 'Facile', 2: 'Normale', 3: 'Difficile' }
+export const KINDS = {
+  teoria: 'Teoria',
+  esercizi: 'Esercizi',
+  codice: 'Codice',
+  quesiti: 'Quesiti',
+  domande: 'Domande di teoria',
+  simulazione: 'Simulazione',
+  ripasso: 'Ripasso',
+  finale: 'Ripasso finale',
+}
+
+const MISSING = [1, 0.5, 0.2, 0]
+const DIFFICULTY_FACTOR = { 1: 0.75, 2: 1, 3: 1.35 }
+const MINUTES_PER_1000 = { teoria: 120, esercizi: 45, codice: 60, quesiti: 30, domande: 30 }
+const SIMULATION_MINUTES = 180
+const STUDY_STRETCH = 90 // si studia al massimo un'ora e mezza di fila
+const BREAK = 15
+const MIN_PIECE = 15
+const REVIEW_MINUTES = 10
+const REVIEW_AFTER_DAYS = [2, 7]
+const MAX_REVIEWS_PER_DAY = 5
+const THEORY_SHARE = 0.55
+// Giorni prima dell'esame in cui cadono le simulazioni, dalla più vicina
+const SIMULATION_DAYS = [2, 3, 5, 7, 8, 10, 12, 14]
+
+const round5 = (n) => Math.round(n / 5) * 5
+const sum = (list, fn) => list.reduce((tot, x) => tot + fn(x), 0)
+
+// Minuti che servono in tutto per una nota, al livello e alla difficoltà impostati
+function noteMinutes(note) {
+  const missing = MISSING[note.level]
+  if (!missing) return 0
+  if (note.kind === 'simulazione') return SIMULATION_MINUTES
+  const minutes = (note.words / 1000) * MINUTES_PER_1000[note.kind] * DIFFICULTY_FACTOR[note.difficulty] * missing
+  return Math.max(MIN_PIECE, round5(minutes))
+}
+
+export function minutesLeft(note) {
+  return note.finished_on ? 0 : Math.max(0, noteMinutes(note) - note.minutes_done)
+}
+
+// Modifica da salvare quando si segna fatta (o si annulla) una voce del piano
+export function progressPatch(note, item, day, done) {
+  if (item.type === 'ripasso') {
+    return { reviews_done: Math.max(0, note.reviews_done + (done ? 1 : -1)) }
+  }
+  const minutes = Math.max(0, note.minutes_done + (done ? 1 : -1) * (item.end - item.start))
+  const finished = noteMinutes(note) - minutes <= 0
+  return {
+    minutes_done: minutes,
+    finished_on: finished ? note.finished_on || day : null,
+    ...(finished ? {} : { reviews_done: 0 }),
+  }
+}
+
+// Esami che contano per il piano: { subjectId, date }, dal più vicino
+export function planExams(exams, today) {
+  return exams
+    .map((exam) => ({ exam, appointment: planAppointment(exam, today) }))
+    .filter(({ appointment }) => appointment)
+    .map(({ exam, appointment }) => ({ subjectId: exam.subject_id, date: appointment.exam_date }))
+    .sort((a, b) => a.date.localeCompare(b.date))
+}
+
+export function futureAppointments(exam, today) {
+  return (exam.exam_appointments || [])
+    .filter((a) => a.outcome === 'scheduled' && a.exam_date > today)
+    .sort((a, b) => a.exam_date.localeCompare(b.exam_date))
+}
+
+export function planAppointment(exam, today) {
+  if (exam.plan_excluded || exam.status === 'passed' || !exam.subject_id) return null
+  const list = futureAppointments(exam, today)
+  return list.find((a) => a.id === exam.plan_appointment_id) || list[0] || null
+}
+
+// Blocchi di studio del giorno senza sovrapposizioni, da `from` (minuti) in poi
+function studyBlocks(blocks, from) {
+  const out = []
+  for (const b of blocks.filter((x) => x.is_study).sort((a, c) => a.start_minutes - c.start_minutes)) {
+    const start = Math.max(b.start_minutes, from, out.at(-1)?.end ?? 0)
+    if (b.end_minutes - start >= MIN_PIECE) out.push({ start, end: b.end_minutes })
+  }
+  return out
+}
+
+// Divide un blocco in tratti di studio separati dalle pause
+function stretches({ start, end }) {
+  const out = []
+  for (let s = start; end - s >= MIN_PIECE; s += STUDY_STRETCH + BREAK) {
+    out.push({ start: s, end: Math.min(end, s + STUDY_STRETCH) })
+  }
+  return out
+}
+
+// Toglie dal blocco più lungo il posto per una simulazione; null se non ci sta
+function placeSimulation(blocks) {
+  const longest = [...blocks].sort((a, b) => b.end - b.start - (a.end - a.start))[0]
+  if (!longest || longest.end - longest.start < SIMULATION_MINUTES) return null
+  const end = longest.start + SIMULATION_MINUTES
+  return {
+    slot: { start: longest.start, end },
+    rest: blocks.map((b) => (b === longest ? { start: end + BREAK, end: b.end } : b)),
+  }
+}
+
+// Struttura dei giorni: tratti liberi, simulazioni e ripassi finali già al loro posto
+function buildDays({ notes, exams, blocksOn, from, fromMinutes }) {
+  const last = exams.at(-1).date
+  const examDays = new Set(exams.map((e) => e.date))
+  const days = new Map()
+  for (let day = from; day < last; day = shiftISO(day, 1)) {
+    const blocks = examDays.has(day) ? [] : studyBlocks(blocksOn(day), day === from ? fromMinutes : 0)
+    days.set(day, { day, blocks, fixed: [], slots: [] })
+  }
+  const taken = new Set()
+  for (const { subjectId, date } of exams) {
+    const eve = days.get(shiftISO(date, -1))
+    if (!eve || taken.has(eve.day)) continue
+    taken.add(eve.day)
+    eve.fixed = eve.blocks
+      .flatMap(stretches)
+      .map((s) => ({ ...s, type: 'finale', subject_id: subjectId, note_ids: [] }))
+    eve.blocks = []
+  }
+  const unplaced = []
+  exams.forEach(({ subjectId, date }) => {
+    const sims = notes.filter((n) => n.kind === 'simulazione' && n.subject_id === subjectId && minutesLeft(n) > 0)
+    const free = SIMULATION_DAYS.map((d) => days.get(shiftISO(date, -d))).filter(
+      (d) => d && !taken.has(d.day) && placeSimulation(d.blocks)
+    )
+    // La più difficile (l'ultima) va più vicina all'esame
+    const chosen = free.slice(0, sims.length).reverse()
+    sims.forEach((sim, i) => {
+      const d = chosen[i]
+      if (!d) return unplaced.push(sim)
+      const { slot, rest } = placeSimulation(d.blocks)
+      d.blocks = rest
+      d.fixed.push({ ...slot, type: 'simulazione', subject_id: subjectId, note_ids: [sim.id] })
+      taken.add(d.day)
+    })
+  })
+  for (const d of days.values()) d.slots = d.blocks.flatMap(stretches)
+  return { days: [...days.values()], unplaced }
+}
+
+const slotMinutes = (d) => sum(d.slots, (s) => s.end - s.start)
+
+function isReviewDue(work, day) {
+  if (!work.finished_on || work.reviews_done >= REVIEW_AFTER_DAYS.length) return false
+  return shiftISO(work.finished_on, REVIEW_AFTER_DAYS[work.reviews_done]) <= day
+}
+
+// Un tentativo con una data quota di esercizi (0-1)
+function attempt(frame, notes, exams, share) {
+  const works = notes
+    .filter((n) => n.kind !== 'simulazione')
+    .map((n) => {
+      const theory = n.kind === 'teoria'
+      // Un avanzo di esercizi sotto il quarto d'ora non merita una voce del piano
+      const target = theory ? noteMinutes(n) : round5(noteMinutes(n) * share)
+      const left = n.finished_on ? 0 : Math.max(0, target - n.minutes_done)
+      return {
+        id: n.id,
+        subject_id: n.subject_id,
+        kind: n.kind,
+        theory,
+        chapter: n.chapter,
+        left: theory || left >= MIN_PIECE ? left : 0,
+        finished_on: n.finished_on,
+        reviews_done: n.reviews_done,
+        doneOn: null,
+      }
+    })
+  const bySubject = new Map(exams.map((e) => [e.subjectId, works.filter((w) => w.subject_id === e.subjectId)]))
+
+  // Quanto lavoro di ogni esame non entra dopo l'esame precedente e va anticipato
+  const early = new Map()
+  let spill = 0
+  for (let i = exams.length - 1; i >= 0; i--) {
+    const previous = exams[i - 1]?.date || ''
+    const window = frame.days.filter((d) => d.day > previous && d.day < exams[i].date)
+    const list = bySubject.get(exams[i].subjectId)
+    const reviews = list.filter((w) => w.theory && w.left > 0).length * REVIEW_MINUTES * REVIEW_AFTER_DAYS.length
+    const free = sum(window, slotMinutes)
+    early.set(exams[i].date, free ? Math.min(0.9, spill / free) : 0)
+    spill = Math.max(0, sum(list, (w) => w.left) + reviews + spill - free)
+  }
+
+  const result = []
+  let bank = 0 // minuti che spettano agli esami successivi
+  let nextDate = null
+  for (const d of frame.days) {
+    const upcoming = exams.filter((e) => e.date > d.day)
+    if (nextDate !== upcoming[0].date) {
+      nextDate = upcoming[0].date
+      bank = 0
+    }
+    const slots = d.slots.map((s) => ({ ...s }))
+    const items = [...d.fixed]
+    let free = slotMinutes(d)
+
+    // Ripassi: nel primo blocco breve del giorno, altrimenti in fondo
+    const due = upcoming
+      .flatMap((e) => bySubject.get(e.subjectId))
+      .filter((w) => w.theory && isReviewDue(w, d.day))
+      .slice(0, Math.min(MAX_REVIEWS_PER_DAY, Math.floor(free / REVIEW_MINUTES / 2)))
+    for (const e of upcoming) {
+      const own = due.filter((w) => w.subject_id === e.subjectId)
+      const minutes = own.length * REVIEW_MINUTES
+      if (!minutes) continue
+      const short = slots.find((s) => s.end - s.start <= 60 && s.end - s.start >= minutes)
+      const slot = short || [...slots].reverse().find((s) => s.end - s.start >= minutes)
+      if (!slot) continue
+      const start = short ? slot.start : slot.end - minutes
+      items.push({ type: 'ripasso', subject_id: e.subjectId, note_ids: own.map((w) => w.id), start, end: start + minutes })
+      if (short) slot.start += minutes
+      else slot.end -= minutes
+      free -= minutes
+      for (const w of own) w.reviews_done++
+    }
+
+    bank += free * early.get(nextDate)
+    const main = bySubject.get(upcoming[0].subjectId)
+    const others = upcoming.slice(1).flatMap((e) => bySubject.get(e.subjectId))
+    let forOthers = bank >= 45 ? Math.min(round5(bank), 120, free) : 0
+    let forMain = free - forOthers
+    const theoryLimit = forMain * THEORY_SHARE
+    let theoryDone = 0
+
+    const next = (list, theoryFirst) => {
+      const theory = list.find((w) => w.theory && w.left > 0)
+      const practice = list.find(
+        (w) =>
+          !w.theory &&
+          w.left > 0 &&
+          !list.some(
+            (t) => t.theory && t.chapter === w.chapter && t.subject_id === w.subject_id && (t.left > 0 || t.doneOn === d.day)
+          )
+      )
+      return theoryFirst ? theory || practice : practice || theory
+    }
+
+    for (const slot of slots) {
+      while (slot.end - slot.start >= MIN_PIECE) {
+        let work = forMain >= MIN_PIECE ? next(main, theoryDone < theoryLimit) : null
+        let secondary = false
+        if (!work) {
+          work = next(others, true)
+          secondary = true
+        }
+        // Finito il tempo degli altri esami, quello che avanza torna al primo
+        if (!work) work = next(main, false)
+        if (!work) break
+        let minutes = Math.min(work.left, slot.end - slot.start)
+        if (!secondary && forOthers >= MIN_PIECE && forMain >= MIN_PIECE) minutes = Math.min(minutes, round5(forMain))
+        // Niente avanzi più corti di un quarto d'ora
+        const rest = work.left - minutes
+        if (rest > 0 && rest < MIN_PIECE && minutes - (MIN_PIECE - rest) >= MIN_PIECE) minutes -= MIN_PIECE - rest
+        items.push({
+          type: work.kind,
+          subject_id: work.subject_id,
+          note_ids: [work.id],
+          start: slot.start,
+          end: slot.start + minutes,
+        })
+        slot.start += minutes
+        work.left -= minutes
+        if (secondary) {
+          bank -= minutes
+          forOthers -= minutes
+        } else {
+          forMain -= minutes
+          if (work.theory) theoryDone += minutes
+        }
+        if (work.left <= 0) {
+          work.doneOn = d.day
+          if (work.theory) work.finished_on = d.day
+        }
+      }
+    }
+    // Il lavoro di una materia dopo il suo esame non serve più
+    for (const e of exams) {
+      if (e.date === shiftISO(d.day, 1)) {
+        for (const w of bySubject.get(e.subjectId)) {
+          w.missed = w.left
+          w.left = 0
+        }
+      }
+    }
+    items.sort((a, b) => a.start - b.start)
+    result.push({ day: d.day, items })
+  }
+  return {
+    days: result,
+    missing: sum(works, (w) => w.missed || 0),
+    // Gli avanzi sotto il quarto d'ora non contano come lavoro che non entra
+    fits: works.every((w) => (w.missed || 0) < MIN_PIECE),
+  }
+}
+
+// Piano da `from` all'ultimo esame. blocksOn(iso) dà i blocchi dell'Orario di un giorno,
+// fromMinutes l'ora da cui contare il primo giorno.
+// Restituisce { days, share, missing, cut, unplaced }: share è la parte di esercizi che
+// entra (0-100), missing i minuti di teoria che non entrano nemmeno senza esercizi.
+export function buildPlan({ notes, exams, blocksOn, from, fromMinutes = 0 }) {
+  const active = exams.filter((e) => e.date > from)
+  if (!active.length) return { days: [], share: 100, missing: 0, cut: 0, unplaced: [] }
+  const subjects = new Set(active.map((e) => e.subjectId))
+  const used = notes.filter((n) => subjects.has(n.subject_id))
+  const frame = buildDays({ notes: used, exams: active, blocksOn, from, fromMinutes })
+  let result
+  let share = 100
+  for (; share >= 0; share -= 5) {
+    result = attempt(frame, used, active, share / 100)
+    if (result.fits) break
+  }
+  share = Math.max(0, share)
+  const practice = used.filter((n) => !['teoria', 'simulazione'].includes(n.kind))
+  return {
+    days: result.days,
+    share,
+    missing: result.fits ? 0 : result.missing,
+    cut: sum(practice, (n) =>
+      n.finished_on ? 0 : Math.max(0, noteMinutes(n) - Math.max(n.minutes_done, round5((noteMinutes(n) * share) / 100)))
+    ),
+    unplaced: frame.unplaced,
+  }
+}
+
+// Note come saranno a fine giornata se si completa quello che resta da fare oggi
+export function afterItems(notes, items, day) {
+  const byId = new Map(notes.map((n) => [n.id, n]))
+  for (const item of items.filter((i) => !i.done)) {
+    for (const id of item.note_ids) {
+      const note = byId.get(id)
+      if (note) byId.set(id, { ...note, ...progressPatch(note, item, day, true) })
+    }
+  }
+  return [...byId.values()]
+}

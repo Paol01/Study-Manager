@@ -139,7 +139,7 @@ export async function listExams() {
     await supabase
       .from('exams')
       .select(
-        'id,subject_id,title,cfu,status,grade,passed_on,notes,created_at,subjects(id,name,color,cfu),exam_appointments(id,exam_id,label,exam_date,exam_time,location,outcome,notes,created_at)'
+        'id,subject_id,title,cfu,status,grade,passed_on,notes,plan_excluded,plan_appointment_id,created_at,subjects(id,name,color,cfu),exam_appointments(id,exam_id,label,exam_date,exam_time,location,outcome,notes,created_at)'
       )
       .order('created_at')
   )
@@ -399,6 +399,8 @@ export async function exportAllData() {
     'program_points',
     'program_files',
     'program_notes',
+    'plan_notes',
+    'plan_days',
     'calendar_events',
     'daily_activities',
     'daily_activity_logs',
@@ -501,6 +503,8 @@ export async function importBackupData(backup) {
     ['program_points', 'id'],
     ['program_files', 'id'],
     ['program_notes', 'id'],
+    ['plan_notes', 'id'],
+    ['plan_days', 'user_id,day'],
     ['calendar_events', 'id'],
     ['daily_activities', 'id'],
     ['daily_activity_logs', 'id'],
@@ -926,6 +930,42 @@ export async function addTimetableBlocks(semesterId, blocks) {
       .insert(blocks.map((b) => ({ semester_id: semesterId, ...b })))
       .select()
   )
+}
+
+/* --- Piano di studio --- */
+
+export async function listPlanNotes() {
+  return check(
+    await supabase
+      .from('plan_notes')
+      .select(
+        'id,subject_id,kind,title,chapter,vault_path,words,level,difficulty,minutes_done,finished_on,reviews_done,position'
+      )
+      .order('position')
+  )
+}
+
+export async function updatePlanNote(id, patch) {
+  return check(await supabase.from('plan_notes').update(patch).eq('id', id).select().single())
+}
+
+export async function getPlanDay(day) {
+  const rows = check(await supabase.from('plan_days').select('id,day,items').eq('day', day))
+  return rows[0] || null
+}
+
+// Se un altro dispositivo ha già fissato il piano di oggi vale il suo
+export async function createPlanDay(day, items) {
+  check(
+    await supabase
+      .from('plan_days')
+      .upsert({ day, items }, { onConflict: 'user_id,day', ignoreDuplicates: true })
+  )
+  return getPlanDay(day)
+}
+
+export async function updatePlanDay(id, items) {
+  return check(await supabase.from('plan_days').update({ items }).eq('id', id).select().single())
 }
 
 /* --- Attività giornaliere --- */
