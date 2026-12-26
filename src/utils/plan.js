@@ -34,6 +34,7 @@ const THEORY_SHARE = 0.55
 const OTHERS_SHARE = 0.15
 const OTHERS_MIN = 45
 const OTHERS_MAX = 120
+const RETAKE_SIMULATIONS = 2
 // Giorni prima dell'esame in cui cadono le simulazioni, dalla più vicina
 const SIMULATION_DAYS = [2, 3, 5, 7, 8, 10, 12, 14]
 
@@ -136,6 +137,24 @@ export function progressPatch(note, item, day, done) {
     finished_on: finished ? note.finished_on || day : null,
     ...(finished ? {} : { reviews_done: 0 }),
   }
+}
+
+// Modifiche alle note di una materia dopo un appello non superato: [{ ids, patch }].
+// Il lavoro torna in forma ridotta, perché di solito nel frattempo c'è un altro esame: la teoria
+// si ripassa una volta (Quasi pronto), gli esercizi si rifanno a metà (Visto) e delle simulazioni
+// si ripetono le ultime. Quello che non era ancora studiato e i sotto-argomenti già saputi restano.
+export function retakePatches(notes) {
+  const reset = { minutes_done: 0, finished_on: null }
+  const studied = (n) => n.finished_on || n.level === 3 || n.minutes_done * 2 >= noteMinutes(n)
+  const theory = notes.filter((n) => n.kind === 'teoria' && studied(n))
+  const practice = notes.filter((n) => !['teoria', 'simulazione'].includes(n.kind) && n.level < 3 && studied(n))
+  const simulations = notes.filter((n) => n.kind === 'simulazione' && n.finished_on).slice(-RETAKE_SIMULATIONS)
+  const ids = (list) => list.map((n) => n.id)
+  return [
+    { ids: ids(theory), patch: { ...reset, level: 2, reviews_done: REVIEW_AFTER_DAYS.length } },
+    { ids: ids(practice.filter((n) => n.level === 0)), patch: { ...reset, level: 1 } },
+    { ids: ids([...practice.filter((n) => n.level > 0), ...simulations]), patch: reset },
+  ].filter((p) => p.ids.length)
 }
 
 // Esami che contano per il piano: { subjectId, date }, dal più vicino
