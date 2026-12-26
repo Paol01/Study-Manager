@@ -1,4 +1,4 @@
-import{$ as e,$t as t,Dt as n,E as r,G as i,Gt as a,Qt as o,Ut as s,Xt as c,Y as l,Z as u,an as d,en as f,et as p,h as m,i as h,in as g,nn as _,on as v,rn as y,xt as b,yt as x}from"./index-CEX9TA-x.js";import{o as S,t as C}from"./confirm-DPdcaec5.js";async function w(e,t){e.innerHTML=`
+import{$ as e,$t as t,Kt as n,Ot as r,T as i,W as a,Wt as o,Y as s,Z as c,Zt as l,an as u,en as d,et as f,h as p,i as m,in as h,on as g,rn as _,sn as v,tn as y,xt as b,yt as x}from"./index-DHi3i1Yi.js";import{o as S,t as C}from"./confirm-CzQAq0Dj.js";async function w(e,t){e.innerHTML=`
     <main class="set-page">
       <div class="bento-grid">
         <section class="card bento-hero">
@@ -13,24 +13,24 @@ import{$ as e,$t as t,Dt as n,E as r,G as i,Gt as a,Qt as o,Ut as s,Xt as c,Y as
         <div id="set-body"></div>
       </div>
     </main>
-  `;let n=e.querySelector(`#set-status`),r=e.querySelector(`#set-body`);try{await T(n,r,t)}catch(e){n.textContent=`Errore: `+e.message}}async function T(e,t,n,r=``){let i=n.user.id,[a,o,s]=await Promise.all([p(),l(i),u(i).catch(()=>null)]),c=a.find(e=>e.is_current)||a[0]||null,d=c?await x(c.id):[],f={};for(let e of d)f[e.id]=await b(e.id);e.textContent=c?`Anno attivo: ${c.label}`:`Nessun anno accademico configurato`;let m=e.closest(`.set-page`)?.querySelector(`#set-stats`);if(m){let e=Object.values(f).flat(),t=e.reduce((e,t)=>e+(Number(t.cfu)||0),0);m.innerHTML=`
+  `;let n=e.querySelector(`#set-status`),r=e.querySelector(`#set-body`);try{await T(n,r,t)}catch(e){n.textContent=`Errore: `+e.message}}async function T(e,t,n,r=``){let i=n.user.id,[a,o,l]=await Promise.all([f(),s(i),c(i).catch(()=>null)]),u=a.find(e=>e.is_current)||a[0]||null,d=u?await x(u.id):[],p={};for(let e of d)p[e.id]=await b(e.id);e.textContent=u?`Anno attivo: ${u.label}`:`Nessun anno accademico configurato`;let m=e.closest(`.set-page`)?.querySelector(`#set-stats`);if(m){let e=Object.values(p).flat(),t=e.reduce((e,t)=>e+(Number(t.cfu)||0),0);m.innerHTML=`
       <span><strong>${a.length}</strong> anni</span>
       <span><strong>${d.length}</strong> semestri</span>
       <span><strong>${e.length}</strong> materie</span>
       <span><strong>${t.toLocaleString(`it-IT`)}</strong> CFU</span>
-    `,m.hidden=!c}E(e,t,n,{years:a,currentYear:c,semesters:d,subjectsBySemester:f,profile:o,settings:s||{review_interval_low:1,review_interval_mid:3,review_interval_high:7,daily_goal_minutes:180},msg:r})}function E(l,u,p,b){let{years:x,currentYear:w,semesters:D,subjectsBySemester:O,profile:k,settings:A}=b,j=D.flatMap(e=>(O[e.id]||[]).map(t=>({...t,semesterName:e.name})));u.innerHTML=`
-    ${b.msg?`<p class="muted set-msg">${t(b.msg)}</p>`:``}
+    `,m.hidden=!u}E(e,t,n,{years:a,currentYear:u,semesters:d,subjectsBySemester:p,profile:o,settings:l||{review_interval_low:1,review_interval_mid:3,review_interval_high:7,daily_goal_minutes:180},msg:r})}function E(s,c,f,b){let{years:x,currentYear:w,semesters:D,subjectsBySemester:O,profile:k,settings:A}=b,j=D.flatMap(e=>(O[e.id]||[]).map(t=>({...t,semesterName:e.name})));c.innerHTML=`
+    ${b.msg?`<p class="muted set-msg">${d(b.msg)}</p>`:``}
 
     <div class="bento-main-split set-split">
       <div class="bento-col">
     <section class="card">
       <h2>Account</h2>
-      <p class="muted">Accesso effettuato come <strong>${t(p.user.email)}</strong></p>
+      <p class="muted">Accesso effettuato come <strong>${d(f.user.email)}</strong></p>
       <form id="set-profile-form" class="row">
         <input
           type="text"
           name="display_name"
-          value="${t(k?.display_name||``)}"
+          value="${d(k?.display_name||``)}"
           placeholder="Nome visualizzato"
           aria-label="Nome visualizzato"
         />
@@ -48,7 +48,7 @@ import{$ as e,$t as t,Dt as n,E as r,G as i,Gt as a,Qt as o,Ut as s,Xt as c,Y as
       </div>
       <div class="set-row">
         <label for="set-glass" class="muted">Effetto vetro (liquid glass)</label>
-        <input type="checkbox" id="set-glass" ${d()?`checked`:``} />
+        <input type="checkbox" id="set-glass" ${g()?`checked`:``} />
       </div>
     </section>
     <section class="card">
@@ -94,7 +94,7 @@ import{$ as e,$t as t,Dt as n,E as r,G as i,Gt as a,Qt as o,Ut as s,Xt as c,Y as
       ${x.length?`<div class="stack">
               ${x.map(e=>`
                 <div class="set-row">
-                  <strong>${t(e.label)}</strong>
+                  <strong>${d(e.label)}</strong>
                   ${e.is_current?`<span class="badge set-active-badge">Attuale</span>`:``}
                   <span class="set-spacer"></span>
                   ${e.is_current?``:`<button type="button" class="ghost" data-year-current="${e.id}">Imposta attuale</button>`}
@@ -112,11 +112,11 @@ import{$ as e,$t as t,Dt as n,E as r,G as i,Gt as a,Qt as o,Ut as s,Xt as c,Y as
       </form>
     </section>
     ${w?`<section class="card">
-             <h2>Semestri · ${t(w.label)}</h2>
+             <h2>Semestri · ${d(w.label)}</h2>
              ${D.length?`<div class="stack">
                      ${D.map(e=>`
                        <div class="set-row">
-                         <input type="text" data-sem-name="${e.id}" value="${t(e.name)}" aria-label="Nome semestre" />
+                         <input type="text" data-sem-name="${e.id}" value="${d(e.name)}" aria-label="Nome semestre" />
                        </div>
                      `).join(``)}
                    </div>`:`<p class="muted">Nessun semestre per questo anno.</p>`}
@@ -134,12 +134,12 @@ import{$ as e,$t as t,Dt as n,E as r,G as i,Gt as a,Qt as o,Ut as s,Xt as c,Y as
               ${j.map(e=>`
                 <div class="set-subj" data-subj-row="${e.id}">
                   <input type="color" data-subj-color="${e.id}" value="${/^#[0-9a-fA-F]{6}$/.test(e.color||``)?e.color:`#4f8cff`}" aria-label="Colore materia" />
-                  <input type="text" data-subj-name="${e.id}" value="${t(e.name)}" aria-label="Nome materia" />
+                  <input type="text" data-subj-name="${e.id}" value="${d(e.name)}" aria-label="Nome materia" />
                   <input type="number" step="0.5" min="0" data-subj-cfu="${e.id}" value="${e.cfu??``}" placeholder="CFU" class="set-cfu" aria-label="CFU" />
-                  <input type="url" data-subj-drive="${e.id}" value="${t(e.drive_url||``)}" placeholder="Link Drive" aria-label="Link Drive" />
+                  <input type="url" data-subj-drive="${e.id}" value="${d(e.drive_url||``)}" placeholder="Link Drive" aria-label="Link Drive" />
                   <a href="#programma/${e.id}" class="set-link">Programma</a>
                 </div>
               `).join(``)}
             </div>`:`<p class="muted">Nessuna materia nell’anno corrente. Aggiungile dalla sezione Programma.</p>`}
     </section>
-  `,u.querySelector(`#set-logout`).addEventListener(`click`,()=>f()),u.querySelector(`#set-theme-select`).addEventListener(`change`,e=>{g(e.target.value)}),u.querySelector(`#set-glass`).addEventListener(`change`,e=>{y(e.target.checked)}),u.querySelector(`#set-profile-form`).addEventListener(`submit`,async e=>{e.preventDefault();try{await c(p.user.id,e.target.display_name.value.trim()||null),await T(l,u,p,`Profilo salvato.`)}catch(e){b.msg=`Errore profilo: `+e.message,E(l,u,p,b)}}),u.querySelector(`#set-year-form`).addEventListener(`submit`,async e=>{e.preventDefault();let t=e.target;try{await h(t.label.value.trim(),t.make_current.checked),await T(l,u,p)}catch(e){b.msg=`Errore anno: `+e.message,E(l,u,p,b)}}),u.querySelectorAll(`[data-year-current]`).forEach(e=>e.addEventListener(`click`,async()=>{try{await n(e.dataset.yearCurrent),await T(l,u,p)}catch(e){b.msg=`Errore: `+e.message,E(l,u,p,b)}})),u.querySelectorAll(`[data-year-del]`).forEach(e=>e.addEventListener(`click`,async()=>{if(await C(`Eliminare questo anno accademico e i relativi semestri/materie?`))try{await r(e.dataset.yearDel),await T(l,u,p)}catch(e){b.msg=`Errore: `+e.message,E(l,u,p,b)}})),u.querySelector(`#set-sem-form`)?.addEventListener(`submit`,async e=>{e.preventDefault();try{await m(w.id,e.target.name.value.trim()),await T(l,u,p)}catch(e){b.msg=`Errore semestre: `+e.message,E(l,u,p,b)}}),u.querySelectorAll(`[data-sem-name]`).forEach(e=>e.addEventListener(`change`,async()=>{let t=e.value.trim();if(t)try{await s(e.dataset.semName,{name:t}),await T(l,u,p)}catch(e){b.msg=`Errore semestre: `+e.message,E(l,u,p,b)}})),u.querySelectorAll(`[data-subj-row]`).forEach(e=>{let t=e.dataset.subjRow,n=async e=>{try{await a(t,e)}catch(e){b.msg=`Errore materia: `+e.message,E(l,u,p,b)}};e.querySelector(`[data-subj-color]`).addEventListener(`change`,e=>n({color:e.target.value})),e.querySelector(`[data-subj-name]`).addEventListener(`change`,e=>{let t=e.target.value.trim();t&&n({name:t})}),e.querySelector(`[data-subj-cfu]`).addEventListener(`change`,e=>n({cfu:e.target.value?Number(e.target.value):null})),e.querySelector(`[data-subj-drive]`).addEventListener(`change`,e=>n({drive_url:e.target.value.trim()||null}))}),u.querySelector(`#set-pref-form`).addEventListener(`submit`,async e=>{e.preventDefault();let t=e.target;try{b.settings=await o(p.user.id,{review_interval_low:Number(t.review_interval_low.value)||1,review_interval_mid:Number(t.review_interval_mid.value)||3,review_interval_high:Number(t.review_interval_high.value)||7,daily_goal_minutes:Number(t.daily_goal_minutes.value)||0}),b.msg=`Preferenze salvate.`,E(l,u,p,b)}catch(e){b.msg=`Errore preferenze: `+e.message,E(l,u,p,b)}}),u.querySelector(`#set-export`).addEventListener(`click`,async()=>{try{let e=await i(),t={exported_at:new Date().toISOString(),version:1,data:e},n=new Blob([JSON.stringify(t,null,2)],{type:`application/json`}),r=URL.createObjectURL(n),a=document.createElement(`a`),o=new Date;a.href=r,a.download=`study-manager-backup-${S(o.getFullYear(),o.getMonth(),o.getDate())}.json`,a.click(),URL.revokeObjectURL(r),localStorage.setItem(`sm-last-backup`,t.exported_at),b.msg=`Backup esportato.`,E(l,u,p,b)}catch(e){b.msg=`Errore esportazione: `+e.message,E(l,u,p,b)}}),u.querySelector(`#set-import`).addEventListener(`change`,async t=>{let n=t.target.files?.[0];if(n){if(!await C(`Ripristinare i dati dal file selezionato? I record con lo stesso ID verranno aggiornati.`))t.target.value=``;else try{let t=JSON.parse(await n.text()),r=t?.data||t,i=await e(r),a=Object.entries(i).map(([e,t])=>`${e}: ${t}`).join(`, `);await T(l,u,p,a?`Ripristino completato (${a}).`:`Nessun dato da ripristinare.`)}catch(e){b.msg=`Errore ripristino: `+e.message,E(l,u,p,b)}}})}export{w as renderSettings};
+  `,c.querySelector(`#set-logout`).addEventListener(`click`,()=>y()),c.querySelector(`#set-theme-select`).addEventListener(`change`,e=>{u(e.target.value)}),c.querySelector(`#set-glass`).addEventListener(`change`,e=>{h(e.target.checked)}),c.querySelector(`#set-profile-form`).addEventListener(`submit`,async e=>{e.preventDefault();try{await l(f.user.id,e.target.display_name.value.trim()||null),await T(s,c,f,`Profilo salvato.`)}catch(e){b.msg=`Errore profilo: `+e.message,E(s,c,f,b)}}),c.querySelector(`#set-year-form`).addEventListener(`submit`,async e=>{e.preventDefault();let t=e.target;try{await m(t.label.value.trim(),t.make_current.checked),await T(s,c,f)}catch(e){b.msg=`Errore anno: `+e.message,E(s,c,f,b)}}),c.querySelectorAll(`[data-year-current]`).forEach(e=>e.addEventListener(`click`,async()=>{try{await r(e.dataset.yearCurrent),await T(s,c,f)}catch(e){b.msg=`Errore: `+e.message,E(s,c,f,b)}})),c.querySelectorAll(`[data-year-del]`).forEach(e=>e.addEventListener(`click`,async()=>{if(await C(`Eliminare questo anno accademico e i relativi semestri/materie?`))try{await i(e.dataset.yearDel),await T(s,c,f)}catch(e){b.msg=`Errore: `+e.message,E(s,c,f,b)}})),c.querySelector(`#set-sem-form`)?.addEventListener(`submit`,async e=>{e.preventDefault();try{await p(w.id,e.target.name.value.trim()),await T(s,c,f)}catch(e){b.msg=`Errore semestre: `+e.message,E(s,c,f,b)}}),c.querySelectorAll(`[data-sem-name]`).forEach(e=>e.addEventListener(`change`,async()=>{let t=e.value.trim();if(t)try{await o(e.dataset.semName,{name:t}),await T(s,c,f)}catch(e){b.msg=`Errore semestre: `+e.message,E(s,c,f,b)}})),c.querySelectorAll(`[data-subj-row]`).forEach(e=>{let t=e.dataset.subjRow,r=async e=>{try{await n(t,e)}catch(e){b.msg=`Errore materia: `+e.message,E(s,c,f,b)}};e.querySelector(`[data-subj-color]`).addEventListener(`change`,e=>r({color:e.target.value})),e.querySelector(`[data-subj-name]`).addEventListener(`change`,e=>{let t=e.target.value.trim();t&&r({name:t})}),e.querySelector(`[data-subj-cfu]`).addEventListener(`change`,e=>r({cfu:e.target.value?Number(e.target.value):null})),e.querySelector(`[data-subj-drive]`).addEventListener(`change`,e=>r({drive_url:e.target.value.trim()||null}))}),c.querySelector(`#set-pref-form`).addEventListener(`submit`,async e=>{e.preventDefault();let n=e.target;try{b.settings=await t(f.user.id,{review_interval_low:Number(n.review_interval_low.value)||1,review_interval_mid:Number(n.review_interval_mid.value)||3,review_interval_high:Number(n.review_interval_high.value)||7,daily_goal_minutes:Number(n.daily_goal_minutes.value)||0}),b.msg=`Preferenze salvate.`,E(s,c,f,b)}catch(e){b.msg=`Errore preferenze: `+e.message,E(s,c,f,b)}}),c.querySelector(`#set-export`).addEventListener(`click`,async()=>{try{let e=await a(),t={exported_at:new Date().toISOString(),version:1,data:e},n=new Blob([JSON.stringify(t,null,2)],{type:`application/json`}),r=URL.createObjectURL(n),i=document.createElement(`a`),o=new Date;i.href=r,i.download=`study-manager-backup-${S(o.getFullYear(),o.getMonth(),o.getDate())}.json`,i.click(),URL.revokeObjectURL(r),localStorage.setItem(`sm-last-backup`,t.exported_at),b.msg=`Backup esportato.`,E(s,c,f,b)}catch(e){b.msg=`Errore esportazione: `+e.message,E(s,c,f,b)}}),c.querySelector(`#set-import`).addEventListener(`change`,async t=>{let n=t.target.files?.[0];if(n){if(!await C(`Ripristinare i dati dal file selezionato? I record con lo stesso ID verranno aggiornati.`))t.target.value=``;else try{let t=JSON.parse(await n.text()),r=t?.data||t,i=await e(r),a=Object.entries(i).map(([e,t])=>`${e}: ${t}`).join(`, `);await T(s,c,f,a?`Ripristino completato (${a}).`:`Nessun dato da ripristinare.`)}catch(e){b.msg=`Errore ripristino: `+e.message,E(s,c,f,b)}}})}export{w as renderSettings};
