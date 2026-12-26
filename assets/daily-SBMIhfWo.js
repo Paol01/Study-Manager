@@ -1,8 +1,8 @@
-import{O as e,Tt as t,at as n,kt as r,ot as i,qt as a,s as o}from"./index-CBl_CZcr.js";import{a as s,c,d as l,f as u,i as d,n as f,o as p,r as m,s as h,t as g,u as _}from"./daily-BoY2_iSM.js";import{r as v,t as y}from"./confirm-D0ZW_XSU.js";var b=[`domenica`,`lunedì`,`martedì`,`mercoledì`,`giovedì`,`venerdì`,`sabato`];function x(e){let[t,n,r]=e.split(`-`).map(Number);return`${b[new Date(t,n-1,r,12,0,0).getDay()]} ${r} ${v[n-1].toLowerCase()} ${t}`}function S(e,t=`days`){let n=new Set(_(e));return`
+import{Mt as e,Ot as t,Qt as n,ct as r,k as i,s as a,st as o}from"./index-Ckc8v_qd.js";import{a as s,c,d as l,f as u,i as d,n as f,o as p,r as m,s as h,t as g,u as _}from"./daily-DsKnjPgC.js";import{r as v,t as y}from"./confirm-C3wNthEt.js";var b=[`domenica`,`lunedì`,`martedì`,`mercoledì`,`giovedì`,`venerdì`,`sabato`];function x(e){let[t,n,r]=e.split(`-`).map(Number);return`${b[new Date(t,n-1,r,12,0,0).getDay()]} ${r} ${v[n-1].toLowerCase()} ${t}`}function S(e,t=`days`){let r=new Set(_(e));return`
     <div class="da-days-picker">
-      ${f.map((e,r)=>`
+      ${f.map((e,i)=>`
         <label class="da-day-pill">
-          <input type="checkbox" name="${a(t)}" value="${r}" ${n.has(r)?`checked`:``} />
+          <input type="checkbox" name="${n(t)}" value="${i}" ${r.has(i)?`checked`:``} />
           <span>${e}</span>
         </label>
       `).join(``)}
@@ -29,26 +29,26 @@ import{O as e,Tt as t,at as n,kt as r,ot as i,qt as a,s as o}from"./index-CBl_CZ
         <section class="card">
           <p class="muted">Tabella <code>daily_activities</code> non ancora creata su Supabase. Esegui lo script <code>supabase/daily_activities.sql</code> nell’SQL Editor di Supabase e ricarica la pagina.</p>
         </section>
-      `)}}async function E(e){let[t,r]=await Promise.all([n(),i()]);e.activities=t,e.logs=r,e.logMap=d(r)}function D(e,t){let n=u(),r=t.activities.filter(e=>h(e,n)),i=r.filter(e=>c(t.logMap,e.id,n)).length,a=t.activities.filter(e=>e.is_active!==!1),o=t.activities.length-a.length;e.textContent=t.activities.length?`${a.length} attive${o?` · ${o} in pausa`:``}`:`Nessuna attività: creane una qui sotto`;let l=e.closest(`.da-page`)?.querySelector(`#da-stats`);if(!l||(l.hidden=!t.activities.length,l.hidden))return;let d=s(t.activities,t.logMap,n,7),f=Math.max(0,...a.map(e=>m(e,t.logMap,n)));l.innerHTML=`
+      `)}}async function E(e){let[t,n]=await Promise.all([o(),r()]);e.activities=t,e.logs=n,e.logMap=d(n)}function D(e,t){let n=u(),r=t.activities.filter(e=>h(e,n)),i=r.filter(e=>c(t.logMap,e.id,n)).length,a=t.activities.filter(e=>e.is_active!==!1),o=t.activities.length-a.length;e.textContent=t.activities.length?`${a.length} attive${o?` · ${o} in pausa`:``}`:`Nessuna attività: creane una qui sotto`;let l=e.closest(`.da-page`)?.querySelector(`#da-stats`);if(!l||(l.hidden=!t.activities.length,l.hidden))return;let d=s(t.activities,t.logMap,n,7),f=Math.max(0,...a.map(e=>m(e,t.logMap,n)));l.innerHTML=`
     <span><strong>${i}/${r.length}</strong> oggi</span>
     <span><strong>${d==null?`—`:d+`%`}</strong> ultimi 7 giorni</span>
     <span><strong>${f}</strong> serie migliore</span>
-  `}function O(e,t){let n=m(e,t.logMap,u());return n>=2?`<span class="badge da-streak" title="Giorni previsti completati di fila">${n} di fila</span>`:``}function k(n,i,s){let d=s.selectedDate,f=d===u(),m=s.activities.filter(e=>e.is_active!==!1),_=m.filter(e=>h(e,d)),v=m.filter(e=>!h(e,d)),b=s.activities.filter(e=>!h(e,d)&&c(s.logMap,e.id,d)),T=s.showUnscheduled?[..._,...v,...b.filter(e=>e.is_active===!1)]:[..._,...b],A=_.filter(e=>c(s.logMap,e.id,d)).length,j=_.length?Math.round(A/_.length*100):0;i.innerHTML=`
-    ${s.error?`<p class="muted tt-err">${a(s.error)}</p>`:``}
+  `}function O(e,t){let n=m(e,t.logMap,u());return n>=2?`<span class="badge da-streak" title="Giorni previsti completati di fila">${n} di fila</span>`:``}function k(r,o,s){let d=s.selectedDate,f=d===u(),m=s.activities.filter(e=>e.is_active!==!1),_=m.filter(e=>h(e,d)),v=m.filter(e=>!h(e,d)),b=s.activities.filter(e=>!h(e,d)&&c(s.logMap,e.id,d)),T=s.showUnscheduled?[..._,...v,...b.filter(e=>e.is_active===!1)]:[..._,...b],A=_.filter(e=>c(s.logMap,e.id,d)).length,j=_.length?Math.round(A/_.length*100):0;o.innerHTML=`
+    ${s.error?`<p class="muted tt-err">${n(s.error)}</p>`:``}
     <div class="bento-main-split">
     <div class="bento-col">
     <section class="card">
       <div class="da-date-bar">
         <div class="da-date-nav">
           <button type="button" class="ghost day-mini-btn" id="da-prev-day" aria-label="Giorno precedente">‹</button>
-          <input type="date" id="da-date" value="${a(d)}" aria-label="Seleziona giorno" />
+          <input type="date" id="da-date" value="${n(d)}" aria-label="Seleziona giorno" />
           <button type="button" class="ghost day-mini-btn" id="da-next-day" aria-label="Giorno successivo">›</button>
           ${f?``:`<button type="button" class="ghost day-mini-btn" id="da-today">Oggi</button>`}
         </div>
       </div>
 
       <div class="da-day-head">
-        <h2>${f?`Oggi · `:``}${a(x(d))}</h2>
+        <h2>${f?`Oggi · `:``}${n(x(d))}</h2>
         <span class="badge">${A}/${_.length} previste</span>
       </div>
 
@@ -58,16 +58,16 @@ import{O as e,Tt as t,at as n,kt as r,ot as i,qt as a,s as o}from"./index-CBl_CZ
             </div>`:``}
 
       ${T.length?`<ul class="da-checklist">
-              ${T.map(e=>{let t=c(s.logMap,e.id,d),n=h(e,d);return`
-                    <li class="da-item${t?` done`:``}" style="--c:${a(e.color||`#7fd6a0`)}">
+              ${T.map(e=>{let t=c(s.logMap,e.id,d),r=h(e,d);return`
+                    <li class="da-item${t?` done`:``}" style="--c:${n(e.color||`#7fd6a0`)}">
                       <label class="da-item-label">
                         <input type="checkbox" data-da-toggle="${e.id}" ${t?`checked`:``} />
-                        <span class="dot" style="background:${a(e.color||`#7fd6a0`)}"></span>
-                        <span class="da-item-title">${a(e.title)}</span>
+                        <span class="dot" style="background:${n(e.color||`#7fd6a0`)}"></span>
+                        <span class="da-item-title">${n(e.title)}</span>
                       </label>
-                      ${n?``:`<span class="badge">Fuori programma</span>`}
+                      ${r?``:`<span class="badge">Fuori programma</span>`}
                       ${f?O(e,s):``}
-                      <span class="muted da-days-badge">${a(p(e.days_of_week))}</span>
+                      <span class="muted da-days-badge">${n(p(e.days_of_week))}</span>
                     </li>
                   `}).join(``)}
             </ul>`:`<p class="muted">Nessuna attività prevista per questo giorno. Aggiungine una qui sotto!</p>`}
@@ -104,10 +104,10 @@ import{O as e,Tt as t,at as n,kt as r,ot as i,qt as a,s as o}from"./index-CBl_CZ
       <h2>Gestisci attività (${s.activities.length})</h2>
       ${s.activities.length?`<div class="stack">
               ${s.activities.map((e,t)=>s.editingId===e.id?`
-                      <form class="da-manage-card da-edit-form stack" data-da-edit-form="${e.id}" style="--c:${a(e.color||`#7fd6a0`)}">
+                      <form class="da-manage-card da-edit-form stack" data-da-edit-form="${e.id}" style="--c:${n(e.color||`#7fd6a0`)}">
                         <div class="row">
-                          <input type="color" name="color" value="${a(e.color||`#7fd6a0`)}" class="da-color-inp" aria-label="Colore" />
-                          <input type="text" name="title" value="${a(e.title)}" required aria-label="Nome attività" />
+                          <input type="color" name="color" value="${n(e.color||`#7fd6a0`)}" class="da-color-inp" aria-label="Colore" />
+                          <input type="text" name="title" value="${n(e.title)}" required aria-label="Nome attività" />
                         </div>
                         <div class="da-days-row">
                           <span class="muted da-days-lbl">Giorni:</span>
@@ -124,11 +124,11 @@ import{O as e,Tt as t,at as n,kt as r,ot as i,qt as a,s as o}from"./index-CBl_CZ
                         </div>
                       </form>
                     `:`
-                    <div class="da-manage-row${e.is_active===!1?` paused`:``}" style="--c:${a(e.color||`#7fd6a0`)}">
-                      <span class="dot" style="background:${a(e.color||`#7fd6a0`)}"></span>
+                    <div class="da-manage-row${e.is_active===!1?` paused`:``}" style="--c:${n(e.color||`#7fd6a0`)}">
+                      <span class="dot" style="background:${n(e.color||`#7fd6a0`)}"></span>
                       <div class="da-manage-info">
-                        <strong>${a(e.title)}</strong>
-                        <span class="muted">${a(p(e.days_of_week))}${e.is_active===!1?` · In pausa`:``}</span>
+                        <strong>${n(e.title)}</strong>
+                        <span class="muted">${n(p(e.days_of_week))}${e.is_active===!1?` · In pausa`:``}</span>
                       </div>
                       ${O(e,s)}
                       <div class="da-manage-actions">
@@ -144,4 +144,4 @@ import{O as e,Tt as t,at as n,kt as r,ot as i,qt as a,s as o}from"./index-CBl_CZ
     </section>
     </div>
     </div>
-  `,i.querySelector(`#da-prev-day`).addEventListener(`click`,()=>{s.selectedDate=l(s.selectedDate,-1),k(n,i,s)}),i.querySelector(`#da-next-day`).addEventListener(`click`,()=>{s.selectedDate=l(s.selectedDate,1),k(n,i,s)}),i.querySelector(`#da-today`)?.addEventListener(`click`,()=>{s.selectedDate=u(),k(n,i,s)}),i.querySelector(`#da-date`).addEventListener(`change`,e=>{e.target.value&&(s.selectedDate=e.target.value,k(n,i,s))}),i.querySelector(`#da-show-unscheduled`)?.addEventListener(`change`,e=>{s.showUnscheduled=e.target.checked,k(n,i,s)}),i.querySelectorAll(`[data-da-toggle]`).forEach(e=>e.addEventListener(`change`,async()=>{s.error=``;try{await t(e.dataset.daToggle,s.selectedDate,e.checked),await E(s),D(n,s),k(n,i,s)}catch(e){s.error=`Errore: `+e.message,k(n,i,s)}}));let M=i.querySelector(`#da-add-form`);M.querySelectorAll(`[data-preset]`).forEach(e=>e.addEventListener(`click`,()=>w(M,e.dataset.preset,`days`))),M.addEventListener(`submit`,async e=>{e.preventDefault();let t=M.elements.title.value.trim();if(t){s.error=``;try{await o({title:t,color:M.elements.color.value||`#7fd6a0`,days_of_week:C(M,`days`),position:s.activities.length}),await E(s),D(n,s),k(n,i,s)}catch(e){s.error=`Errore: `+e.message,k(n,i,s)}}}),i.querySelectorAll(`[data-da-edit]`).forEach(e=>e.addEventListener(`click`,()=>{s.editingId=e.dataset.daEdit,k(n,i,s),i.querySelector(`[data-da-edit-form] input[name="title"]`)?.focus()})),i.querySelector(`[data-da-cancel-edit]`)?.addEventListener(`click`,()=>{s.editingId=null,k(n,i,s)});let N=i.querySelector(`[data-da-edit-form]`);N&&(N.querySelectorAll(`[data-edit-preset]`).forEach(e=>e.addEventListener(`click`,()=>w(N,e.dataset.editPreset,`edit_days`))),N.addEventListener(`submit`,async e=>{e.preventDefault();let t=N.dataset.daEditForm,a=N.elements.title.value.trim();if(a){s.error=``;try{await r(t,{title:a,color:N.elements.color.value||`#7fd6a0`,days_of_week:C(N,`edit_days`)}),s.editingId=null,await E(s),D(n,s),k(n,i,s)}catch(e){s.error=`Errore: `+e.message,k(n,i,s)}}})),i.querySelectorAll(`[data-da-active]`).forEach(e=>e.addEventListener(`click`,async()=>{s.error=``;try{await r(e.dataset.daActive,{is_active:e.dataset.val===`1`}),await E(s),D(n,s),k(n,i,s)}catch(e){s.error=`Errore: `+e.message,k(n,i,s)}})),i.querySelectorAll(`[data-da-move]`).forEach(e=>e.addEventListener(`click`,async()=>{let t=e.dataset.daMove,a=Number(e.dataset.dir),o=s.activities.findIndex(e=>e.id===t),c=o+a;if(o<0||c<0||c>=s.activities.length)return;let l=[...s.activities],[u]=l.splice(o,1);l.splice(c,0,u),s.error=``;try{await Promise.all(l.map((e,t)=>e.position===t?null:r(e.id,{position:t}))),await E(s),k(n,i,s)}catch(e){s.error=`Errore: `+e.message,k(n,i,s)}})),i.querySelectorAll(`[data-da-del]`).forEach(t=>t.addEventListener(`click`,async()=>{if(await y(`Eliminare questa attività giornaliera e tutto il suo storico?`)){s.error=``;try{await e(t.dataset.daDel),await E(s),D(n,s),k(n,i,s)}catch(e){s.error=`Errore: `+e.message,k(n,i,s)}}}))}export{T as renderDailyActivities};
+  `,o.querySelector(`#da-prev-day`).addEventListener(`click`,()=>{s.selectedDate=l(s.selectedDate,-1),k(r,o,s)}),o.querySelector(`#da-next-day`).addEventListener(`click`,()=>{s.selectedDate=l(s.selectedDate,1),k(r,o,s)}),o.querySelector(`#da-today`)?.addEventListener(`click`,()=>{s.selectedDate=u(),k(r,o,s)}),o.querySelector(`#da-date`).addEventListener(`change`,e=>{e.target.value&&(s.selectedDate=e.target.value,k(r,o,s))}),o.querySelector(`#da-show-unscheduled`)?.addEventListener(`change`,e=>{s.showUnscheduled=e.target.checked,k(r,o,s)}),o.querySelectorAll(`[data-da-toggle]`).forEach(e=>e.addEventListener(`change`,async()=>{s.error=``;try{await t(e.dataset.daToggle,s.selectedDate,e.checked),await E(s),D(r,s),k(r,o,s)}catch(e){s.error=`Errore: `+e.message,k(r,o,s)}}));let M=o.querySelector(`#da-add-form`);M.querySelectorAll(`[data-preset]`).forEach(e=>e.addEventListener(`click`,()=>w(M,e.dataset.preset,`days`))),M.addEventListener(`submit`,async e=>{e.preventDefault();let t=M.elements.title.value.trim();if(t){s.error=``;try{await a({title:t,color:M.elements.color.value||`#7fd6a0`,days_of_week:C(M,`days`),position:s.activities.length}),await E(s),D(r,s),k(r,o,s)}catch(e){s.error=`Errore: `+e.message,k(r,o,s)}}}),o.querySelectorAll(`[data-da-edit]`).forEach(e=>e.addEventListener(`click`,()=>{s.editingId=e.dataset.daEdit,k(r,o,s),o.querySelector(`[data-da-edit-form] input[name="title"]`)?.focus()})),o.querySelector(`[data-da-cancel-edit]`)?.addEventListener(`click`,()=>{s.editingId=null,k(r,o,s)});let N=o.querySelector(`[data-da-edit-form]`);N&&(N.querySelectorAll(`[data-edit-preset]`).forEach(e=>e.addEventListener(`click`,()=>w(N,e.dataset.editPreset,`edit_days`))),N.addEventListener(`submit`,async t=>{t.preventDefault();let n=N.dataset.daEditForm,i=N.elements.title.value.trim();if(i){s.error=``;try{await e(n,{title:i,color:N.elements.color.value||`#7fd6a0`,days_of_week:C(N,`edit_days`)}),s.editingId=null,await E(s),D(r,s),k(r,o,s)}catch(e){s.error=`Errore: `+e.message,k(r,o,s)}}})),o.querySelectorAll(`[data-da-active]`).forEach(t=>t.addEventListener(`click`,async()=>{s.error=``;try{await e(t.dataset.daActive,{is_active:t.dataset.val===`1`}),await E(s),D(r,s),k(r,o,s)}catch(e){s.error=`Errore: `+e.message,k(r,o,s)}})),o.querySelectorAll(`[data-da-move]`).forEach(t=>t.addEventListener(`click`,async()=>{let n=t.dataset.daMove,i=Number(t.dataset.dir),a=s.activities.findIndex(e=>e.id===n),c=a+i;if(a<0||c<0||c>=s.activities.length)return;let l=[...s.activities],[u]=l.splice(a,1);l.splice(c,0,u),s.error=``;try{await Promise.all(l.map((t,n)=>t.position===n?null:e(t.id,{position:n}))),await E(s),k(r,o,s)}catch(e){s.error=`Errore: `+e.message,k(r,o,s)}})),o.querySelectorAll(`[data-da-del]`).forEach(e=>e.addEventListener(`click`,async()=>{if(await y(`Eliminare questa attività giornaliera e tutto il suo storico?`)){s.error=``;try{await i(e.dataset.daDel),await E(s),D(r,s),k(r,o,s)}catch(e){s.error=`Errore: `+e.message,k(r,o,s)}}}))}export{T as renderDailyActivities};
