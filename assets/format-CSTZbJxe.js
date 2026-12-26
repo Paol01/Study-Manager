@@ -1,0 +1,1 @@
+import{r as e}from"./confirm-B4rU0X55.js";import{d as t}from"./daily-B6g1PlZP.js";function n(e){let t=Math.floor(e/60),n=Math.round(e%60);return!t&&n?`${n}m`:n?`${t}h ${n}m`:`${t}h`}function r(n){let r=t=>`${Number(t.slice(8))} ${e[Number(t.slice(5,7))-1].slice(0,3).toLowerCase()}`;return`${r(n)} – ${r(t(n,6))}`}export{r as n,n as t};
