@@ -24,6 +24,8 @@ const FREE_PRACTICE = 500
 const SIMULATIONS = 900
 // Le piccole correzioni di una nota non cambiano il piano e non meritano un salvataggio
 const MIN_WORDS_CHANGE = 20
+// Una nota appena creata entra quando c'è qualcosa da studiare
+const MIN_NEW_WORDS = 50
 
 const countWords = (text) => text.split(/\s+/).filter(Boolean).length
 const withoutNumber = (name) => name.replace(/^\d+(\.\d+)*\s+/, '')
@@ -144,17 +146,25 @@ function sectionsChanged(saved, next) {
   )
 }
 
-// Capitolo di teoria di una nota di esercizi: stesso codice (E1.2 → 1.2) o teoria più citata
+// Parole importanti di un titolo, ridotte all'inizio: «matrice» e «matrici» sono la stessa
+const titleStems = (name) => new Set((normalizeName(name).match(/[a-z]{4,}/g) || []).map((w) => w.slice(0, 5)))
+
+// Capitolo di teoria di una nota di esercizi: stesso codice (E1.2 → 1.2), altrimenti la teoria con
+// il titolo più simile o più citata nella nota; a parità l'ultima, così gli esercizi vengono dopo
 function practiceChapter(file, theory) {
   const code = codeOf(file.name)?.replace(/^[A-Za-z]/, '')
   const same = code?.includes('.') && theory.find((t) => t.chapter === code)
   if (same) return same.chapter
-  const count = (t) => file.links.filter((l) => l === t.name).length
+  const stems = titleStems(file.name)
   const best = theory
-    .map((t) => ({ t, n: count(t) }))
-    .filter((x) => x.n)
-    .sort((a, b) => b.n - a.n || b.t.position - a.t.position)[0]
-  return best?.t.chapter ?? null
+    .map((t) => ({
+      ...t,
+      alike: [...titleStems(t.name)].filter((w) => stems.has(w)).length,
+      cited: file.links.filter((l) => l === t.name).length,
+    }))
+    .filter((t) => t.alike || t.cited)
+    .sort((a, b) => b.alike - a.alike || b.cited - a.cited || b.position - a.position)[0]
+  return best?.chapter ?? null
 }
 
 // Aggiunge a ogni nota nuova di una materia capitolo e posto nel piano
@@ -221,6 +231,7 @@ export function planChanges({ files, rows, subjects, folders = {} }) {
       }
     }
     if (!row) {
+      if (file.words < MIN_NEW_WORDS) continue
       if (!fresh.has(subjectId)) fresh.set(subjectId, [])
       fresh.get(subjectId).push(file)
       continue

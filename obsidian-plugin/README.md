@@ -17,3 +17,16 @@ Comandi (`Ctrl+P`):
 - **Controlla i collegamenti rotti**: verifica che tutti i file collegati in `program_items.obsidian_path` e `program_notes.vault_path` esistano ancora nel vault. Mostra i mancanti raggruppati per materia (argomento, tipo e percorso); se trova un unico file con lo stesso nome in un'altra cartella (es. spostato o rinominato fuori da Obsidian), propone il pulsante **Usa questo** per aggiornare il percorso sul sito, oppure permette di rimuovere il collegamento con **Scollega** (previa conferma).
 
 Se rinomini o sposti una nota, un PDF o un'intera cartella, il plugin aggiorna da solo i percorsi sul sito (in un colpo solo per le cartelle, senza aggiornamenti doppi sui singoli file).
+
+## Argomenti del Piano
+
+Il plugin porta da solo le note del vault nel piano di studio del sito (tabella `plan_notes`): un minuto dopo l'avvio di Obsidian e due minuti dopo l'ultima modifica a una nota. Funziona solo su PC e si spegne in Impostazioni → Study Manager. Il comando **Aggiorna gli argomenti del Piano** lo fa subito e mostra il risultato.
+
+Le regole stanno in `plan-notes.js`:
+- **Materia**: la cartella principale con lo stesso nome che la materia ha sul sito, anche con un numero davanti (`4 Fisica 1`). Se il nome non corrisponde, la materia si sceglie dalla finestra del comando.
+- **Tipo**: la sottocartella di `Note`. `Teoria` = teoria, `Esercizi…` = esercizi, `Quesiti…` = quesiti, `Domande…` o `Teoria …` (es. `Teoria seconda parte`) = domande di teoria, `Codici` o `Laboratori` = codice, `Temi d'esame` o `Simulazioni…` = simulazioni. I numeri davanti non contano. Le note messe direttamente in `Note` sono teoria; in una cartella già nel piano vale il tipo delle sue note.
+- **Fuori dal piano**: ogni altra cartella (es. `Ripasso`, `Immagini`), guide e indici (`00 …`, `0.0 …`), note con meno di 50 parole.
+- **Sotto-argomenti**: i paragrafi `##` della nota.
+- **Ordine**: il numero con cui comincia il nome della nota. Gli esercizi seguono la teoria con lo stesso numero (`E1.2` → `1.2`), oppure quella con il titolo più simile o più citata nella nota.
+
+Livello, difficoltà, minuti fatti e spunte «so già» non cambiano mai. Una nota già finita resta finita anche se si allunga. Se una nota sparisce dal vault resta nel piano finché non la si toglie dalla finestra del comando.

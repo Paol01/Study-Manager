@@ -1,7 +1,9 @@
 // Plugin Obsidian "Study Manager": collega note e cheatsheet del vault agli argomenti del programma.
 // I collegamenti stanno in program_items.obsidian_path e nella tabella program_notes.
-import { Plugin, PluginSettingTab, Setting, Notice, FuzzySuggestModal, Modal, TFile, TFolder } from 'obsidian'
+// Tiene anche aggiornati gli argomenti del piano di studio (plan_notes) con le note del vault.
+import { Plugin, PluginSettingTab, Setting, Notice, FuzzySuggestModal, Modal, Platform, TFile, TFolder } from 'obsidian'
 import { createClient } from '@supabase/supabase-js'
+import { classify, noteTitle, planChanges, readNote } from './plan-notes.js'
 
 const SUPABASE_URL = 'https://brqlquwxasnpxfpwvjeu.supabase.co'
 // Chiave pubblica (la stessa del sito): i dati sono protetti dalle policy RLS e dal login.
@@ -11,6 +13,11 @@ const SITE_URL = 'https://paol01.github.io/Study-Manager/'
 const SUPPORTED_EXTENSIONS = new Set(['md', 'pdf'])
 const FOLDER_RENAME_TTL_MS = 5000
 const FOLDER_DEBOUNCE_MS = 50
+// Il piano si aggiorna poco dopo l'avvio (OneDrive finisce di scaricare) e quando si smette di scrivere
+const PLAN_START_MS = 60 * 1000
+const PLAN_QUIET_MS = 2 * 60 * 1000
+const PLAN_PAGE = 1000
+const PLAN_COLUMNS = 'id,subject_id,kind,title,chapter,vault_path,words,sections,minutes_done,position'
 
 const STATUS_LABELS = {
   not_started: 'Non iniziato',
@@ -65,7 +72,7 @@ function sleep(ms) {
 
 export default class StudyManagerPlugin extends Plugin {
   async onload() {
-    this.data = Object.assign({ auth: {} }, await this.loadData())
+    this.data = Object.assign({ auth: {}, autoPlan: true, planFolders: {} }, await this.loadData())
     this.items = []
     this.subjects = new Map()
     this.recentFolderRenames = []
@@ -120,6 +127,13 @@ export default class StudyManagerPlugin extends Plugin {
       name: 'Controlla i collegamenti rotti',
       callback: () => this.checkBrokenLinks(),
     })
+    this.addCommand({
+      id: 'aggiorna-piano',
+      name: 'Aggiorna gli argomenti del Piano',
+      callback: () => this.syncPlan({ manual: true }),
+    })
+    this.register(() => clearTimeout(this.planTimer))
+    this.app.workspace.onLayoutReady(() => this.watchPlanNotes())
 
     // Se una nota, un PDF o una cartella viene rinominata o spostata, aggiorna i percorsi sul sito
     this.registerEvent(
@@ -128,6 +142,100 @@ export default class StudyManagerPlugin extends Plugin {
         else if (file instanceof TFile) this.onRename(file, oldPath)
       })
     )
+  }
+
+  // Da solo soltanto su PC: sul telefono il vault può essere scaricato a metà
+  watchPlanNotes() {
+    if (!Platform.isDesktopApp) return
+    this.schedulePlanSync(PLAN_START_MS)
+    const onChange = (file) => {
+      if (file instanceof TFile && classify(file.path)) this.schedulePlanSync(PLAN_QUIET_MS)
+    }
+    for (const event of ['create', 'modify', 'rename']) this.registerEvent(this.app.vault.on(event, onChange))
+  }
+
+  schedulePlanSync(delay) {
+    clearTimeout(this.planTimer)
+    if (this.data.autoPlan) this.planTimer = setTimeout(() => this.syncPlan(), delay)
+  }
+
+  async loadPlanRows() {
+    const rows = []
+    for (let from = 0; ; from += PLAN_PAGE) {
+      const { data, error } = await this.db
+        .from('plan_notes')
+        .select(PLAN_COLUMNS)
+        .order('id')
+        .range(from, from + PLAN_PAGE - 1)
+      if (error) throw error
+      rows.push(...data)
+      if (data.length < PLAN_PAGE) return rows
+    }
+  }
+
+  async readPlanFiles() {
+    const files = []
+    for (const file of this.app.vault.getMarkdownFiles()) {
+      const info = classify(file.path)
+      if (info) files.push({ path: file.path, ...info, ...readNote(info.name, await this.app.vault.cachedRead(file)) })
+    }
+    return files
+  }
+
+  // Porta nel piano del sito le note nuove e quelle cambiate. Livello, difficoltà, minuti fatti e
+  // spunte «so già» restano; una nota sparita dal vault si toglie solo a mano, dalla finestra.
+  async syncPlan({ manual = false } = {}) {
+    if (this.planSyncing) {
+      if (manual) new Notice('Study Manager: aggiornamento del Piano già in corso')
+      return
+    }
+    this.planSyncing = true
+    try {
+      if (!(manual ? await this.requireLogin() : await this.isLoggedIn())) return
+      const [subjects, rows, files] = await Promise.all([
+        this.db.from('subjects').select('id,name'),
+        this.loadPlanRows(),
+        this.readPlanFiles(),
+      ])
+      if (subjects.error) throw subjects.error
+      const changes = planChanges({ files, rows, subjects: subjects.data, folders: this.data.planFolders })
+      await this.savePlanChanges(changes)
+      const names = new Map(subjects.data.map((s) => [s.id, s.name]))
+      if (manual) new PlanSyncModal(this, changes, names).open()
+      else this.notifyPlanChanges(changes, names)
+    } catch (e) {
+      // Da solo riprova alla prossima modifica o al prossimo avvio: un avviso ogni volta sarebbe di troppo
+      if (manual) new Notice(`Study Manager: aggiornamento del Piano non riuscito (${e.message})`)
+      else console.warn('Study Manager: aggiornamento del Piano non riuscito', e)
+    } finally {
+      this.planSyncing = false
+    }
+  }
+
+  async savePlanChanges({ inserts, updates }) {
+    if (inserts.length) {
+      // Se un altro PC l'ha già aggiunta, resta la sua riga
+      const { error } = await this.db
+        .from('plan_notes')
+        .upsert(inserts, { onConflict: 'user_id,vault_path', ignoreDuplicates: true })
+      if (error) throw error
+    }
+    for (const { id, patch } of updates) {
+      const { error } = await this.db.from('plan_notes').update(patch).eq('id', id)
+      if (error) throw error
+    }
+  }
+
+  notifyPlanChanges({ inserts, unknown }, names) {
+    for (const line of insertedLines(inserts, names)) new Notice(`Study Manager: nel Piano ${line}`)
+    const fresh = unknown.filter((folder) => !this.warnedFolders?.has(folder))
+    this.warnedFolders = new Set(unknown)
+    for (const folder of fresh) {
+      new Notice(
+        `Study Manager: «${folder}» non corrisponde a nessuna materia del sito. Per scegliere la materia usa il comando «Aggiorna gli argomenti del Piano».`,
+        10000
+      )
+    }
   }
 
   withNote(checking, action) {
@@ -366,29 +474,33 @@ export default class StudyManagerPlugin extends Plugin {
     if (!(await this.isLoggedIn())) return
 
     const pattern = `${escapeLike(oldPrefix)}%`
-    const [itemsRes, notesRes] = await Promise.all([
+    const [itemsRes, notesRes, planRes] = await Promise.all([
       this.db.from('program_items').select('id,obsidian_path').like('obsidian_path', pattern),
       this.db.from('program_notes').select('id,vault_path').like('vault_path', pattern),
+      this.db.from('plan_notes').select('id,vault_path').like('vault_path', pattern),
     ])
-    if (itemsRes.error) return this.notifySaveError(itemsRes.error)
-    if (notesRes.error) return this.notifySaveError(notesRes.error)
+    const loadError = itemsRes.error || notesRes.error || planRes.error
+    if (loadError) return this.notifySaveError(loadError)
 
     const itemRows = itemsRes.data.filter((r) => r.obsidian_path?.startsWith(oldPrefix))
     const noteRows = notesRes.data.filter((r) => r.vault_path?.startsWith(oldPrefix))
-    if (!itemRows.length && !noteRows.length) return
+    const planRows = planRes.data.filter((r) => r.vault_path.startsWith(oldPrefix))
+    if (!itemRows.length && !noteRows.length && !planRows.length) return
 
-    const [itemResults, noteResults] = await Promise.all([
+    const [itemResults, noteResults, planResults] = await Promise.all([
       this.renameFolderRows('program_items', 'obsidian_path', itemRows, oldPrefix, newPrefix),
       this.renameFolderRows('program_notes', 'vault_path', noteRows, oldPrefix, newPrefix),
+      this.renameFolderRows('plan_notes', 'vault_path', planRows, oldPrefix, newPrefix),
     ])
 
     const updatedById = new Map(itemResults.filter((r) => !r.error).map((r) => [r.id, r.nextPath]))
     for (const i of this.items) if (updatedById.has(i.id)) i.obsidian_path = updatedById.get(i.id)
 
-    const err = itemResults.find((r) => r.error)?.error || noteResults.find((r) => r.error)?.error
+    const err = [...itemResults, ...noteResults, ...planResults].find((r) => r.error)?.error
     if (err) return this.notifySaveError(err)
 
     const total = itemResults.length + noteResults.length
+    if (!total) return
     new Notice(
       `Study Manager: ${total === 1 ? '1 riga aggiornata' : `${total} righe aggiornate`} (${formatRowCounts(itemResults.length, noteResults.length)})`
     )
@@ -400,12 +512,17 @@ export default class StudyManagerPlugin extends Plugin {
     if (this.isFromFolderRename(file.path, oldPath)) return
     if (!(await this.isLoggedIn())) return
 
-    const [itemsRes, notesRes] = await Promise.all([
+    const [itemsRes, notesRes, planRes] = await Promise.all([
       this.db.from('program_items').select('id').eq('obsidian_path', oldPath),
       this.db.from('program_notes').select('id,kind,title').eq('vault_path', oldPath),
+      // Nel piano il titolo è sempre il nome del file
+      this.db
+        .from('plan_notes')
+        .update({ vault_path: file.path, title: noteTitle(baseName(file.path)) })
+        .eq('vault_path', oldPath),
     ])
-    if (itemsRes.error) return this.notifySaveError(itemsRes.error)
-    if (notesRes.error) return this.notifySaveError(notesRes.error)
+    const loadError = itemsRes.error || notesRes.error || planRes.error
+    if (loadError) return this.notifySaveError(loadError)
 
     const itemIds = itemsRes.data.map((r) => r.id)
     const noteRows = notesRes.data
@@ -518,6 +635,82 @@ export default class StudyManagerPlugin extends Plugin {
       return false
     }
     return true
+  }
+}
+
+// «3 argomenti nuovi in Fisica», una riga per materia
+function insertedLines(inserts, names) {
+  const counts = new Map()
+  for (const row of inserts) counts.set(row.subject_id, (counts.get(row.subject_id) || 0) + 1)
+  return [...counts].map(
+    ([id, n]) => `${n === 1 ? '1 argomento nuovo' : `${n} argomenti nuovi`} in ${names.get(id) || 'una materia'}`
+  )
+}
+
+// Risultato dell'aggiornamento a mano: cosa è cambiato e cosa resta da decidere
+class PlanSyncModal extends Modal {
+  constructor(plugin, changes, names) {
+    super(plugin.app)
+    this.plugin = plugin
+    this.changes = changes
+    this.names = names
+  }
+
+  onOpen() {
+    const { contentEl } = this
+    const { inserts, updates, missing, unknown } = this.changes
+    contentEl.createEl('h2', { text: 'Argomenti del Piano' })
+    const lines = insertedLines(inserts, this.names)
+    if (updates.length) lines.push(updates.length === 1 ? '1 argomento aggiornato' : `${updates.length} argomenti aggiornati`)
+    if (!lines.length) lines.push('Gli argomenti sono già aggiornati')
+    for (const text of lines) contentEl.createEl('p', { text })
+
+    if (unknown.length) {
+      contentEl.createEl('h3', { text: 'Cartelle senza materia' })
+      for (const folder of unknown) {
+        new Setting(contentEl)
+          .setName(folder)
+          .setDesc('Nessuna materia del sito ha questo nome.')
+          .addDropdown((d) => {
+            d.addOption('', 'Scegli la materia')
+            for (const [id, name] of this.names) d.addOption(id, name)
+            d.onChange((id) => id && this.chooseSubject(folder, id))
+          })
+      }
+    }
+    if (missing.length) {
+      contentEl.createEl('h3', { text: 'Note che non ci sono più nel vault' })
+      for (const row of missing) this.renderMissing(contentEl, row)
+    }
+  }
+
+  onClose() {
+    this.contentEl.empty()
+  }
+
+  async chooseSubject(folder, id) {
+    this.plugin.data.planFolders[folder] = id
+    await this.plugin.saveData(this.plugin.data)
+    this.close()
+    await this.plugin.syncPlan({ manual: true })
+  }
+
+  renderMissing(container, row) {
+    const setting = new Setting(container).setName(row.title).setDesc(row.vault_path)
+    let sure = false
+    setting.addButton((b) =>
+      b.setButtonText('Togli dal piano').onClick(async () => {
+        // Con la riga si perdono anche i minuti fatti: serve un secondo clic
+        if (!sure) {
+          sure = true
+          b.setButtonText('Conferma').setWarning()
+          return
+        }
+        const { error } = await this.plugin.db.from('plan_notes').delete().eq('id', row.id)
+        if (error) return this.plugin.notifySaveError(error)
+        setting.settingEl.remove()
+      })
+    )
   }
 }
 
@@ -758,6 +951,16 @@ class StudyManagerSettingTab extends PluginSettingTab {
           b.setButtonText('Esci').onClick(async () => {
             await this.plugin.db.auth.signOut()
             this.display()
+          })
+        )
+      new Setting(containerEl)
+        .setName('Aggiorna da solo gli argomenti del Piano')
+        .setDesc('Le note nuove o cambiate di teoria, esercizi, quesiti e simulazioni arrivano sul sito. Solo su PC.')
+        .addToggle((t) =>
+          t.setValue(this.plugin.data.autoPlan).onChange(async (value) => {
+            this.plugin.data.autoPlan = value
+            await this.plugin.saveData(this.plugin.data)
+            this.plugin.schedulePlanSync(PLAN_QUIET_MS)
           })
         )
       return
