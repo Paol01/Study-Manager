@@ -28,11 +28,12 @@ const brief = (t) => {
   return words.length > 2 ? words.map((w) => w[0]).join('').toUpperCase() : t
 }
 
-// Prossime lezioni, saltando le vacanze e la sessione d'esame
+// Prossime lezioni, saltando le vacanze e la sessione d'esame.
+// I blocchi ricevuti valgono solo per i prossimi 7 giorni (settimane tipo dell'Orario).
 function nextLessons(data, now, count) {
   const minute = now.getHours() * 60 + now.getMinutes()
   const out = []
-  for (let i = 0; i < 120 && out.length < count; i++) {
+  for (let i = 0; i < 7 && out.length < count; i++) {
     const date = plusDays(now, i)
     const day = iso(date)
     if (data.off.some((o) => day >= o.a && day <= o.b)) continue

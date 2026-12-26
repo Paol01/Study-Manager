@@ -42,11 +42,19 @@ returns json language sql stable security definer set search_path = '' as $$
   )
   select json_build_object(
     'day', me.today,
+    -- i prossimi 7 giorni secondo le settimane tipo (timetable_weeks.sql): un giorno
+    -- personalizzato sostituisce la settimana tipo. 'd' resta il giorno della settimana.
     'blocks', coalesce((
       select json_agg(json_build_object('d', b.day_of_week, 's', b.start_minutes, 'e', b.end_minutes, 't', b.title, 'c', s.color)
         order by b.day_of_week, b.start_minutes)
-      from public.timetable_blocks b join subs s on s.id = b.subject_id
-      where b.user_id = me.user_id), '[]'::json),
+      from generate_series(0, 6) n
+      cross join lateral (select me.today + n as day) g
+      left join public.timetable_days x on x.user_id = me.user_id and x.day = g.day
+      left join public.timetable_plan p on p.user_id = me.user_id and p.week_start = date_trunc('week', g.day::timestamp)::date
+      join public.timetable_blocks b on b.user_id = me.user_id
+        and b.day_of_week = extract(isodow from g.day)::int - 1
+        and case when x.id is not null then b.day_id = x.id else b.week_id = p.week_id end
+      join subs s on s.id = b.subject_id), '[]'::json),
     'off', coalesce((
       select json_agg(json_build_object('a', c.start_date, 'b', c.end_date) order by c.start_date)
       from public.calendar_events c

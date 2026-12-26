@@ -16,12 +16,15 @@ import {
   deleteAnnotation,
   listCalendarEvents,
   listAllTimetableBlocks,
+  listTimetablePlan,
+  listTimetableDays,
   listDailyActivities,
   listDailyActivityLogs,
   setDailyActivityLog,
   getProfile,
 } from '../../services/database.js'
 import { isActivityScheduledOn, buildLogMap, isLogDone } from '../../utils/daily.js'
+import { buildSchedule } from '../../utils/timetable.js'
 import { buildTree, subjectProgress } from '../../utils/calculations.js'
 import { MESI, toISO, localDate } from '../../utils/dates.js'
 import { esc } from '../../utils/html.js'
@@ -137,7 +140,7 @@ export async function renderHome(root, session) {
     reviews: [],
     annotations: [],
     events: [],
-    timetable: [],
+    schedule: buildSchedule({ blocks: [], plan: [], days: [] }),
     dailyActivities: [],
     dailyLogs: [],
     dailyLogMap: new Map(),
@@ -164,6 +167,8 @@ async function loadAll(root, state) {
     annotations,
     events,
     timetable,
+    timetablePlan,
+    timetableDays,
     dailyActivities,
     dailyLogs,
   ] = await Promise.all([
@@ -178,6 +183,8 @@ async function loadAll(root, state) {
     soft(listAnnotations(), []),
     soft(listCalendarEvents(), []),
     soft(listAllTimetableBlocks(), []),
+    soft(listTimetablePlan(), []),
+    soft(listTimetableDays(), []),
     soft(listDailyActivities(), []),
     soft(listDailyActivityLogs(), []),
   ])
@@ -200,7 +207,7 @@ async function loadAll(root, state) {
   state.reviews = reviews
   state.annotations = annotations
   state.events = events.map(parsePeriod)
-  state.timetable = timetable
+  state.schedule = buildSchedule({ blocks: timetable, plan: timetablePlan, days: timetableDays })
   state.dailyActivities = dailyActivities
   state.dailyLogs = dailyLogs
   state.dailyLogMap = buildLogMap(dailyLogs)
@@ -267,8 +274,6 @@ function renderHomeNotice(root, state, failed) {
 }
 
 function getDayMeta(iso, state) {
-  const dow = (new Date(iso + 'T12:00:00').getDay() + 6) % 7
-
   const periods = state.events.filter((ev) => ev.start_date <= iso && ev.end_date >= iso)
   const holidays = periods.filter((ev) => ev.kind === 'holiday')
   const events = periods.filter((ev) => ev.kind !== 'holiday')
@@ -301,15 +306,15 @@ function getDayMeta(iso, state) {
   const reviews = state.reviews.filter((r) => r.due_date === iso)
   const tasks = state.tasks.filter((t) => t.due_date === iso)
   const annotations = state.annotations.filter((a) => a.note_date === iso)
-  const lessons = state.timetable
-    .filter((b) => b.day_of_week === dow)
-    .sort((a, b) => a.start_minutes - b.start_minutes)
+  // In vacanza spariscono le lezioni, non lo studio e gli altri impegni messi nell'Orario
+  const lessons = state.schedule
+    .blocksOn(iso)
+    .filter((b) => !holidays.length || !b.subject_id || b.is_study)
   const dailyActivities = state.dailyActivities.filter(
     (a) => isActivityScheduledOn(a, iso) || isLogDone(state.dailyLogMap, a.id, iso)
   )
 
   return {
-    isHoliday: holidays.length > 0,
     periods,
     holidays,
     events,
@@ -813,21 +818,17 @@ function renderDayDetail(root, state) {
         meta.lessons.length
           ? `<div class="day-block">
         <h4>Orario</h4>
-        ${
-          meta.isHoliday
-            ? '<p class="muted">Giorno di vacanza: lezioni ordinarie sospese.</p>'
-            : `<div class="day-timetable">
-                  ${meta.lessons
-                    .map(
-                      (b) => `
-                    <span class="day-tt-pill" style="border-left:4px solid ${esc(b.color)}">
-                      <strong>${fromMinutes(b.start_minutes)}–${fromMinutes(b.end_minutes)}</strong> ${esc(b.title)}
-                    </span>
-                  `
-                    )
-                    .join('')}
-                </div>`
-        }
+        <div class="day-timetable">
+          ${meta.lessons
+            .map(
+              (b) => `
+            <span class="day-tt-pill" style="border-left:4px solid ${esc(b.color)}">
+              <strong>${fromMinutes(b.start_minutes)}–${fromMinutes(b.end_minutes)}</strong> ${esc(b.title)}
+            </span>
+          `
+            )
+            .join('')}
+        </div>
       </div>`
           : ''
       }
