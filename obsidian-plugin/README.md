@@ -23,7 +23,7 @@ Se rinomini o sposti una nota, un PDF o un'intera cartella, il plugin aggiorna d
 Il plugin porta da solo le note del vault nel piano di studio del sito (tabella `plan_notes`): un minuto dopo l'avvio di Obsidian e due minuti dopo l'ultima modifica a una nota. Funziona solo su PC e si spegne in Impostazioni → Study Manager. Il comando **Aggiorna gli argomenti del Piano** lo fa subito e mostra il risultato.
 
 Le regole stanno in `plan-notes.js`:
-- **Materia**: la cartella principale con lo stesso nome che la materia ha sul sito, anche con un numero davanti (`4 Fisica 1`). Se il nome non corrisponde, la materia si sceglie dalla finestra del comando.
+- **Materia**: la cartella principale con lo stesso nome che la materia ha sul sito, per esempio `Fisica 1` (un numero davanti non conta). Se il nome non corrisponde, la materia si sceglie dalla finestra del comando.
 - **Tipo**: la sottocartella di `Note`. `Teoria` = teoria, `Esercizi…` = esercizi, `Quesiti…` = quesiti, `Domande…` o `Teoria …` (es. `Teoria seconda parte`) = domande di teoria, `Codici` o `Laboratori` = codice, `Temi d'esame` o `Simulazioni…` = simulazioni. I numeri davanti non contano. Le note messe direttamente in `Note` sono teoria; in una cartella già nel piano vale il tipo delle sue note.
 - **Fuori dal piano**: ogni altra cartella (es. `Ripasso`, `Immagini`), guide e indici (`00 …`, `0.0 …`), note con meno di 50 parole.
 - **Sotto-argomenti**: i paragrafi `##` della nota.

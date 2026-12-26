@@ -474,29 +474,32 @@ export default class StudyManagerPlugin extends Plugin {
     if (!(await this.isLoggedIn())) return
 
     const pattern = `${escapeLike(oldPrefix)}%`
-    const [itemsRes, notesRes, planRes] = await Promise.all([
+    const [itemsRes, notesRes, planRes, filesRes] = await Promise.all([
       this.db.from('program_items').select('id,obsidian_path').like('obsidian_path', pattern),
       this.db.from('program_notes').select('id,vault_path').like('vault_path', pattern),
       this.db.from('plan_notes').select('id,vault_path').like('vault_path', pattern),
+      this.db.from('program_files').select('id,vault_path').like('vault_path', pattern),
     ])
-    const loadError = itemsRes.error || notesRes.error || planRes.error
+    const loadError = itemsRes.error || notesRes.error || planRes.error || filesRes.error
     if (loadError) return this.notifySaveError(loadError)
 
     const itemRows = itemsRes.data.filter((r) => r.obsidian_path?.startsWith(oldPrefix))
     const noteRows = notesRes.data.filter((r) => r.vault_path?.startsWith(oldPrefix))
     const planRows = planRes.data.filter((r) => r.vault_path.startsWith(oldPrefix))
-    if (!itemRows.length && !noteRows.length && !planRows.length) return
+    const fileRows = filesRes.data.filter((r) => r.vault_path?.startsWith(oldPrefix))
+    if (!itemRows.length && !noteRows.length && !planRows.length && !fileRows.length) return
 
-    const [itemResults, noteResults, planResults] = await Promise.all([
+    const [itemResults, noteResults, planResults, fileResults] = await Promise.all([
       this.renameFolderRows('program_items', 'obsidian_path', itemRows, oldPrefix, newPrefix),
       this.renameFolderRows('program_notes', 'vault_path', noteRows, oldPrefix, newPrefix),
       this.renameFolderRows('plan_notes', 'vault_path', planRows, oldPrefix, newPrefix),
+      this.renameFolderRows('program_files', 'vault_path', fileRows, oldPrefix, newPrefix),
     ])
 
     const updatedById = new Map(itemResults.filter((r) => !r.error).map((r) => [r.id, r.nextPath]))
     for (const i of this.items) if (updatedById.has(i.id)) i.obsidian_path = updatedById.get(i.id)
 
-    const err = [...itemResults, ...noteResults, ...planResults].find((r) => r.error)?.error
+    const err = [...itemResults, ...noteResults, ...planResults, ...fileResults].find((r) => r.error)?.error
     if (err) return this.notifySaveError(err)
 
     const total = itemResults.length + noteResults.length
@@ -512,7 +515,7 @@ export default class StudyManagerPlugin extends Plugin {
     if (this.isFromFolderRename(file.path, oldPath)) return
     if (!(await this.isLoggedIn())) return
 
-    const [itemsRes, notesRes, planRes] = await Promise.all([
+    const [itemsRes, notesRes, planRes, filesRes] = await Promise.all([
       this.db.from('program_items').select('id').eq('obsidian_path', oldPath),
       this.db.from('program_notes').select('id,kind,title').eq('vault_path', oldPath),
       // Nel piano il titolo è sempre il nome del file
@@ -520,8 +523,9 @@ export default class StudyManagerPlugin extends Plugin {
         .from('plan_notes')
         .update({ vault_path: file.path, title: noteTitle(baseName(file.path)) })
         .eq('vault_path', oldPath),
+      this.db.from('program_files').update({ vault_path: file.path }).eq('vault_path', oldPath),
     ])
-    const loadError = itemsRes.error || notesRes.error || planRes.error
+    const loadError = itemsRes.error || notesRes.error || planRes.error || filesRes.error
     if (loadError) return this.notifySaveError(loadError)
 
     const itemIds = itemsRes.data.map((r) => r.id)
