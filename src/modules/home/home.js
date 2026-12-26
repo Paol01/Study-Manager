@@ -315,7 +315,6 @@ function getDayMeta(iso, state) {
   )
 
   return {
-    isHoliday: holidays.length > 0,
     periods,
     holidays,
     events,
