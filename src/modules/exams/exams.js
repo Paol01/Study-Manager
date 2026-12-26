@@ -9,14 +9,12 @@ import {
   updateExam,
   deleteExam,
   addExamAppointment,
-  updateExamAppointment,
   deleteExamAppointment,
 } from '../../services/database.js'
 import { MESI, toISO } from '../../utils/dates.js'
 import { daysBetween } from '../../utils/reviews.js'
 import {
   PACE_WINDOW,
-  appointmentsToConfirm,
   examCfu,
   futureAppointments,
   overallPace,
@@ -29,6 +27,8 @@ import {
 } from '../../utils/exams.js'
 import { esc } from '../../utils/html.js'
 import { askConfirm } from '../../utils/confirm.js'
+import { todayISO } from '../../utils/daily.js'
+import { bindOutcomes, outcomeHTML, pendingOutcomes, recordOutcome } from './outcome.js'
 
 const EXAM_STATUSES = [
   { id: 'upcoming', label: 'Da sostenere' },
@@ -232,31 +232,6 @@ function timelineHTML(active, today) {
   `
 }
 
-/* --- Esito degli appelli passati --- */
-
-function confirmHTML(state, today) {
-  const pending = state.exams.flatMap((exam) =>
-    appointmentsToConfirm(exam, today).map((appt) => ({ exam, appt }))
-  )
-  return pending
-    .map(
-      ({ exam, appt }) => `
-      <form class="card ex-confirm" data-confirm="${appt.id}" data-exam-id="${exam.id}">
-        <div>
-          <strong>Com’è andato ${esc(exam.title)}?</strong>
-          <span class="muted">${esc(appt.label)} del ${formatDay(appt.exam_date)}</span>
-        </div>
-        <div class="ex-confirm-actions">
-          <input name="grade" placeholder="Voto (es. 28, 30L)" aria-label="Voto" />
-          <button type="submit">Superato</button>
-          <button type="button" class="ghost" data-outcome="failed">Non superato</button>
-          <button type="button" class="ghost" data-outcome="absent">Assente</button>
-        </div>
-      </form>`
-    )
-    .join('')
-}
-
 /* --- Schede --- */
 
 function editHTML(exam, state) {
@@ -279,7 +254,7 @@ function editHTML(exam, state) {
             (a) => `
           <div class="ex-appt-edit">
             <span><strong>${esc(a.label)}</strong> <span class="muted">${formatDay(a.exam_date)} ${a.exam_date.slice(0, 4)}</span></span>
-            <select data-appt-outcome="${a.id}" data-exam-id="${exam.id}" data-appt-date="${a.exam_date}" aria-label="Esito appello">
+            <select data-appt-outcome="${a.id}" data-exam-id="${exam.id}" aria-label="Esito appello">
               ${APPT_OUTCOMES.map(
                 (o) => `<option value="${o.id}" ${o.id === a.outcome ? 'selected' : ''}>${o.label}</option>`
               ).join('')}
@@ -510,7 +485,9 @@ function draw(root, state) {
 
   body.innerHTML = `
     ${state.error ? `<p class="muted tt-err">${esc(state.error)}</p>` : ''}
-    ${confirmHTML(state, today)}
+    ${pendingOutcomes(state.exams, today)
+      .map((p) => outcomeHTML(p))
+      .join('')}
     ${timelineHTML(active, today)}
     <div class="bento-main-split">
       <div class="bento-col">
@@ -544,32 +521,7 @@ function bindEvents(root, body, state) {
     draw(root, state)
   }
 
-  const recordOutcome = async (examId, apptId, date, outcome, grade) => {
-    await updateExamAppointment(apptId, { outcome })
-    if (outcome !== 'passed') return
-    await updateExam(examId, {
-      status: 'passed',
-      passed_on: date,
-      ...(grade !== undefined ? { grade } : {}),
-    })
-  }
-
-  body.querySelectorAll('[data-confirm]').forEach((form) => {
-    const { confirm: apptId, examId } = form.dataset
-    const appt = state.exams
-      .find((e) => e.id === examId)
-      .exam_appointments.find((a) => a.id === apptId)
-    form.addEventListener('submit', (e) => {
-      e.preventDefault()
-      const grade = form.grade.value.trim() || null
-      run(() => recordOutcome(examId, apptId, appt.exam_date, 'passed', grade))
-    })
-    form.querySelectorAll('[data-outcome]').forEach((btn) =>
-      btn.addEventListener('click', () =>
-        run(() => recordOutcome(examId, apptId, appt.exam_date, btn.dataset.outcome))
-      )
-    )
-  })
+  bindOutcomes(body, state.exams, todayISO(), run)
 
   body.querySelectorAll('[data-edit]').forEach((el) =>
     el.addEventListener('toggle', () => {
@@ -607,9 +559,11 @@ function bindEvents(root, body, state) {
 
   body.querySelectorAll('[data-appt-outcome]').forEach((sel) =>
     sel.addEventListener('change', () =>
-      run(() =>
-        recordOutcome(sel.dataset.examId, sel.dataset.apptOutcome, sel.dataset.apptDate, sel.value)
-      )
+      run(() => {
+        const exam = state.exams.find((e) => e.id === sel.dataset.examId)
+        const appt = exam.exam_appointments.find((a) => a.id === sel.dataset.apptOutcome)
+        return recordOutcome({ exam, appt, outcome: sel.value, today: todayISO() })
+      })
     )
   )
 

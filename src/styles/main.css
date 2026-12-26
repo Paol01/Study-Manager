@@ -2827,6 +2827,7 @@ main.pl-page { max-width: 1240px; }
 .pl-bar i { display: block; height: 100%; background: var(--subj); }
 .pl-brief { display: grid; gap: 14px; }
 .pl-brief .pl-topics { font-size: 0.85rem; line-height: 1.45; margin-top: 3px; color: var(--muted); }
+.pl-page .ex-confirm { margin-bottom: 14px; }
 .pl-page .pl-week { margin-bottom: 14px; }
 .pl-page summary { cursor: pointer; }
 .pl-week summary h2 { display: inline; font-size: 1.15rem; margin-right: 12px; }
