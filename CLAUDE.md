@@ -50,11 +50,11 @@ Non c'è uno stato globale né un virtual DOM: ogni navigazione rifà il render 
 
 **Schema SQL** — `supabase/*.sql` sono script da eseguire a mano nell'SQL editor di Supabase (non migrazioni automatiche). Tutte le tabelle hanno `user_id uuid default auth.uid()`, RLS attiva e una policy `user_id = auth.uid()`: le insert non passano `user_id`. Le tabelle base (`academic_years`, `semesters`, `subjects`, `program_items`, `profiles`) non hanno uno script nel repo. Per vederne la struttura, usa il loro uso in `database.js` o il database reale.
 
-**Stato nel browser** — `localStorage` contiene solo preferenze UI: tema (`sm-theme`, applicato con `data-theme` su `<html>`), nodi compressi del programma e il timer della sessione in corso (`sessions.js`).
+**Stato nel browser** — `localStorage` contiene solo preferenze UI: colore (`sm-theme`, `data-theme` su `<html>`), stile (`sm-stile`, `data-stile`), nodi compressi del programma e il timer della sessione in corso (`sessions.js`).
 
 **Widget** — I widget (telefono e bacheca di Windows) leggono i dati dalla funzione Supabase `widget` (`supabase/functions/widget/index.ts`), che chiama `widget_payload()` con un token segreto di `widget_feed` (`supabase/widget_feed.sql`). Il token non va mai scritto nel repo, che è pubblico. `src/services/widget.js` registra `public/sw.js` (solo Edge su Windows, solo per il widget: nessuna cache delle pagine) e tiene allineato il timer in corso con `widget_feed.timer` nei due sensi (`pushTimer` / `pullTimer`), perché i widget del telefono possono avviarlo, metterlo in pausa e salvarlo (`widget_action()`, solo con `write_token`). I widget di Windows sono tre (esami, studio, oggi): Adaptive Card in `public/widgets/`, disegni creati in `sw.js`. `widget_feed` è fuori dal backup di proposito.
 
-**Stili** — Un unico `src/styles/main.css` con variabili CSS per i temi (`[data-theme=...]`) e uno stile "bento" (classi `bento-*`). `--navbar-h` viene aggiornata da `main.js` con un `ResizeObserver`.
+**Stili** — `src/styles/main.css` ha tutte le regole di base, le variabili CSS per i sei colori (`[data-theme=...]`) e le classi "bento" (`bento-*`). `src/styles/sobrio.css` è lo stile predefinito (`html[data-stile='sobrio']`): ridefinisce colori, riquadri, carattere (IBM Plex Sans in `src/assets/fonts/`) e menu (barra in basso fino a 1060 px, colonna a sinistra sul PC; le voci senza `tab` in `NAV_SECTIONS` stanno nella pagina `#altro`). In Impostazioni si può tornare allo stile classico (`sm-stile`), quindi ogni modifica di layout va provata in tutti e due; `liquid-glass.css` vale solo nel classico. Per i colori usa le variabili, non valori fissi. `--navbar-h` viene aggiornata da `main.js` con un `ResizeObserver`.
 
 ## Delega ai sub-agenti
 

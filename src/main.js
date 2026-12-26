@@ -1,6 +1,7 @@
 import './styles/main.css'
 import './styles/liquid-glass.css'
-import { applyTheme, getSavedTheme, applyGlass, getSavedGlass } from './utils/theme.js'
+import './styles/sobrio.css'
+import { applyTheme, getSavedTheme, applyStyle, getSavedStyle } from './utils/theme.js'
 import { onAuthChange, signOut } from './services/auth.js'
 import { renderLogin } from './modules/auth/login.js'
 import { esc } from './utils/html.js'
@@ -21,6 +22,7 @@ const PAGES = {
   'attivita-giornaliere': () => import('./modules/daily/daily.js').then((m) => m.renderDailyActivities),
   impostazioni: () => import('./modules/settings/settings.js').then((m) => m.renderSettings),
   palestra: () => import('./modules/gym/gym.js').then((m) => m.renderGym),
+  altro: () => import('./modules/more/more.js').then((m) => m.renderMore),
 }
 
 // Titolo della scheda del browser per ogni pagina
@@ -38,19 +40,21 @@ const PAGE_TITLES = {
   'attivita-giornaliere': 'Attività giornaliere',
   impostazioni: 'Impostazioni',
   palestra: 'Palestra',
+  altro: 'Altro',
 }
 
+// `tab`: sul telefono la voce sta nella barra in basso (stile sobrio), le altre nella pagina «Altro»
 const NAV_SECTIONS = [
-  { id: 'home', label: 'Home', color: 'var(--home-accent)' },
-  { id: 'orario', label: 'Orario', color: '#a8c8f0' },
-  { id: 'piano', label: 'Piano', color: '#8fd6d2' },
+  { id: 'home', label: 'Home', color: 'var(--home-accent)', tab: true },
+  { id: 'orario', label: 'Orario', color: '#a8c8f0', tab: true },
+  { id: 'piano', label: 'Piano', color: '#8fd6d2', tab: true },
   { id: 'programma', label: 'Programma', color: '#e0a0dc' },
   { id: 'sessioni', label: 'Sessioni', color: '#b4b4b4' },
   { id: 'cose-da-fare', label: 'Cose da fare', color: '#9fe3b4' },
   { id: 'ripassi', label: 'Ripassi', color: '#f7a6a6' },
   { id: 'esami', label: 'Esami', color: '#f4c6aa' },
   { id: 'annotazioni', label: 'Annotazioni', color: '#b8d8f8' },
-  { id: 'statistiche', label: 'Statistiche', color: '#fbfb9c' },
+  { id: 'statistiche', label: 'Statistiche', color: '#fbfb9c', tab: true },
 ]
 
 const ICON_ATTRS =
@@ -59,9 +63,30 @@ const ICON_SETTINGS = `<svg ${ICON_ATTRS}><path d="M4 6h8M16 6h4M4 12h2M10 12h10
 const ICON_GYM = `<svg ${ICON_ATTRS}><path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"/></svg>`
 const ICON_LOGOUT = `<svg ${ICON_ATTRS}><path d="M9 4H5v16h4M15 8l4 4-4 4M19 12H9"/></svg>`
 
+// Icone delle voci di menu: si vedono solo nello stile sobrio
+const icon = (d) => `<svg ${ICON_ATTRS}><path d="${d}"/></svg>`
+const NAV_ICONS = {
+  home: icon('M4 11l8-7 8 7v9H4z'),
+  orario: icon('M4 6h16v14H4zM4 10h16M8 3v4M16 3v4'),
+  piano: icon('M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01'),
+  programma: icon('M5 4h14v16H5zM9 8h6M9 12h6'),
+  sessioni: icon('M12 7v5l3 2M21 12a9 9 0 11-18 0 9 9 0 0118 0z'),
+  'cose-da-fare': icon('M4 12l5 5L20 6'),
+  ripassi: icon('M4 12a8 8 0 0114-5l2 2M20 4v5h-5M20 12a8 8 0 01-14 5l-2-2M4 20v-5h5'),
+  esami: icon('M3 9l9-5 9 5-9 5zM7 12v5c3 2 7 2 10 0v-5'),
+  annotazioni: icon('M4 20l1-5L16 4l4 4L9 19z'),
+  statistiche: icon('M5 20V11M12 20V4M19 20v-6'),
+  altro: icon('M5 12h.01M12 12h.01M19 12h.01'),
+}
+const MORE_SECTIONS = [
+  ...NAV_SECTIONS.filter((s) => !s.tab).map((s) => ({ id: s.id, label: s.label, icon: NAV_ICONS[s.id] })),
+  { id: 'palestra', label: 'Palestra', icon: ICON_GYM },
+  { id: 'impostazioni', label: 'Impostazioni', icon: ICON_SETTINGS },
+]
+
 const app = document.getElementById('app')
 applyTheme(getSavedTheme())
-applyGlass(getSavedGlass())
+applyStyle(getSavedStyle())
 
 let session = null
 let rendered = false
@@ -120,6 +145,7 @@ function ensureShell() {
 
 function renderNavbar(navbar, activePage) {
   const current = activePage || 'home'
+  const inMore = current === 'altro' || MORE_SECTIONS.some((s) => s.id === current)
   navbar.innerHTML = `
     <div class="bento-topbar">
       <a href="#home" class="bento-brand">
@@ -129,14 +155,15 @@ function renderNavbar(navbar, activePage) {
 
       <nav class="bento-nav-pill" aria-label="Sezioni">
         ${NAV_SECTIONS.map(
-          (s) => `<a class="bento-nav-item${current === s.id ? ' active' : ''}" href="#${s.id}"${current === s.id ? ' aria-current="page"' : ''}><span class="bento-tile-dot" style="background:${s.color}"></span><span>${s.label}</span></a>`
+          (s) => `<a class="bento-nav-item${s.tab ? ' is-tab' : ''}${current === s.id ? ' active' : ''}" href="#${s.id}"${current === s.id ? ' aria-current="page"' : ''}><span class="bento-tile-dot" style="background:${s.color}"></span>${NAV_ICONS[s.id]}<span>${s.label}</span></a>`
         ).join('')}
+        <a class="bento-nav-item bento-nav-more${inMore ? ' active' : ''}" href="#altro"${current === 'altro' ? ' aria-current="page"' : ''}>${NAV_ICONS.altro}<span>Altro</span></a>
       </nav>
 
       <div class="bento-controls">
-        <a href="#palestra" class="bento-icon-btn${current === 'palestra' ? ' active' : ''}" title="Palestra" aria-label="Palestra"${current === 'palestra' ? ' aria-current="page"' : ''}>${ICON_GYM}</a>
-        <a href="#impostazioni" class="bento-icon-btn${current === 'impostazioni' ? ' active' : ''}" title="Impostazioni" aria-label="Impostazioni"${current === 'impostazioni' ? ' aria-current="page"' : ''}>${ICON_SETTINGS}</a>
-        <button type="button" id="global-logout" class="bento-icon-btn" title="Esci" aria-label="Esci">${ICON_LOGOUT}</button>
+        <a href="#palestra" class="bento-icon-btn${current === 'palestra' ? ' active' : ''}" title="Palestra" aria-label="Palestra"${current === 'palestra' ? ' aria-current="page"' : ''}>${ICON_GYM}<span>Palestra</span></a>
+        <a href="#impostazioni" class="bento-icon-btn${current === 'impostazioni' ? ' active' : ''}" title="Impostazioni" aria-label="Impostazioni"${current === 'impostazioni' ? ' aria-current="page"' : ''}>${ICON_SETTINGS}<span>Impostazioni</span></a>
+        <button type="button" id="global-logout" class="bento-icon-btn" title="Esci" aria-label="Esci">${ICON_LOGOUT}<span>Esci</span></button>
       </div>
     </div>
   `
@@ -156,7 +183,7 @@ function route() {
   if (!session) return renderLogin(app)
   const { navbar, view } = ensureShell()
   const [page, id] = location.hash.replace('#', '').split('/')
-  const activePage = NAV_SECTIONS.some((s) => s.id === page) || page === 'impostazioni' || page === 'palestra' ? page : 'home'
+  const activePage = NAV_SECTIONS.some((s) => s.id === page) || ['impostazioni', 'palestra', 'altro'].includes(page) ? page : 'home'
   renderNavbar(navbar, activePage)
 
   const key = PAGES[page] ? page : 'home'
@@ -173,6 +200,7 @@ function route() {
       if (routeId !== routeCount) return
       if (key === 'programma') render(view, id || null)
       else if (key === 'home' || key === 'impostazioni') render(view, session)
+      else if (key === 'altro') render(view, MORE_SECTIONS)
       else render(view)
     })
     .catch((err) => {

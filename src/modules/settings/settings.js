@@ -18,7 +18,7 @@ import {
 } from '../../services/database.js'
 import { toISO } from '../../utils/dates.js'
 import { esc } from '../../utils/html.js'
-import { THEMES, getSavedTheme, applyTheme, getSavedGlass, applyGlass } from '../../utils/theme.js'
+import { themeButtonsHTML, wireThemeButtons, getSavedStyle, applyStyle, getSavedGlass, applyGlass } from '../../utils/theme.js'
 import { askConfirm } from '../../utils/confirm.js'
 
 export async function renderSettings(root, session) {
@@ -127,14 +127,15 @@ function draw(status, body, session, state) {
     <section class="card">
       <h2>Aspetto</h2>
       <div class="set-row">
-        <label for="set-theme-select" class="muted">Colore tema e sfondo</label>
-        <select id="set-theme-select" aria-label="Colore tema e sfondo">
-          ${THEMES.map(
-            (t) => `<option value="${t.id}" ${t.id === getSavedTheme() ? 'selected' : ''}>${t.label}</option>`
-          ).join('')}
+        <label for="set-style" class="muted">Stile</label>
+        <select id="set-style">
+          <option value="sobrio" ${getSavedStyle() === 'sobrio' ? 'selected' : ''}>Nuovo (sobrio)</option>
+          <option value="classico" ${getSavedStyle() === 'classico' ? 'selected' : ''}>Vecchio (classico)</option>
         </select>
       </div>
-      <div class="set-row">
+      <p class="muted set-row">Colore del sito</p>
+      ${themeButtonsHTML()}
+      <div class="set-row" id="set-glass-row" ${getSavedStyle() === 'classico' ? '' : 'hidden'}>
         <label for="set-glass" class="muted">Effetto vetro (liquid glass)</label>
         <input type="checkbox" id="set-glass" ${getSavedGlass() ? 'checked' : ''} />
       </div>
@@ -266,8 +267,11 @@ function draw(status, body, session, state) {
 
   body.querySelector('#set-logout').addEventListener('click', () => signOut())
 
-  body.querySelector('#set-theme-select').addEventListener('change', (e) => {
-    applyTheme(e.target.value)
+  wireThemeButtons(body)
+
+  body.querySelector('#set-style').addEventListener('change', (e) => {
+    const style = applyStyle(e.target.value)
+    body.querySelector('#set-glass-row').hidden = style !== 'classico'
   })
 
   body.querySelector('#set-glass').addEventListener('change', (e) => {
