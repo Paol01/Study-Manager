@@ -5,7 +5,7 @@ import {
   updatePlanNotes,
 } from '../../services/database.js'
 import { askConfirm } from '../../utils/confirm.js'
-import { appointmentsToConfirm, futureAppointments } from '../../utils/exams.js'
+import { appointmentsToConfirm } from '../../utils/exams.js'
 import { esc } from '../../utils/html.js'
 import { retakePatches } from '../../utils/plan.js'
 
@@ -36,15 +36,13 @@ export function outcomeHTML({ exam, appt }, { later = false } = {}) {
     </form>`
 }
 
-// Dopo un appello non superato, se ce n'è un altro, il lavoro della materia torna nel piano
-const needsRetake = (exam, appt, outcome, today) =>
-  outcome === 'failed' &&
-  appt.outcome === 'scheduled' &&
-  futureAppointments(exam, today).some((a) => a.id !== appt.id)
+// Dopo un appello non superato il lavoro della materia torna da fare, anche se il prossimo
+// appello non ha ancora una data: il piano lo riprende quando la si aggiunge
+const needsRetake = (appt, outcome) => outcome === 'failed' && appt.outcome === 'scheduled'
 
-export async function recordOutcome({ exam, appt, outcome, grade, today }) {
+export async function recordOutcome({ exam, appt, outcome, grade }) {
   // Prima le note e poi l'esito: se qualcosa va storto la domanda resta e si può ripetere
-  if (exam.subject_id && needsRetake(exam, appt, outcome, today)) {
+  if (exam.subject_id && needsRetake(appt, outcome)) {
     const notes = (await listPlanNotes()).filter((n) => n.subject_id === exam.subject_id)
     for (const { ids, patch } of retakePatches(notes)) await updatePlanNotes(ids, patch)
   }
@@ -58,27 +56,27 @@ export async function recordOutcome({ exam, appt, outcome, grade, today }) {
 }
 
 // run(azione) esegue il salvataggio e ridisegna la pagina
-export function bindOutcomes(body, exams, today, run) {
+export function bindOutcomes(body, exams, run) {
   body.querySelectorAll('[data-confirm]').forEach((form) => {
     const exam = exams.find((e) => e.id === form.dataset.examId)
     const appt = exam.exam_appointments.find((a) => a.id === form.dataset.confirm)
     form.addEventListener('submit', (e) => {
       e.preventDefault()
       const grade = form.grade.value.trim() || null
-      run(() => recordOutcome({ exam, appt, outcome: 'passed', grade, today }))
+      run(() => recordOutcome({ exam, appt, outcome: 'passed', grade }))
     })
     form.querySelectorAll('[data-outcome]').forEach((btn) =>
       btn.addEventListener('click', async () => {
         const { outcome } = btn.dataset
         if (
-          needsRetake(exam, appt, outcome, today) &&
+          needsRetake(appt, outcome) &&
           !(await askConfirm(
-            'Segnare l’appello come non superato? Il Piano rimette per l’appello dopo un ripasso della teoria, metà degli esercizi e due simulazioni.',
+            'Segnare l’appello come non superato? Per il prossimo appello il Piano rimette un ripasso della teoria, metà degli esercizi e due simulazioni.',
             { ok: 'Non superato' }
           ))
         )
           return
-        run(() => recordOutcome({ exam, appt, outcome, today }))
+        run(() => recordOutcome({ exam, appt, outcome }))
       })
     )
   })

@@ -174,6 +174,7 @@ function summary(state) {
 function coverage(state, exam) {
   const id = exam.subject_id
   const { shares, missingTheory, unplaced } = state.rest
+  if (!state.notes.some((n) => n.subject_id === id)) return 'Nessun argomento caricato: per ora non c’è niente da programmare'
   if (!shares.has(id)) return 'Nel piano'
   const theory = missingTheory.get(id) || 0
   const share = shares.get(id)
@@ -548,7 +549,7 @@ function bind(status, body, state) {
     else if (next.length) state.planDay = await createPlanDay(state.today, next)
   }
 
-  bindOutcomes(body, state.exams, state.today, (action) =>
+  bindOutcomes(body, state.exams, (action) =>
     save(async () => {
       await action()
       ;[state.exams, state.notes] = await Promise.all([listExams(), listPlanNotes()])

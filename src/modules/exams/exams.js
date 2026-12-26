@@ -27,7 +27,6 @@ import {
 } from '../../utils/exams.js'
 import { esc } from '../../utils/html.js'
 import { askConfirm } from '../../utils/confirm.js'
-import { todayISO } from '../../utils/daily.js'
 import { bindOutcomes, outcomeHTML, pendingOutcomes, recordOutcome } from './outcome.js'
 
 const EXAM_STATUSES = [
@@ -521,7 +520,7 @@ function bindEvents(root, body, state) {
     draw(root, state)
   }
 
-  bindOutcomes(body, state.exams, todayISO(), run)
+  bindOutcomes(body, state.exams, run)
 
   body.querySelectorAll('[data-edit]').forEach((el) =>
     el.addEventListener('toggle', () => {
@@ -562,7 +561,7 @@ function bindEvents(root, body, state) {
       run(() => {
         const exam = state.exams.find((e) => e.id === sel.dataset.examId)
         const appt = exam.exam_appointments.find((a) => a.id === sel.dataset.apptOutcome)
-        return recordOutcome({ exam, appt, outcome: sel.value, today: todayISO() })
+        return recordOutcome({ exam, appt, outcome: sel.value })
       })
     )
   )
