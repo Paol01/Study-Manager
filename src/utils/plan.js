@@ -3,8 +3,8 @@ import { shiftISO } from './daily.js'
 // Calcolo del piano di studio: funzioni pure, nessun accesso ai dati.
 // Il tempo di una nota è parole x minuti ogni 1000 parole x difficoltà x quanto manca (livello).
 // Il calendario parte dagli esami: prima si riservano ripasso finale e simulazioni, poi si
-// riempiono i giorni con teoria, esercizi e ripassi. Se le ore non bastano, ogni capitolo
-// perde la stessa parte di esercizi; la teoria resta intera.
+// riempiono i giorni con teoria, esercizi e ripassi. Se le ore non bastano, i capitoli di una
+// materia perdono tutti la stessa parte di esercizi; la teoria resta intera.
 
 export const LEVELS = ['Da iniziare', 'Visto', 'Quasi pronto', 'Pronto']
 export const DIFFICULTIES = { 1: 'Facile', 2: 'Normale', 3: 'Difficile' }
@@ -37,6 +37,7 @@ const OTHERS_MAX = 120
 // Con tre o più esami: parte del tempo degli altri esami (e minimo al giorno) per ognuno dei più lontani
 const FAR_SHARE = 0.3
 const FAR_MIN = 30
+const SHARE_STEP = 5
 const RETAKE_SIMULATIONS = 2
 // Giorni prima dell'esame in cui cadono le simulazioni, dalla più vicina
 const SIMULATION_DAYS = [2, 3, 5, 7, 8, 10, 12, 14]
@@ -258,14 +259,14 @@ function isReviewDue(work, day) {
   return shiftISO(work.finished_on, REVIEW_AFTER_DAYS[work.reviews_done]) <= day
 }
 
-// Un tentativo con una data quota di esercizi (0-1) e una parte minima del giorno per gli altri esami
-function attempt(frame, notes, exams, share, othersShare) {
+// Un tentativo con la quota di esercizi di ogni materia (shares: id → 0-100) e una parte minima del giorno per gli altri esami
+function attempt(frame, notes, exams, shares, othersShare) {
   const works = notes
     .filter((n) => n.kind !== 'simulazione')
     .map((n) => {
       const theory = n.kind === 'teoria'
       // Un avanzo di esercizi sotto il quarto d'ora non merita una voce del piano
-      const target = theory ? noteMinutes(n) : round5(noteMinutes(n) * share)
+      const target = theory ? noteMinutes(n) : round5((noteMinutes(n) * shares.get(n.subject_id)) / 100)
       const left = n.finished_on ? 0 : Math.max(0, target - n.minutes_done)
       return {
         id: n.id,
@@ -412,43 +413,78 @@ function attempt(frame, notes, exams, share, othersShare) {
     items.sort((a, b) => a.start - b.start)
     result.push({ day: d.day, items })
   }
+  const missed = (list) => sum(list, (w) => w.missed || 0)
   return {
     days: result,
-    missing: sum(works, (w) => w.missed || 0),
+    missing: missed(works),
+    missingTheory: new Map([...bySubject].map(([id, list]) => [id, missed(list.filter((w) => w.theory))])),
     // Gli avanzi sotto il quarto d'ora non contano come lavoro che non entra
     fits: works.every((w) => (w.missed || 0) < MIN_PIECE),
   }
 }
 
+// Quota di esercizi più alta che entra, uguale per tutti gli esami
+function commonShare(tryShares, exams) {
+  let best
+  // Se non entra nemmeno la teoria, tutto il tempo va prima all'esame più vicino
+  for (const othersShare of [OTHERS_SHARE, 0]) {
+    for (let share = 100; share >= 0; share -= SHARE_STEP) {
+      const shares = new Map(exams.map((e) => [e.subjectId, share]))
+      best = { shares, othersShare, result: tryShares(shares, othersShare) }
+      if (best.result.fits) return best
+    }
+  }
+  return best
+}
+
 // Piano da `from` all'ultimo esame. blocksOn(iso) dà i blocchi dell'Orario di un giorno,
-// fromMinutes l'ora da cui contare il primo giorno.
-// Restituisce { days, share, missing, cut, unplaced }: share è la parte di esercizi che
-// entra (0-100), missing i minuti di teoria che non entrano nemmeno senza esercizi.
+// fromMinutes l'ora da cui contare il primo giorno. Restituisce:
+// - share: parte degli esercizi rimasti che entra (0-100); cut: i minuti di esercizi che restano fuori
+// - shares: la stessa quota materia per materia (Map id → 0-100)
+// - missing e missingTheory (Map per materia): minuti di teoria che non entrano nemmeno senza esercizi
+// - unplaced: simulazioni senza un posto
 export function buildPlan({ notes, exams, blocksOn, from, fromMinutes = 0 }) {
   const active = exams.filter((e) => e.date > from)
-  if (!active.length) return { days: [], share: 100, missing: 0, cut: 0, unplaced: [] }
+  if (!active.length) {
+    return { days: [], share: 100, shares: new Map(), missing: 0, missingTheory: new Map(), cut: 0, unplaced: [] }
+  }
   const subjects = new Set(active.map((e) => e.subjectId))
   const used = notes.filter((n) => subjects.has(n.subject_id))
   const frame = buildDays({ notes: used, exams: active, blocksOn, from, fromMinutes })
-  let result
-  let share
-  // Se non entra nemmeno la teoria, tutto il tempo va prima all'esame più vicino
-  for (const othersShare of [OTHERS_SHARE, 0]) {
-    for (share = 100; share >= 0; share -= 5) {
-      result = attempt(frame, used, active, share / 100, othersShare)
-      if (result.fits) break
-    }
-    if (result.fits) break
+  const tryShares = (shares, othersShare) => attempt(frame, used, active, shares, othersShare)
+  let { shares, othersShare, result } = commonShare(tryShares, active)
+
+  // Le ore che avanzano solo in certi giorni bastano a volte per gli esercizi di una materia
+  // sola: le quote salgono a turno finché non tolgono posto a niente
+  const base = result
+  const keepsAll = (next) =>
+    next.missing <= base.missing && [...next.missingTheory].every(([id, m]) => m <= base.missingTheory.get(id))
+  let open = active.map((e) => e.subjectId).filter((id) => base.fits || !base.missingTheory.get(id))
+  while (open.length) {
+    open = open.filter((id) => {
+      if (shares.get(id) >= 100) return false
+      const higher = new Map(shares).set(id, shares.get(id) + SHARE_STEP)
+      const next = tryShares(higher, othersShare)
+      if (base.fits ? !next.fits : !keepsAll(next)) return false
+      shares = higher
+      result = next
+      return true
+    })
   }
-  share = Math.max(0, share)
-  const practice = used.filter((n) => !['teoria', 'simulazione'].includes(n.kind))
+
+  const practice = used.filter((n) => !['teoria', 'simulazione'].includes(n.kind) && !n.finished_on)
+  const cut = sum(practice, (n) => {
+    const target = Math.max(n.minutes_done, round5((noteMinutes(n) * shares.get(n.subject_id)) / 100))
+    return Math.max(0, noteMinutes(n) - target)
+  })
+  const missingTheory = result.fits ? new Map() : result.missingTheory
   return {
     days: result.days,
-    share,
-    missing: result.fits ? 0 : result.missing,
-    cut: sum(practice, (n) =>
-      n.finished_on ? 0 : Math.max(0, noteMinutes(n) - Math.max(n.minutes_done, round5((noteMinutes(n) * share) / 100)))
-    ),
+    share: cut ? Math.floor((1 - cut / sum(practice, minutesLeft)) * 100) : 100,
+    shares,
+    missing: sum([...missingTheory.values()], (m) => m),
+    missingTheory,
+    cut,
     unplaced: frame.unplaced,
   }
 }
