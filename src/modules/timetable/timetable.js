@@ -6,16 +6,16 @@ import {
   listTimetableWeeks,
   listTimetablePlan,
   listTimetableDays,
-  addTimetableBlock,
-  updateTimetableBlock,
-  deleteTimetableBlock,
+  listExams,
 } from '../../services/database.js'
-import { shiftISO, todayISO } from '../../utils/daily.js'
+import { todayISO } from '../../utils/daily.js'
 import { esc } from '../../utils/html.js'
-import { buildSchedule, mondayOf, weekStudyMinutes } from '../../utils/timetable.js'
-import { bindWeeksBar, renderWeeksBarHTML, bindDaysPanel, renderDaysPanelHTML } from './weeks.js'
+import { nextExamBySubject } from '../../utils/reviews.js'
+import { buildSchedule, guessIsStudy, mondayOf, weekStudyMinutes } from '../../utils/timetable.js'
+import { canEdit, canMoveTo, createBlocks, customDayOf, dateOf, removeBlock, saveBlock } from './actions.js'
+import { bindWeekBar, renderKindNoticeHTML, renderToolsHTML, renderWeekBarHTML } from './weeks.js'
 import { bindMonth, renderMonthHTML } from './month.js'
-import { formatHours, formatWeekRange } from './format.js'
+import { formatHours } from './format.js'
 
 const HS = 7
 const HE = 23
@@ -86,36 +86,13 @@ function formatBlockSubtitle(start, end, isStudy) {
   return `${fromMinutes(start)}–${fromMinutes(end)}${isStudy ? ' · studio' : ''}`
 }
 
-/* --- Vista aperta: una settimana tipo oppure una settimana vera del calendario --- */
-
-// Giorno della settimana vera, null se si sta modificando una settimana tipo
-function dateOf(state, dow) {
-  return state.view.monday ? shiftISO(state.view.monday, dow) : null
-}
-
-// Nelle settimane vere si modificano solo i giorni personalizzati
-function dayIsEditable(state, dow) {
-  const iso = dateOf(state, dow)
-  return !iso || Boolean(state.schedule.customDay(iso))
-}
-
-// A chi appartiene un blocco messo in quel giorno
-function ownerOf(state, dow) {
-  const iso = dateOf(state, dow)
-  if (!iso) return { week_id: state.view.weekId, day_id: null }
-  return { week_id: null, day_id: state.schedule.customDay(iso)?.id ?? null }
-}
-
 function visibleBlocks(state) {
-  if (!state.view.monday) return state.blocks.filter((b) => b.week_id === state.view.weekId)
   return DAYS.flatMap((_, i) => state.schedule.blocksOn(dateOf(state, i)))
 }
 
-// Colonna di oggi nella vista aperta, -1 se la settimana in corso non è questa
+// Colonna di oggi, -1 se si guarda un'altra settimana
 function todayColumn(state) {
-  const monday = mondayOf(todayISO())
-  if (state.view.monday) return state.view.monday === monday ? todayDow() : -1
-  return state.schedule.weekIdOn(monday) === state.view.weekId ? todayDow() : -1
+  return state.monday === mondayOf(todayISO()) ? todayDow() : -1
 }
 
 /**
@@ -201,12 +178,13 @@ export async function renderTimetable(root) {
     const semester = await getOrCreateSemester(year.id)
     status.textContent = `${semester.name} · Anno accademico ${year.label}`
 
-    const [subjects, blocks, weeks, plan, days] = await Promise.all([
+    const [subjects, blocks, weeks, plan, days, exams] = await Promise.all([
       listSubjects(semester.id),
       listAllTimetableBlocks(),
       listTimetableWeeks(),
       listTimetablePlan(),
       listTimetableDays(),
+      listExams(),
     ])
     if (!body.isConnected) return
 
@@ -219,17 +197,23 @@ export async function renderTimetable(root) {
       days,
       schedule: null,
       tab: 'week',
-      // { weekId } = settimana tipo, { monday } = settimana vera
-      view: { weekId: null },
+      monday: mondayOf(todayISO()),
+      // Le modifiche valgono per tutte le settimane del modello ('all') o per un giorno ('day')
+      scope: 'all',
+      // Proposta per «Ripeti fino al»: l'ultimo dei prossimi esami
+      until: [...nextExamBySubject(exams, todayISO()).values()].sort().at(-1) || '',
+      newModel: false,
+      openTool: null,
+      message: '',
       month: todayISO().slice(0, 7),
-      weekForm: null,
-      busy: false,
+      queue: Promise.resolve(),
+      copies: new Map(),
       selectedId: null,
       draft: {
         title: '',
         subject_id: null,
         color: '#4a78d0',
-        day_of_week: todayDow(),
+        days: [todayDow()],
         start_minutes: 9 * 60,
         end_minutes: 10 * 60,
         is_study: true,
@@ -238,45 +222,33 @@ export async function renderTimetable(root) {
       error: '',
     }
 
-    state.schedule = buildSchedule(state)
-    const currentWeek = state.schedule.weekIdOn(mondayOf(todayISO()))
-    state.view.weekId = weeks.some((w) => w.id === currentWeek) ? currentWeek : (weeks[0]?.id ?? null)
-
-    const createBlockFromTemplate = async (overrides = {}, focusTitle = true) => {
-      state.error = ''
-      const day = overrides.day_of_week ?? state.draft.day_of_week
-      if (!dayIsEditable(state, day)) {
-        state.error = `${DAYS[day]} segue la settimana tipo: premi «Personalizza» per cambiarlo.`
+    const createBlockFromTemplate = (overrides = {}, focusTitle = true) => {
+      const days = overrides.day_of_week != null ? [overrides.day_of_week] : state.draft.days
+      if (!days.length || days.some((d) => !canEdit(state, d))) {
+        state.error = days.length ? 'Prima scegli un modello per questa settimana.' : 'Scegli almeno un giorno.'
         draw(body, state, createBlockFromTemplate)
         return
       }
       const isStudy = overrides.is_study ?? state.draft.is_study
-      const start = clamp(overrides.start_minutes ?? state.draft.start_minutes, MIN_MIN, MAX_MIN - MIN_DURATION)
-      const end = clamp(overrides.end_minutes ?? start + 60, start + MIN_DURATION, MAX_MIN)
-      const subj = state.subjects.find((s) => s.id === (overrides.subject_id ?? state.draft.subject_id))
+      const start = clamp(overrides.start_minutes ?? state.draft.start_minutes, 0, 24 * 60 - MIN_DURATION)
+      const end = clamp(overrides.end_minutes ?? state.draft.end_minutes, start + MIN_DURATION, 24 * 60)
+      const subjectId = overrides.subject_id !== undefined ? overrides.subject_id : state.draft.subject_id
+      const subj = state.subjects.find((s) => s.id === subjectId)
       const rawTitle = (overrides.title ?? state.draft.title ?? '').trim()
-      const title = rawTitle || subj?.name || (isStudy ? 'Studio' : 'Nuovo blocco')
-      const color = safeHex(overrides.color ?? (subj?.color || state.draft.color))
-
-      try {
-        const created = await addTimetableBlock(state.semesterId, {
-          ...ownerOf(state, day),
-          day_of_week: day,
+      return state.run(async () => {
+        const rows = await createBlocks(state, days, {
           start_minutes: start,
           end_minutes: end,
-          title,
-          color,
-          subject_id: overrides.subject_id !== undefined ? overrides.subject_id : state.draft.subject_id,
+          title: rawTitle || subj?.name || (isStudy ? 'Studio' : 'Impegno'),
+          color: safeHex(overrides.color ?? (subj?.color || state.draft.color)),
+          subject_id: subjectId,
           is_study: isStudy,
         })
-        state.blocks.push(created)
-        state.selectedId = created.id
-        state.focusTitleOnDraw = focusTitle && !rawTitle && !subj
-        draw(body, state, createBlockFromTemplate)
-      } catch (err) {
-        state.error = 'Errore: ' + err.message
-        draw(body, state, createBlockFromTemplate)
-      }
+        // Il prossimo blocco riparte pulito, senza il titolo di questo
+        state.draft.title = ''
+        state.selectedId = rows.length === 1 ? rows[0].id : null
+        state.focusTitleOnDraw = focusTitle && rows.length === 1 && !rawTitle && !subj
+      })
     }
 
     quickAddBtn.onclick = () => createBlockFromTemplate({}, true)
@@ -293,7 +265,7 @@ export async function renderTimetable(root) {
     }
     document.addEventListener('visibilitychange', onVis)
 
-    const onKey = async (e) => {
+    const onKey = (e) => {
       if (!body.isConnected) {
         window.removeEventListener('keydown', onKey)
         return
@@ -309,24 +281,21 @@ export async function renderTimetable(root) {
         !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)
       ) {
         const target = state.blocks.find((b) => String(b.id) === String(state.selectedId))
-        if (!target) return
+        if (!target || state.tab !== 'week') return
         e.preventDefault()
-        state.error = ''
-        try {
-          await deleteTimetableBlock(target.id)
-          state.blocks = state.blocks.filter((b) => b.id !== target.id)
-          state.selectedId = null
-          draw(body, state, createBlockFromTemplate)
-        } catch (err) {
-          state.error = 'Errore: ' + err.message
-          draw(body, state, createBlockFromTemplate)
-        }
+        state.run(() => removeBlock(state, target))
       }
     }
     window.addEventListener('keydown', onKey)
   } catch (err) {
     status.textContent = 'Errore: ' + err.message
   }
+}
+
+// Ore di studio sotto il nome del giorno: un blocco del tipo sbagliato si nota subito
+function studyLabel(state, dow) {
+  const minutes = state.schedule.studyMinutesOn(dateOf(state, dow))
+  return minutes ? `${formatHours(minutes)}<i> studio</i>` : '–'
 }
 
 function renderGridHTML(state) {
@@ -344,12 +313,16 @@ function renderGridHTML(state) {
   const focusDay = state.mobileDay ?? todayDow()
   const dayHeaders = DAYS.map(
     (d, i) =>
-      `<div class="${i === td ? 'today' : ''}${i === focusDay ? ' is-focus' : ''}" data-day-head="${i}" role="button" tabindex="0" aria-pressed="${i === focusDay}">${d}${state.view.monday ? ` ${Number(dateOf(state, i).slice(8))}` : ''}</div>`
+      `<div class="${i === td ? 'today' : ''}${i === focusDay ? ' is-focus' : ''}" data-day-head="${i}" role="button" tabindex="0" aria-pressed="${i === focusDay}">
+        ${d} ${Number(dateOf(state, i).slice(8))}
+        <small>${studyLabel(state, i)}</small>
+        ${customDayOf(state, i) ? `<button type="button" class="tt-day-only" data-attach-day="${i}" data-saves title="Questo giorno è diverso dal modello. Tocca per tornare al modello">diverso ↺</button>` : ''}
+      </div>`
   ).join('')
 
   const shown = visibleBlocks(state)
   const dayColumns = DAYS.map((_, i) => {
-    const locked = !dayIsEditable(state, i)
+    const locked = !canEdit(state, i)
     const dayList = shown.filter((b) => b.day_of_week === i)
     const layout = layoutDayBlocks(dayList)
 
@@ -369,7 +342,7 @@ function renderGridHTML(state) {
 
         return `
           <div
-            class="bl${isSel ? ' sel' : ''}${height < 30 ? ' is-compact' : ''}"
+            class="bl${b.is_study ? '' : ' is-other'}${isSel ? ' sel' : ''}${height < 30 ? ' is-compact' : ''}"
             data-block="${b.id}"
             ${locked ? '' : 'tabindex="0" role="button"'}
             aria-label="${esc(b.title)} ${fromMinutes(b.start_minutes)}-${fromMinutes(b.end_minutes)}"
@@ -448,15 +421,17 @@ function renderPanelHTML(block, state) {
     </div>
   `
 
+  const dayOn = (i) => (isEditing ? block.day_of_week === i : state.draft.days.includes(i))
   const dayPills = `
     <div class="tt-day-pills" role="group" aria-label="Giorno della settimana">
       ${DAYS.map(
         (d, i) => `
           <button
             type="button"
-            class="ghost tt-pill${Number(target.day_of_week) === i ? ' active' : ''}"
+            class="ghost tt-pill${dayOn(i) ? ' active' : ''}"
             data-pick-day="${i}"
-            ${dayIsEditable(state, i) ? '' : 'disabled title="Segue la settimana tipo"'}
+            aria-pressed="${dayOn(i)}"
+            ${(isEditing ? canMoveTo(state, block, i) : canEdit(state, i)) ? '' : 'disabled'}
           >${d}</button>
         `
       ).join('')}
@@ -516,7 +491,7 @@ function renderPanelHTML(block, state) {
       <div class="tt-panel-head">
         <div class="tt-panel-title">
           <span class="dot" style="background:${safeColor}"></span>
-          <h2>${isEditing ? 'Modifica blocco' : 'Crea blocco'}</h2>
+          <h2>${isEditing ? 'Modifica blocco' : 'Nuovo blocco'}</h2>
         </div>
         ${
           isEditing
@@ -532,8 +507,14 @@ function renderPanelHTML(block, state) {
       <div class="stack tt-panel-stack">
         ${
           !isEditing
-            ? `<p class="muted tt-create-hint">Scegli una materia e trascina o clicca direttamente sulla griglia, oppure compila qui sotto.</p>`
-            : ''
+            ? `<p class="muted tt-create-hint">Trascina sulla griglia, oppure compila qui sotto e scegli anche più giorni insieme.</p>`
+            : `<p class="muted tt-create-hint">${
+                block.day_id
+                  ? 'Le modifiche valgono solo per questo giorno.'
+                  : state.scope === 'day'
+                    ? 'Le modifiche varranno solo per questo giorno: le altre settimane restano uguali.'
+                    : 'Le modifiche valgono per tutte le settimane con questo modello.'
+              }</p>`
         }
 
         <div class="tt-field-group">
@@ -553,12 +534,12 @@ function renderPanelHTML(block, state) {
             type="text"
             data-field="title"
             value="${esc(target.title)}"
-            placeholder="${isEditing ? 'Nome blocco' : 'Es. Lezione, Ripasso, Palestra…'}"
+            placeholder="Es. Studio, Ripasso, Palestra…"
           />
         </div>
 
         <div class="tt-field-group">
-          <span class="sub-field-lbl">Giorno</span>
+          <span class="sub-field-lbl">${isEditing ? 'Giorno' : 'Giorni'}</span>
           ${dayPills}
         </div>
 
@@ -579,7 +560,7 @@ function renderPanelHTML(block, state) {
 
         ${
           !isEditing
-            ? `<button type="button" id="tt-create-submit">+ Aggiungi all'orario</button>`
+            ? `<button type="button" id="tt-create-submit" data-saves>+ Aggiungi all'orario</button>`
             : ''
         }
       </div>
@@ -592,9 +573,9 @@ function updateStats(body, state) {
   const page = body.closest('.tt-page')
   const stats = page?.querySelector('#tt-stats')
   if (!stats) return
-  const open = state.tab === 'week' && Boolean(state.view.monday || state.view.weekId)
+  const open = state.tab === 'week'
   stats.hidden = !open
-  page.querySelector('#tt-add-quick').hidden = !open || !DAYS.some((_, i) => dayIsEditable(state, i))
+  page.querySelector('#tt-add-quick').hidden = !open || !DAYS.some((_, i) => canEdit(state, i))
   if (!open) return
   const blocks = visibleBlocks(state)
   const other = blocks
@@ -615,7 +596,7 @@ function hiddenBlocksHTML(state) {
   return `<p class="tt-hidden-blocks"><span class="muted">Fuori dalla griglia:</span> ${hidden
     .map((b) => {
       const text = `${DAYS[b.day_of_week]} ${fromMinutes(b.start_minutes)}–${fromMinutes(b.end_minutes)} ${esc(b.title)}`
-      return dayIsEditable(state, b.day_of_week)
+      return canEdit(state, b.day_of_week)
         ? `<button type="button" class="ghost tt-pill" data-select-block="${b.id}">${text}</button>`
         : `<span>${text}</span>`
     })
@@ -627,26 +608,28 @@ function draw(body, state, createBlockFromTemplate) {
   updateStats(body, state)
 
   const redraw = () => draw(body, state, createBlockFromTemplate)
-  // Salvataggi di settimane e giorni: uno alla volta, con l'errore mostrato in pagina
-  const run = async (action) => {
-    if (state.busy) return
-    state.busy = true
-    state.error = ''
+  // Salvataggi: uno dopo l'altro, con l'errore mostrato in pagina
+  const run = (action) => {
     body.querySelectorAll('[data-saves]').forEach((el) => (el.disabled = true))
-    try {
-      await action()
-    } catch (err) {
-      state.error = 'Errore: ' + err.message
-    } finally {
-      state.busy = false
-      if (body.isConnected) redraw()
-    }
+    state.queue = state.queue.then(async () => {
+      state.error = ''
+      state.message = ''
+      try {
+        await action()
+      } catch (err) {
+        state.error = 'Errore: ' + err.message
+      }
+      if (body.isConnected) draw(body, state, createBlockFromTemplate)
+    })
+    return state.queue
   }
+  state.run = run
 
   const head = `
     ${state.error ? `<p class="muted tt-err" role="alert">${esc(state.error)}</p>` : ''}
+    ${state.message ? `<p class="tt-msg" role="status">${esc(state.message)}</p>` : ''}
     <div class="tt-tabs" role="group" aria-label="Vista dell'orario">
-      <button type="button" class="ghost tt-tab${state.tab === 'week' ? ' active' : ''}" data-tab="week" aria-pressed="${state.tab === 'week'}">Settimane tipo</button>
+      <button type="button" class="ghost tt-tab${state.tab === 'week' ? ' active' : ''}" data-tab="week" aria-pressed="${state.tab === 'week'}">Settimana</button>
       <button type="button" class="ghost tt-tab${state.tab === 'month' ? ' active' : ''}" data-tab="month" aria-pressed="${state.tab === 'month'}">Mese</button>
     </div>`
   const bindTabs = () =>
@@ -655,7 +638,8 @@ function draw(body, state, createBlockFromTemplate) {
         state.tab = btn.dataset.tab
         state.selectedId = null
         state.error = ''
-        if (state.view.monday) state.view = { weekId: state.weeks[0]?.id ?? null }
+        state.message = ''
+        if (state.tab === 'month') state.month = dateOf(state, 3).slice(0, 7)
         redraw()
       })
     )
@@ -668,13 +652,6 @@ function draw(body, state, createBlockFromTemplate) {
     return
   }
 
-  if (!state.view.monday && !state.view.weekId) {
-    body.innerHTML = head + renderWeeksBarHTML(state)
-    bindTabs()
-    bindWeeksBar(body, state, { redraw, run })
-    return
-  }
-
   const selectedBlock =
     state.selectedId != null
       ? state.blocks.find((b) => String(b.id) === String(state.selectedId)) || null
@@ -682,48 +659,34 @@ function draw(body, state, createBlockFromTemplate) {
   // Sul telefono resta visibile il giorno del blocco selezionato (anche se lo si sposta di giorno)
   if (selectedBlock) state.mobileDay = selectedBlock.day_of_week
 
-  const editableDays = DAYS.map((_, i) => i).filter((i) => dayIsEditable(state, i))
-  if (editableDays.length && !editableDays.includes(state.draft.day_of_week)) {
-    state.draft.day_of_week = editableDays[0]
-  }
+  const editableDays = DAYS.map((_, i) => i).filter((i) => canEdit(state, i))
+  state.draft.days = state.draft.days.filter((d) => editableDays.includes(d))
 
   body.innerHTML = `
     ${head}
-    ${
-      state.view.monday
-        ? `<section class="card tt-weeks">
-             <button type="button" class="ghost" data-back-month>‹ Mese</button>
-             <strong>Settimana ${formatWeekRange(state.view.monday)}</strong>
-             <span class="muted">${esc(state.weeks.find((w) => w.id === state.schedule.weekIdOn(state.view.monday))?.name || 'Nessuna settimana tipo')}</span>
-           </section>`
-        : renderWeeksBarHTML(state)
-    }
+    ${renderWeekBarHTML(state)}
+    ${renderKindNoticeHTML(state)}
     <div class="tt-layout">
       <section class="card tt-grid-card">
         <div class="tt-grid-hint">
           <span><span class="tt-hint-phone">Tocca un giorno per vederlo · </span>${
             editableDays.length
-              ? 'Trascina i blocchi per spostarli · Usa i bordi superiore/inferiore per allungarli · Clicca o trascina su uno spazio vuoto per crearne uno nuovo'
-              : 'Questa settimana segue la settimana tipo: per cambiare un solo giorno premi «Personalizza»'
+              ? 'Trascina sul vuoto per creare · Trascina un blocco per spostarlo · Tocca un blocco per modificarlo'
+              : 'Scegli un modello per iniziare'
           }</span>
+          <span class="tt-legend"><i></i> studio <i class="is-other"></i> lezioni e impegni</span>
         </div>
         ${hiddenBlocksHTML(state)}
         ${renderGridHTML(state)}
       </section>
       <aside class="tt-sidebar">
-        ${state.view.monday && !selectedBlock ? renderDaysPanelHTML(state) : ''}
         ${editableDays.length ? renderPanelHTML(selectedBlock, state) : ''}
+        ${selectedBlock ? '' : renderToolsHTML(state)}
       </aside>
     </div>
   `
   bindTabs()
-  bindWeeksBar(body, state, { redraw, run })
-  bindDaysPanel(body, state, { redraw, run })
-  body.querySelector('[data-back-month]')?.addEventListener('click', () => {
-    state.tab = 'month'
-    state.view = { weekId: state.weeks[0]?.id ?? null }
-    redraw()
-  })
+  bindWeekBar(body, state, { redraw, run })
   body.querySelectorAll('[data-select-block]').forEach((btn) =>
     btn.addEventListener('click', () => {
       state.selectedId = btn.dataset.selectBlock
@@ -788,6 +751,7 @@ function attachGridInteractions(body, state, createBlockFromTemplate) {
   heads.forEach((h, i) => {
     h.addEventListener('click', () => focusDayOnPhone(i))
     h.addEventListener('keydown', (e) => {
+      if (e.target !== h) return
       if (e.key !== 'Enter' && e.key !== ' ') return
       e.preventDefault()
       focusDayOnPhone(i)
@@ -814,7 +778,7 @@ function attachGridInteractions(body, state, createBlockFromTemplate) {
 
     const resizeHandle = e.target.closest('[data-resize]')
     const blockEl = e.target.closest('[data-block]')
-    // Giorno che segue la settimana tipo: si guarda soltanto
+    // Settimana senza modello: si guarda soltanto
     if (e.target.closest('.scol.is-locked')) return
 
     // 1) RESIZE (bordo superiore o inferiore)
@@ -863,7 +827,7 @@ function attachGridInteractions(body, state, createBlockFromTemplate) {
         draw(body, state, createBlockFromTemplate)
       }
 
-      const onUp = async () => {
+      const onUp = () => {
         cleanup()
         suppressNextEmptyClick = true
         setTimeout(() => {
@@ -874,22 +838,7 @@ function attachGridInteractions(body, state, createBlockFromTemplate) {
           draw(body, state, createBlockFromTemplate)
           return
         }
-        state.selectedId = block.id
-        block.start_minutes = curStart
-        block.end_minutes = curEnd
-        draw(body, state, createBlockFromTemplate)
-        try {
-          const updated = await updateTimetableBlock(block.id, {
-            start_minutes: curStart,
-            end_minutes: curEnd,
-          })
-          Object.assign(block, updated)
-        } catch (err) {
-          block.start_minutes = origStart
-          block.end_minutes = origEnd
-          state.error = 'Errore: ' + err.message
-          draw(body, state, createBlockFromTemplate)
-        }
+        state.run(() => saveBlock(state, block, { start_minutes: curStart, end_minutes: curEnd }))
       }
 
       window.addEventListener('pointermove', onMove)
@@ -928,7 +877,7 @@ function attachGridInteractions(body, state, createBlockFromTemplate) {
         }
 
         const nextDay = dayFromX(ev.clientX)
-        if (nextDay !== curDay && cols[nextDay] && dayIsEditable(state, nextDay)) {
+        if (nextDay !== curDay && cols[nextDay] && canMoveTo(state, block, nextDay)) {
           curDay = nextDay
           cols[nextDay].appendChild(blockEl)
         }
@@ -956,7 +905,7 @@ function attachGridInteractions(body, state, createBlockFromTemplate) {
         draw(body, state, createBlockFromTemplate)
       }
 
-      const onUp = async () => {
+      const onUp = () => {
         cleanup()
         if (moved) {
           suppressNextEmptyClick = true
@@ -975,29 +924,9 @@ function attachGridInteractions(body, state, createBlockFromTemplate) {
           draw(body, state, createBlockFromTemplate)
           return
         }
-        const origOwner = { week_id: block.week_id, day_id: block.day_id }
-        const owner = ownerOf(state, curDay)
-        Object.assign(block, owner)
-        block.day_of_week = curDay
-        block.start_minutes = curStart
-        block.end_minutes = curEnd
-        draw(body, state, createBlockFromTemplate)
-        try {
-          const updated = await updateTimetableBlock(block.id, {
-            ...owner,
-            day_of_week: curDay,
-            start_minutes: curStart,
-            end_minutes: curEnd,
-          })
-          Object.assign(block, updated)
-        } catch (err) {
-          Object.assign(block, origOwner)
-          block.day_of_week = origDay
-          block.start_minutes = origStart
-          block.end_minutes = origEnd
-          state.error = 'Errore: ' + err.message
-          draw(body, state, createBlockFromTemplate)
-        }
+        state.run(() =>
+          saveBlock(state, block, { day_of_week: curDay, start_minutes: curStart, end_minutes: curEnd })
+        )
       }
 
       window.addEventListener('pointermove', onMove)
@@ -1103,25 +1032,28 @@ function attachPanelInteractions(body, state, selectedBlock, createBlockFromTemp
 
   const isEditing = Boolean(selectedBlock)
 
-  const applyChange = async (patch) => {
-    if (!isEditing) {
-      Object.assign(state.draft, patch)
-      draw(body, state, createBlockFromTemplate)
+  const applyChange = (patch) => {
+    if (isEditing) {
+      state.run(() => saveBlock(state, selectedBlock, patch))
       return
     }
-    state.error = ''
-    const prev = { ...selectedBlock }
-    Object.assign(selectedBlock, patch)
+    Object.assign(state.draft, patch)
     draw(body, state, createBlockFromTemplate)
-    try {
-      const updated = await updateTimetableBlock(selectedBlock.id, patch)
-      Object.assign(selectedBlock, updated)
-    } catch (err) {
-      Object.assign(selectedBlock, prev)
-      state.error = 'Errore: ' + err.message
-      draw(body, state, createBlockFromTemplate)
-    }
   }
+
+  // Il titolo suggerisce il tipo (es. «Palestra» non è studio); si può sempre cambiare dopo
+  const withKind = (title) => {
+    const guess = guessIsStudy(title)
+    return guess === null ? { title } : { title, is_study: guess }
+  }
+
+  // Aggiorna solo i pulsanti del tipo: ridisegnare tutto farebbe perdere il clic in corso
+  const syncKind = () =>
+    panel.querySelectorAll('[data-pick-study]').forEach((btn) => {
+      const active = Boolean(btn.dataset.pickStudy) === state.draft.is_study
+      btn.classList.toggle('active', active)
+      btn.setAttribute('aria-pressed', String(active))
+    })
 
   // Titolo: anteprima live sul blocco nella griglia mentre si scrive, salvataggio al cambio/Enter
   const titleInp = panel.querySelector('[data-field="title"]')
@@ -1137,19 +1069,18 @@ function attachPanelInteractions(body, state, selectedBlock, createBlockFromTemp
     })
 
     titleInp.addEventListener('change', (e) => {
+      const title = e.target.value.trim()
       if (!isEditing) {
-        state.draft.title = e.target.value
-        return
-      }
-      const title = e.target.value.trim() || 'Senza nome'
-      if (title !== selectedBlock.title) applyChange({ title })
+        Object.assign(state.draft, withKind(title))
+        syncKind()
+      } else if ((title || 'Senza nome') !== selectedBlock.title) applyChange(withKind(title || 'Senza nome'))
     })
 
     titleInp.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         e.preventDefault()
-        if (isEditing) titleInp.blur()
-        else createBlockFromTemplate()
+        titleInp.blur()
+        if (!isEditing) createBlockFromTemplate()
       }
     })
   }
@@ -1198,7 +1129,12 @@ function attachPanelInteractions(body, state, selectedBlock, createBlockFromTemp
   panel.querySelectorAll('[data-pick-day]').forEach((btn) =>
     btn.addEventListener('click', () => {
       const day = Number(btn.dataset.pickDay)
-      applyChange(isEditing ? { day_of_week: day, ...ownerOf(state, day) } : { day_of_week: day })
+      if (isEditing) {
+        if (day !== selectedBlock.day_of_week) applyChange({ day_of_week: day })
+        return
+      }
+      const { days } = state.draft
+      applyChange({ days: days.includes(day) ? days.filter((d) => d !== day) : [...days, day].sort() })
     })
   )
 
@@ -1224,10 +1160,10 @@ function attachPanelInteractions(body, state, selectedBlock, createBlockFromTemp
     })
   )
 
-  // Input orari inizio/fine
-  panel.querySelector('[data-field="start_minutes"]')?.addEventListener('change', (e) => {
-    if (!e.target.value) return
+  // Input orari inizio/fine: si salvano all'uscita, perché 'change' scatta a ogni cifra scritta
+  panel.querySelector('[data-field="start_minutes"]')?.addEventListener('blur', (e) => {
     const target = isEditing ? selectedBlock : state.draft
+    if (!e.target.value || toMinutes(e.target.value) === target.start_minutes) return
     const start = clamp(toMinutes(e.target.value), 0, 24 * 60 - MIN_DURATION)
     let end = target.end_minutes
     if (end <= start) end = Math.min(24 * 60, start + 60)
@@ -1235,9 +1171,9 @@ function attachPanelInteractions(body, state, selectedBlock, createBlockFromTemp
     applyChange({ start_minutes: start, end_minutes: end })
   })
 
-  panel.querySelector('[data-field="end_minutes"]')?.addEventListener('change', (e) => {
-    if (!e.target.value) return
+  panel.querySelector('[data-field="end_minutes"]')?.addEventListener('blur', (e) => {
     const target = isEditing ? selectedBlock : state.draft
+    if (!e.target.value || toMinutes(e.target.value) === target.end_minutes) return
     const end = clamp(toMinutes(e.target.value), MIN_DURATION, 24 * 60)
     let start = target.start_minutes
     if (end <= start) start = Math.max(0, end - 60)
@@ -1251,18 +1187,18 @@ function attachPanelInteractions(body, state, selectedBlock, createBlockFromTemp
   })
 
   // Duplica blocco selezionato (subito dopo o il giorno successivo)
-  panel.querySelector('[data-action="duplicate"]')?.addEventListener('click', async () => {
+  panel.querySelector('[data-action="duplicate"]')?.addEventListener('click', () => {
     if (!selectedBlock) return
     const dur = selectedBlock.end_minutes - selectedBlock.start_minutes
     let day = selectedBlock.day_of_week
     let start = selectedBlock.end_minutes
     let end = start + dur
     if (end > MAX_MIN) {
-      if (dayIsEditable(state, (day + 1) % 7)) day = (day + 1) % 7
+      if (canMoveTo(state, selectedBlock, (day + 1) % 7)) day = (day + 1) % 7
       start = selectedBlock.start_minutes
       end = selectedBlock.end_minutes
     }
-    await createBlockFromTemplate(
+    createBlockFromTemplate(
       {
         day_of_week: day,
         start_minutes: start,
@@ -1277,18 +1213,8 @@ function attachPanelInteractions(body, state, selectedBlock, createBlockFromTemp
   })
 
   // Elimina blocco
-  panel.querySelector('[data-action="delete"]')?.addEventListener('click', async () => {
-    if (!selectedBlock) return
-    state.error = ''
-    try {
-      await deleteTimetableBlock(selectedBlock.id)
-      state.blocks = state.blocks.filter((b) => b.id !== selectedBlock.id)
-      state.selectedId = null
-      draw(body, state, createBlockFromTemplate)
-    } catch (err) {
-      state.error = 'Errore: ' + err.message
-      draw(body, state, createBlockFromTemplate)
-    }
+  panel.querySelector('[data-action="delete"]')?.addEventListener('click', () => {
+    state.run(() => removeBlock(state, selectedBlock))
   })
 
   // Chiudi selezione
