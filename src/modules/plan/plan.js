@@ -25,6 +25,7 @@ import {
   minutesLeft,
   planAppointment,
   planExams,
+  planWithMoreTime,
   progressPatch,
   sectionPatch,
   sectionProgress,
@@ -38,6 +39,9 @@ const TABS = [
   ['calendar', 'Calendario'],
   ['notes', 'Esami e argomenti'],
 ]
+
+// Studio in più al giorno provato nel riepilogo quando non entra tutto
+const EXTRA_MINUTES = [60, 120]
 
 const nowMinutes = () => {
   const d = new Date()
@@ -86,6 +90,7 @@ export async function renderPlan(root) {
       schedule: buildSchedule({ blocks, plan, days }),
       planDay,
       rest: null,
+      moreTime: [],
       tab: 'today',
       askLater: new Set(),
       openSubjects: new Set(),
@@ -121,13 +126,27 @@ function todayItems(state, done) {
 
 function computeRest(state) {
   const items = state.planDay?.items || []
-  state.rest = buildPlan({
+  const options = {
     notes: afterItems(state.notes, items, state.today),
     exams: planExams(state.exams, state.today),
     blocksOn: state.schedule.blocksOn,
     from: shiftISO(state.today, 1),
-  })
+  }
+  state.rest = buildPlan(options)
+  // Se non entra tutto, dice quanto servirebbe studiare in più
+  state.moreTime = state.rest.share < 100 ? EXTRA_MINUTES.map((m) => planWithMoreTime(options, m)) : []
 }
+
+// «Studiando di più ogni giorno: con 1h entra il 20% degli esercizi, con 2h entra il 35% degli esercizi.»
+function moreTimeText({ share, missing }, moreTime) {
+  const better = moreTime.filter((m) => !m.missing && (missing || m.share > share))
+  const useful = better.filter((m, i) => m.share > (better[i - 1]?.share ?? -1))
+  if (!useful.length) return ''
+  const result = (m) => (m.share === 100 ? 'tutto' : m.share ? `${percent(m.share)} degli esercizi` : 'solo la teoria')
+  return ` Studiando di più ogni giorno: con ${useful.map((m) => `${formatHours(m.minutes)} entra ${result(m)}`).join(', con ')}.`
+}
+
+const percent = (share) => `${share === 80 || share === 85 ? 'l’' : 'il '}${share}%`
 
 // Una frase su quanto il piano copre: è la prima cosa da sapere
 function summary(state) {
@@ -144,8 +163,9 @@ function summary(state) {
     : unplaced.length
       ? ` ${unplaced.length === 1 ? 'Una simulazione non trova' : `${unplaced.length} simulazioni non trovano`} un blocco di 3 ore libero.`
       : ''
-  if (missing) return `Le ore non bastano: restano fuori tutti gli esercizi e ${formatHours(missing)} di teoria.${sims}`
-  if (share < 100) return `Entra tutta la teoria e ${share === 80 ? 'l’' : 'il '}${share}% degli esercizi: ne restano fuori ${formatHours(cut)}.${sims}`
+  const more = empty ? '' : moreTimeText(state.rest, state.moreTime)
+  if (missing) return `Le ore non bastano: restano fuori tutti gli esercizi e ${formatHours(missing)} di teoria.${more}${sims}`
+  if (share < 100) return `Entra tutta la teoria e ${percent(share)} degli esercizi: ne restano fuori ${formatHours(cut)}.${more}${sims}`
   return `Entra tutto, esercizi compresi.${sims}`
 }
 

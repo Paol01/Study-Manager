@@ -34,6 +34,9 @@ const THEORY_SHARE = 0.55
 const OTHERS_SHARE = 0.15
 const OTHERS_MIN = 45
 const OTHERS_MAX = 120
+// Con tre o più esami: parte del tempo degli altri esami (e minimo al giorno) per ognuno dei più lontani
+const FAR_SHARE = 0.3
+const FAR_MIN = 30
 const RETAKE_SIMULATIONS = 2
 // Giorni prima dell'esame in cui cadono le simulazioni, dalla più vicina
 const SIMULATION_DAYS = [2, 3, 5, 7, 8, 10, 12, 14]
@@ -328,6 +331,17 @@ function attempt(frame, notes, exams, share, othersShare) {
     const othersLeft = sum(others, (w) => w.left)
     let forOthers = quota ? Math.min(Math.max(quota, OTHERS_MIN), OTHERS_MAX, round5(free / 2), othersLeft) : 0
     let forMain = free - forOthers
+    // Con tre o più esami ognuno di quelli lontani ha il suo tempo, il resto va al secondo.
+    // Se il primo è quasi finito, il tempo che lascia si divide anch'esso.
+    const forOther = new Map()
+    if (quota && upcoming.length > 2) {
+      const spare = Math.max(0, forMain - sum(main, (w) => w.left))
+      const far = upcoming.slice(2)
+      const each = Math.max(FAR_MIN, round5((forOthers + spare) * FAR_SHARE))
+      forOthers = Math.max(forOthers, Math.min(FAR_MIN * (far.length + 1), round5(free / 2), othersLeft))
+      forMain = free - forOthers
+      for (const e of far) forOther.set(e.subjectId, Math.min(each, sum(bySubject.get(e.subjectId), (w) => w.left)))
+    }
     const theoryLimit = forMain * THEORY_SHARE
     let theoryDone = 0
 
@@ -349,7 +363,8 @@ function attempt(frame, notes, exams, share, othersShare) {
         let work = forMain >= MIN_PIECE ? next(main, theoryDone < theoryLimit) : null
         let secondary = false
         if (!work) {
-          work = next(others, true)
+          const far = [...forOther].find(([, minutes]) => minutes >= MIN_PIECE)
+          work = (far && next(bySubject.get(far[0]), true)) || next(others, true)
           secondary = true
         }
         // Finito il tempo degli altri esami, quello che avanza torna al primo
@@ -357,6 +372,8 @@ function attempt(frame, notes, exams, share, othersShare) {
         if (!work) break
         let minutes = Math.min(work.left, slot.end - slot.start)
         if (!secondary && forOthers >= MIN_PIECE && forMain >= MIN_PIECE) minutes = Math.min(minutes, round5(forMain))
+        const reserved = secondary ? forOther.get(work.subject_id) || 0 : 0
+        if (reserved >= MIN_PIECE) minutes = Math.min(minutes, reserved)
         // Niente avanzi più corti di un quarto d'ora
         const rest = work.left - minutes
         if (rest > 0 && rest < MIN_PIECE && minutes - (MIN_PIECE - rest) >= MIN_PIECE) minutes -= MIN_PIECE - rest
@@ -372,6 +389,7 @@ function attempt(frame, notes, exams, share, othersShare) {
         work.left -= minutes
         if (secondary) {
           forOthers -= minutes
+          if (reserved) forOther.set(work.subject_id, reserved - minutes)
         } else {
           forMain -= minutes
           if (work.theory) theoryDone += minutes
@@ -433,6 +451,18 @@ export function buildPlan({ notes, exams, blocksOn, from, fromMinutes = 0 }) {
     ),
     unplaced: frame.unplaced,
   }
+}
+
+// Quanto entrerebbe con `minutes` di studio in più in ogni giorno che ha già ore di studio.
+// Le ore aggiunte stanno dopo mezzanotte solo per non sovrapporsi: contano come durata.
+export function planWithMoreTime(options, minutes) {
+  const extra = { is_study: true, start_minutes: 24 * 60, end_minutes: 24 * 60 + minutes }
+  const blocksOn = (day) => {
+    const blocks = options.blocksOn(day)
+    return blocks.some((b) => b.is_study) ? [...blocks, extra] : blocks
+  }
+  const { share, missing } = buildPlan({ ...options, blocksOn })
+  return { minutes, share, missing }
 }
 
 // Note come saranno a fine giornata se si completa quello che resta da fare oggi
