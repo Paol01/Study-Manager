@@ -939,7 +939,7 @@ export async function listPlanNotes() {
     await supabase
       .from('plan_notes')
       .select(
-        'id,subject_id,kind,title,chapter,vault_path,words,level,difficulty,minutes_done,finished_on,reviews_done,position,sections'
+        'id,subject_id,kind,title,chapter,vault_path,words,level,difficulty,minutes_done,finished_on,reviews_done,position,sections,program_level,result'
       )
       .order('position')
   )
@@ -954,18 +954,25 @@ export async function updatePlanNotes(ids, patch) {
 }
 
 export async function getPlanDay(day) {
-  const rows = check(await supabase.from('plan_days').select('id,day,items').eq('day', day))
+  const rows = check(await supabase.from('plan_days').select('id,day,items,draft').eq('day', day))
   return rows[0] || null
 }
 
-// Se un altro dispositivo ha già fissato il piano di oggi vale il suo
-export async function createPlanDay(day, items) {
+// Fissa il piano di oggi, al posto di un'eventuale bozza. Se un altro dispositivo l'ha già
+// fissato vale il suo.
+export async function fixPlanDay(day, items) {
   check(
     await supabase
       .from('plan_days')
-      .upsert({ day, items }, { onConflict: 'user_id,day', ignoreDuplicates: true })
+      .upsert({ day, items, draft: false }, { onConflict: 'user_id,day', ignoreDuplicates: true })
   )
+  check(await supabase.from('plan_days').update({ items, draft: false }).eq('day', day).eq('draft', true))
   return getPlanDay(day)
+}
+
+// Bozze dei prossimi giorni, per i widget: [{ day, items, draft: true }]
+export async function savePlanDrafts(rows) {
+  check(await supabase.from('plan_days').upsert(rows, { onConflict: 'user_id,day' }))
 }
 
 export async function updatePlanDay(id, items) {

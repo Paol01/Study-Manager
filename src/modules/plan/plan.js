@@ -1,14 +1,14 @@
 import {
-  createPlanDay,
   getPlanDay,
+  listAllProgramItems,
   listAllSubjects,
   listAllTimetableBlocks,
   listExams,
   listPlanNotes,
+  listProgramNotes,
   listTimetableDays,
   listTimetablePlan,
   updateExam,
-  updatePlanDay,
   updatePlanNote,
 } from '../../services/database.js'
 import { askConfirm } from '../../utils/confirm.js'
@@ -16,8 +16,6 @@ import { shiftISO, todayISO } from '../../utils/daily.js'
 import { esc } from '../../utils/html.js'
 import { obsidianUrl } from '../../utils/obsidian.js'
 import {
-  afterItems,
-  buildPlan,
   DIFFICULTIES,
   futureAppointments,
   KINDS,
@@ -25,14 +23,15 @@ import {
   minutesLeft,
   planAppointment,
   planExams,
-  planWithMoreTime,
-  progressPatch,
   sectionPatch,
   sectionProgress,
 } from '../../utils/plan.js'
 import { buildSchedule, mondayOf, mondaysUntil } from '../../utils/timetable.js'
 import { bindOutcomes, outcomeHTML, pendingOutcomes } from '../exams/outcome.js'
 import { formatHours, formatWeekRange } from '../timetable/format.js'
+import { clock, itemsMinutes } from './format.js'
+import { bindResults, resultsHTML, resultsLine, resultText } from './results.js'
+import { computeRest, nowMinutes, openPlan, recomputeToday, setItemDone } from './state.js'
 
 const TABS = [
   ['today', 'Oggi'],
@@ -40,14 +39,6 @@ const TABS = [
   ['notes', 'Argomenti'],
 ]
 
-// Studio in più al giorno provato nel riepilogo quando non entra tutto
-const EXTRA_MINUTES = [60, 120]
-
-const nowMinutes = () => {
-  const d = new Date()
-  return Math.ceil((d.getHours() * 60 + d.getMinutes()) / 5) * 5
-}
-const clock = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
 const byDay = (iso, options) => new Date(iso + 'T12:00:00').toLocaleDateString('it-IT', options)
 const longDate = (iso) => byDay(iso, { weekday: 'long', day: 'numeric', month: 'long' })
 const shortDate = (iso) => byDay(iso, { day: 'numeric', month: 'short' })
@@ -72,7 +63,7 @@ export async function renderPlan(root) {
   const body = root.querySelector('#pl-body')
   try {
     const today = todayISO()
-    const [notes, exams, subjects, blocks, plan, days, planDay] = await Promise.all([
+    const [notes, exams, subjects, blocks, plan, days, planDay, items] = await Promise.all([
       listPlanNotes(),
       listExams(),
       listAllSubjects(),
@@ -80,62 +71,35 @@ export async function renderPlan(root) {
       listTimetablePlan(),
       listTimetableDays(),
       getPlanDay(today),
+      listAllProgramItems(),
     ])
+    const programNotes = await listProgramNotes([...new Set(notes.map((n) => n.subject_id))])
     if (!body.isConnected) return
-    const state = {
+    const opened = await openPlan({
       today,
       notes,
       exams,
       subjects: new Map(subjects.map((s) => [s.id, s])),
       schedule: buildSchedule({ blocks, plan, days }),
       planDay,
-      rest: null,
-      moreTime: [],
+      items,
+      programNotes,
+    })
+    if (!body.isConnected) return
+    const state = Object.assign(opened, {
       tab: 'today',
       askLater: new Set(),
+      editResult: null,
       openSubjects: new Set(),
       openNotes: new Set(),
       openWeeks: new Set([mondayOf(today), mondayOf(shiftISO(today, 7))]),
       error: '',
       queue: Promise.resolve(),
-    }
-    // La prima volta che si apre la pagina il piano di oggi si fissa: poi cambia solo a richiesta
-    if (!state.planDay) {
-      const items = todayItems(state, [])
-      if (items.length) state.planDay = await createPlanDay(today, items)
-      if (!body.isConnected) return
-    }
-    computeRest(state)
+    })
     draw(status, body, state)
   } catch (err) {
     status.textContent = 'Errore: ' + (err.message || String(err))
   }
-}
-
-// Voci di oggi da adesso in poi; quelle già fatte restano dove sono
-function todayItems(state, done) {
-  const plan = buildPlan({
-    notes: state.notes,
-    exams: planExams(state.exams, state.today),
-    blocksOn: state.schedule.blocksOn,
-    from: state.today,
-    fromMinutes: Math.max(nowMinutes(), ...done.map((i) => i.end)),
-  })
-  const items = plan.days[0]?.items || []
-  return [...done, ...items.map((i) => ({ ...i, id: crypto.randomUUID(), done: false }))]
-}
-
-function computeRest(state) {
-  const items = state.planDay?.items || []
-  const options = {
-    notes: afterItems(state.notes, items, state.today),
-    exams: planExams(state.exams, state.today),
-    blocksOn: state.schedule.blocksOn,
-    from: shiftISO(state.today, 1),
-  }
-  state.rest = buildPlan(options)
-  // Se non entra tutto, dice quanto servirebbe studiare in più
-  state.moreTime = state.rest.share < 100 ? EXTRA_MINUTES.map((m) => planWithMoreTime(options, m)) : []
 }
 
 // «Studiando di più ogni giorno: con 1h entra il 20% degli esercizi, con 2h entra il 35% degli esercizi.»
@@ -230,6 +194,7 @@ function draw(status, body, state) {
       .filter(({ exam, appt }) => !exam.plan_excluded && !state.askLater.has(appt.id))
       .map((p) => outcomeHTML(p, { later: true }))
       .join('')}
+    ${resultsHTML(state)}
     ${chooserHTML(state)}
     <div class="tt-tabs" role="group" aria-label="Vista del piano">
       ${TABS.map(
@@ -285,8 +250,6 @@ function activities(items) {
   }
   return out
 }
-
-const itemsMinutes = (items) => items.reduce((tot, i) => tot + i.end - i.start, 0)
 
 function activityMeta(state, items) {
   const [item] = items
@@ -355,6 +318,7 @@ function examsHTML(state) {
               <div class="pl-goal-head"><strong>${esc(subjectOf(state, e.subjectId).name)}</strong><span>${daysTo(state, e.date)}</span></div>
               <div class="pl-bar" role="img" aria-label="Studiato il ${part}%"><i style="width:${part}%"></i></div>
               <p class="pl-meta">${shortDate(e.date)} · ${done ? `${formatHours(done)} fatte, ` : ''}${formatHours(left)} da fare</p>
+              ${resultsLine(state, e.subjectId)}
             </div>`
         })
         .join('')}
@@ -369,6 +333,7 @@ function todayHTML(state) {
   )
   const examNote = exam ? `<p><strong>Oggi hai l’esame di ${esc(exam.title)}.</strong></p>` : ''
   const nextDay = next ? dayHTML(state, next.items, { title: longDate(next.day) }) : ''
+  const late = items.some((i) => !i.done && i.end <= nowMinutes())
   const button = `<button type="button" class="ghost" data-recompute>${items.length ? 'Ricalcola da adesso' : 'Controlla di nuovo'}</button>`
   if (!items.length) {
     return `
@@ -391,7 +356,7 @@ function todayHTML(state) {
           title: longDate(state.today),
           checkable: true,
           note: examNote,
-          foot: `<div class="pl-foot"><span class="muted">Quello che non spunti torna nei prossimi giorni.</span>${button}</div>`,
+          foot: `<div class="pl-foot"><span class="muted">${late ? 'Per spostare più avanti le voci già passate, ricalcola.' : 'Quello che non spunti torna nei prossimi giorni.'}</span>${button}</div>`,
         })}
       </div>
       <aside>
@@ -482,7 +447,7 @@ function noteRowHTML(state, note) {
   return `
     <li class="pl-note">
       <span class="pl-note-title">${noteLink(note)}</span>
-      <span class="pl-dur">${time}</span>
+      <span class="pl-dur">${time}${note.result ? ` · <button type="button" class="pl-link" data-edit-result="${note.id}" aria-label="Correggi il voto di ${esc(note.title)}">${resultText(note.result)}</button>` : ''}</span>
       ${
         sim
           ? ''
@@ -508,6 +473,7 @@ function notesHTML(state) {
             notes.length
               ? `<details data-subject="${exam.subject_id}" ${state.openSubjects.has(exam.subject_id) ? 'open' : ''}>
                    <summary>${notes.length} note, ${formatHours(left)} da fare in tutto</summary>
+                   ${notes.some((n) => n.program_level !== null) ? '<p class="muted pl-hint">I livelli della teoria seguono il Programma: cambiano quando segni lì un argomento.</p>' : ''}
                    ${Object.keys(KINDS)
                      .map((kind) => [kind, notes.filter((n) => n.kind === kind)])
                      .filter(([, list]) => list.length)
@@ -542,18 +508,12 @@ function bind(status, body, state) {
     if (note) Object.assign(note, await updatePlanNote(id, patch))
   }
 
-  // Rifà il piano di oggi da adesso, tenendo le voci già fatte
-  const recompute = async () => {
-    const next = todayItems(state, (state.planDay?.items || []).filter((i) => i.done))
-    if (state.planDay) state.planDay = await updatePlanDay(state.planDay.id, next)
-    else if (next.length) state.planDay = await createPlanDay(state.today, next)
-  }
-
+  bindResults(body, state, { save, redraw })
   bindOutcomes(body, state.exams, (action) =>
     save(async () => {
       await action()
       ;[state.exams, state.notes] = await Promise.all([listExams(), listPlanNotes()])
-      await recompute()
+      await recomputeToday(state)
     })
   )
   on('[data-outcome-later]', 'click', (btn) => {
@@ -572,16 +532,7 @@ function bind(status, body, state) {
   keepOpen('week', state.openWeeks)
   on('[data-done]', 'change', (box) => {
     const done = box.checked
-    save(async () => {
-      const item = state.planDay.items.find((i) => i.id === box.dataset.done)
-      if (!item || item.done === done) return
-      const items = state.planDay.items.map((i) => (i === item ? { ...i, done } : i))
-      state.planDay = await updatePlanDay(state.planDay.id, items)
-      for (const id of item.note_ids) {
-        const note = state.notes.find((n) => n.id === id)
-        if (note) await patchNote(id, progressPatch(note, item, state.today, done))
-      }
-    })
+    save(() => setItemDone(state, box.dataset.done, done))
   })
   on('[data-recompute]', 'click', async () => {
     const items = state.planDay?.items || []
@@ -590,14 +541,14 @@ function bind(status, body, state) {
       !(await askConfirm('Rifare il piano di oggi da adesso? Le voci già segnate come fatte restano.', { ok: 'Ricalcola' }))
     )
       return
-    save(recompute)
+    save(() => recomputeToday(state))
   })
   // Cambiare gli esami cambia anche oggi: il piano si rifà da adesso
   const saveExam = (id, patch) =>
     save(async () => {
       await updateExam(id, patch)
       Object.assign(state.exams.find((e) => e.id === id), patch)
-      await recompute()
+      await recomputeToday(state)
     })
   on('[data-include]', 'change', (box) => saveExam(box.dataset.include, { plan_excluded: !box.checked }))
   on('[data-exam]', 'change', (sel) => saveExam(sel.dataset.exam, { plan_excluded: false, plan_appointment_id: sel.value }))

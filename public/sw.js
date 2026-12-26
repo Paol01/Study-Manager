@@ -192,6 +192,25 @@ async function viewStudio(data, now) {
 const dueText = (left) =>
   left == null ? '' : left < -1 ? `${-left} giorni fa` : left === -1 ? 'ieri' : left < 2 ? inDays(left).toLowerCase() : `tra ${left} giorni`
 
+// Voci del piano di studio di oggi ancora da fare, da quella in corso in poi; le voci di fila
+// sullo stesso argomento diventano una riga sola
+function studyPlan(data, now) {
+  const minute = now.getHours() * 60 + now.getMinutes()
+  const out = []
+  for (const x of data.plan || []) {
+    if (x.d !== iso(now) || x.ok || x.e <= minute) continue
+    const last = out.at(-1)
+    if (last && last.t === x.t && last.n === x.n) last.e = x.e
+    else out.push({ ...x })
+  }
+  return out.map((x) => ({
+    segno: x.s <= minute ? '▶' : '▷',
+    titolo: x.t,
+    info: [`${clock(x.s)}–${clock(x.e)}`, x.n ? brief(x.n) : ''].filter(Boolean).join(' · '),
+    colore: 'Default',
+  }))
+}
+
 async function viewOggi(data, now) {
   const row = (x, kind) => {
     const left = x.d ? daysTo(x.d, now) : null
@@ -202,6 +221,7 @@ async function viewOggi(data, now) {
       colore: left != null && left < 0 ? 'Attention' : 'Default',
     }
   }
+  const plan = studyPlan(data, now)
   const open = [...data.tasks.map((t) => row(t, '')), ...data.reviews.map((r) => row(r, 'ripasso'))]
   const today = iso(now)
   const planned = (a, date) => !a.w?.length || a.w.includes((date.getDay() + 6) % 7)
@@ -215,9 +235,10 @@ async function viewOggi(data, now) {
     anello: await ring(total ? (made / total) * 100 : 0, `${made}/${total}`, 'fatte'),
     ritardo: late ? `${late} in ritardo` : '',
     titolo: open.length === 1 ? '1 cosa aperta' : `${open.length} cose aperte`,
-    vuoto: open.length ? '' : 'Tutto fatto',
-    cose: open.slice(0, 3),
-    tutte: open.slice(0, 3),
+    vuoto: open.length || plan.length ? '' : 'Tutto fatto',
+    pagina: plan.length ? 'piano' : 'cose-da-fare',
+    cose: [...plan, ...open].slice(0, 3),
+    tutte: [...plan, ...open].slice(0, 3),
     attivita: `Attività di oggi ${made}/${daily.length}`,
     abitudini: await Promise.all(
       daily.slice(0, 3).map(async (a) => ({
@@ -297,5 +318,5 @@ self.addEventListener('periodicsync', (e) => {
 self.addEventListener('widgetinstall', (e) => e.waitUntil(installWidget(e.widget.definition.tag)))
 self.addEventListener('widgetresume', (e) => e.waitUntil(updateWidgets()))
 self.addEventListener('widgetclick', (e) => {
-  if (['esami', 'sessioni', 'orario', 'cose-da-fare', 'attivita-giornaliere'].includes(e.action)) e.waitUntil(openPage(e.action))
+  if (['esami', 'sessioni', 'orario', 'piano', 'cose-da-fare', 'attivita-giornaliere'].includes(e.action)) e.waitUntil(openPage(e.action))
 })
