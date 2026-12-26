@@ -25,6 +25,7 @@ import {
   minutesLeft,
   planAppointment,
   planExams,
+  planWithMoreTime,
   progressPatch,
   sectionPatch,
   sectionProgress,
@@ -36,8 +37,11 @@ import { formatHours, formatWeekRange } from '../timetable/format.js'
 const TABS = [
   ['today', 'Oggi'],
   ['calendar', 'Calendario'],
-  ['notes', 'Esami e argomenti'],
+  ['notes', 'Argomenti'],
 ]
+
+// Studio in più al giorno provato nel riepilogo quando non entra tutto
+const EXTRA_MINUTES = [60, 120]
 
 const nowMinutes = () => {
   const d = new Date()
@@ -86,6 +90,7 @@ export async function renderPlan(root) {
       schedule: buildSchedule({ blocks, plan, days }),
       planDay,
       rest: null,
+      moreTime: [],
       tab: 'today',
       askLater: new Set(),
       openSubjects: new Set(),
@@ -100,6 +105,7 @@ export async function renderPlan(root) {
       if (items.length) state.planDay = await createPlanDay(today, items)
       if (!body.isConnected) return
     }
+    computeRest(state)
     draw(status, body, state)
   } catch (err) {
     status.textContent = 'Errore: ' + (err.message || String(err))
@@ -121,19 +127,33 @@ function todayItems(state, done) {
 
 function computeRest(state) {
   const items = state.planDay?.items || []
-  state.rest = buildPlan({
+  const options = {
     notes: afterItems(state.notes, items, state.today),
     exams: planExams(state.exams, state.today),
     blocksOn: state.schedule.blocksOn,
     from: shiftISO(state.today, 1),
-  })
+  }
+  state.rest = buildPlan(options)
+  // Se non entra tutto, dice quanto servirebbe studiare in più
+  state.moreTime = state.rest.share < 100 ? EXTRA_MINUTES.map((m) => planWithMoreTime(options, m)) : []
 }
+
+// «Studiando di più ogni giorno: con 1h entra il 20% degli esercizi, con 2h entra il 35% degli esercizi.»
+function moreTimeText({ share, missing }, moreTime) {
+  const better = moreTime.filter((m) => !m.missing && (missing || m.share > share))
+  const useful = better.filter((m, i) => m.share > (better[i - 1]?.share ?? -1))
+  if (!useful.length) return ''
+  const result = (m) => (m.share === 100 ? 'tutto' : m.share ? `${percent(m.share)} degli esercizi` : 'solo la teoria')
+  return ` Studiando di più ogni giorno: con ${useful.map((m) => `${formatHours(m.minutes)} entra ${result(m)}`).join(', con ')}.`
+}
+
+const percent = (share) => `${[8, 11].includes(share) || (share >= 80 && share < 90) ? 'l’' : 'il '}${share}%`
 
 // Una frase su quanto il piano copre: è la prima cosa da sapere
 function summary(state) {
   const exams = planExams(state.exams, state.today)
   if (!state.notes.length) return 'Non ci sono ancora note da studiare nel piano.'
-  if (!exams.length) return 'Nessun esame nel piano: scegli un appello in «Esami e argomenti».'
+  if (!exams.length) return 'Nessun esame nel piano: scegli qui sotto quali programmare.'
   const { share, missing, cut, unplaced } = state.rest
   // Un Orario ancora da compilare spiega le ore mancanti meglio di ogni altro avviso
   const empty = mondaysUntil(mondayOf(state.today), shiftISO(exams.at(-1).date, -1)).find(
@@ -144,13 +164,65 @@ function summary(state) {
     : unplaced.length
       ? ` ${unplaced.length === 1 ? 'Una simulazione non trova' : `${unplaced.length} simulazioni non trovano`} un blocco di 3 ore libero.`
       : ''
-  if (missing) return `Le ore non bastano: restano fuori tutti gli esercizi e ${formatHours(missing)} di teoria.${sims}`
-  if (share < 100) return `Entra tutta la teoria e ${share === 80 ? 'l’' : 'il '}${share}% degli esercizi: ne restano fuori ${formatHours(cut)}.${sims}`
+  const more = empty ? '' : moreTimeText(state.rest, state.moreTime)
+  if (missing) return `Le ore non bastano per tutto: il piano fa stare il possibile, prima la teoria.${more}${sims}`
+  if (share < 100) return `Entra tutta la teoria e ${percent(share)} degli esercizi: ne restano fuori ${formatHours(cut)}.${more}${sims}`
   return `Entra tutto, esercizi compresi.${sims}`
 }
 
+// Cosa entra nel piano di una materia, in poche parole
+function coverage(state, exam) {
+  const id = exam.subject_id
+  const { shares, missingTheory, unplaced } = state.rest
+  if (!state.notes.some((n) => n.subject_id === id)) return 'Nessun argomento caricato: per ora non c’è niente da programmare'
+  if (!shares.has(id)) return 'Nel piano'
+  const theory = missingTheory.get(id) || 0
+  const share = shares.get(id)
+  const sims = unplaced.filter((n) => n.subject_id === id).length
+  const text = theory
+    ? `Restano fuori ${formatHours(theory)} di teoria e gli esercizi`
+    : share === 100
+      ? 'Entra tutto'
+      : share
+        ? `Tutta la teoria e ${percent(share)} degli esercizi`
+        : 'Solo la teoria, senza esercizi'
+  return sims ? `${text}; ${sims === 1 ? '1 simulazione fuori' : `${sims} simulazioni fuori`}` : text
+}
+
+// Gli esami da programmare: ogni scelta rifà subito il conto
+function chooserHTML(state) {
+  const exams = state.exams.filter((e) => e.subject_id && e.status !== 'passed')
+  if (!exams.length) return ''
+  return `
+    <section class="card pl-choose">
+      <h2>Esami da programmare</h2>
+      <ul>
+        ${exams
+          .map((exam) => {
+            const dates = futureAppointments(exam, state.today)
+            const chosen = planAppointment(exam, state.today)
+            const shown = chosen || dates.find((a) => a.id === exam.plan_appointment_id) || dates[0]
+            const name = esc(subjectOf(state, exam.subject_id).name)
+            return `
+              <li class="${chosen ? '' : 'is-off'}" style="${colorOf(state, exam.subject_id)}">
+                <label class="pl-pick"><input type="checkbox" data-include="${exam.id}" ${chosen ? 'checked' : ''} ${dates.length ? '' : 'disabled'} /><strong>${name}</strong></label>
+                ${
+                  dates.length
+                    ? `<select data-exam="${exam.id}" aria-label="Appello di ${name}">${options(
+                        dates.map((a) => [a.id, `${a.label || 'Appello'}, ${shortDate(a.exam_date)}`]),
+                        shown.id
+                      )}</select>`
+                    : '<a href="#esami">Aggiungi un appello</a>'
+                }
+                <span class="muted">${chosen ? coverage(state, exam) : dates.length ? 'Fuori dal piano' : 'Nessun appello in programma'}</span>
+              </li>`
+          })
+          .join('')}
+      </ul>
+    </section>`
+}
+
 function draw(status, body, state) {
-  computeRest(state)
   status.textContent = summary(state)
   body.innerHTML = `
     ${state.error ? `<p class="muted tt-err" role="alert">${esc(state.error)}</p>` : ''}
@@ -158,6 +230,7 @@ function draw(status, body, state) {
       .filter(({ exam, appt }) => !exam.plan_excluded && !state.askLater.has(appt.id))
       .map((p) => outcomeHTML(p, { later: true }))
       .join('')}
+    ${chooserHTML(state)}
     <div class="tt-tabs" role="group" aria-label="Vista del piano">
       ${TABS.map(
         ([id, label]) =>
@@ -425,17 +498,11 @@ function notesHTML(state) {
   return exams
     .map((exam) => {
       const notes = state.notes.filter((n) => n.subject_id === exam.subject_id)
-      const chosen = planAppointment(exam, state.today)
       const left = notes.reduce((tot, n) => tot + minutesLeft(n), 0)
-      const choices = [
-        ...futureAppointments(exam, state.today).map((a) => [a.id, `${a.label || 'Appello'}, ${shortDate(a.exam_date)}`]),
-        ['', 'Escluso dal piano'],
-      ]
       return `
         <section class="card pl-exam" style="${colorOf(state, exam.subject_id)}">
           <div class="pl-exam-head">
             <h2>${esc(subjectOf(state, exam.subject_id).name)}</h2>
-            <label>Appello <select data-exam="${exam.id}">${options(choices, chosen?.id || '')}</select></label>
           </div>
           ${
             notes.length
@@ -463,6 +530,7 @@ function bind(status, body, state) {
       state.error = ''
       try {
         await action()
+        computeRest(state)
       } catch (err) {
         state.error = `Errore: ${err.message}. Ricarica la pagina per vedere i dati salvati.`
       }
@@ -481,7 +549,7 @@ function bind(status, body, state) {
     else if (next.length) state.planDay = await createPlanDay(state.today, next)
   }
 
-  bindOutcomes(body, state.exams, state.today, (action) =>
+  bindOutcomes(body, state.exams, (action) =>
     save(async () => {
       await action()
       ;[state.exams, state.notes] = await Promise.all([listExams(), listPlanNotes()])
@@ -524,13 +592,15 @@ function bind(status, body, state) {
       return
     save(recompute)
   })
-  on('[data-exam]', 'change', (sel) =>
+  // Cambiare gli esami cambia anche oggi: il piano si rifà da adesso
+  const saveExam = (id, patch) =>
     save(async () => {
-      const patch = { plan_excluded: !sel.value, plan_appointment_id: sel.value || null }
-      await updateExam(sel.dataset.exam, patch)
-      Object.assign(state.exams.find((e) => e.id === sel.dataset.exam), patch)
+      await updateExam(id, patch)
+      Object.assign(state.exams.find((e) => e.id === id), patch)
+      await recompute()
     })
-  )
+  on('[data-include]', 'change', (box) => saveExam(box.dataset.include, { plan_excluded: !box.checked }))
+  on('[data-exam]', 'change', (sel) => saveExam(sel.dataset.exam, { plan_excluded: false, plan_appointment_id: sel.value }))
   // Un livello nuovo dice quanto manca da adesso: il tempo già contato riparte da zero
   on('[data-level]', 'change', (sel) =>
     save(() =>

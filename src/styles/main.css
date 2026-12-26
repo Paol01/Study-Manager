@@ -2828,6 +2828,15 @@ main.pl-page { max-width: 1240px; }
 .pl-brief { display: grid; gap: 14px; }
 .pl-brief .pl-topics { font-size: 0.85rem; line-height: 1.45; margin-top: 3px; color: var(--muted); }
 .pl-page .ex-confirm { margin-bottom: 14px; }
+.pl-page .pl-choose { margin-bottom: 14px; }
+.pl-choose h2 { font-size: 1.05rem; }
+.pl-page .pl-choose ul { margin-top: 8px; }
+.pl-choose li { display: grid; grid-template-columns: minmax(0, 1.1fr) 200px minmax(0, 1.4fr); align-items: center; gap: 4px 16px; padding: 6px 0; }
+.pl-choose li + li { border-top: 1px solid var(--border); }
+.pl-choose select { width: 100%; min-width: 0; }
+.pl-pick { display: flex; align-items: center; gap: 12px; margin: 0; min-height: 36px; color: var(--text); font-size: 0.95rem; cursor: pointer; }
+.pl-pick input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--subj); }
+.pl-choose .is-off strong { opacity: 0.6; }
 .pl-page .pl-week { margin-bottom: 14px; }
 .pl-page summary { cursor: pointer; }
 .pl-week summary h2 { display: inline; font-size: 1.15rem; margin-right: 12px; }
@@ -2842,7 +2851,6 @@ main.pl-page { max-width: 1240px; }
 .pl-page .pl-exam { margin-bottom: 14px; }
 .pl-exam-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; margin-bottom: 8px; }
 .pl-exam-head h2 { font-size: 1.15rem; padding-left: 12px; border-left: 4px solid var(--subj); }
-.pl-exam-head label { display: flex; align-items: center; gap: 8px; margin: 0; }
 .pl-group { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 22px 0 8px; font-size: 0.88rem; }
 .pl-group h3 { font-size: 1rem; }
 .pl-note { display: grid; grid-template-columns: minmax(0, 1fr) 110px 130px 110px; align-items: center; gap: 4px 12px; padding: 9px 0; border-top: 1px solid var(--border); font-size: 0.92rem; }
@@ -2863,6 +2871,8 @@ main.pl-page { max-width: 1240px; }
   .pl-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .pl-day label.pl-time,
   .pl-secs label { min-height: 36px; }
+  .pl-choose li { grid-template-columns: minmax(0, 1fr) 156px; }
+  .pl-choose li .muted { grid-column: 1 / -1; padding-left: 32px; }
   .pl-date { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .pl-date-head { display: flex; justify-content: space-between; align-items: baseline; }
   .pl-note { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
