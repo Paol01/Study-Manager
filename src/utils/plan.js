@@ -30,6 +30,10 @@ const REVIEW_MINUTES = 10
 const REVIEW_AFTER_DAYS = [2, 7]
 const MAX_REVIEWS_PER_DAY = 5
 const THEORY_SHARE = 0.55
+// Parte di ogni giorno che va agli esami successivi al più vicino, così nessuna materia resta ferma
+const OTHERS_SHARE = 0.15
+const OTHERS_MIN = 45
+const OTHERS_MAX = 120
 // Giorni prima dell'esame in cui cadono le simulazioni, dalla più vicina
 const SIMULATION_DAYS = [2, 3, 5, 7, 8, 10, 12, 14]
 
@@ -232,8 +236,8 @@ function isReviewDue(work, day) {
   return shiftISO(work.finished_on, REVIEW_AFTER_DAYS[work.reviews_done]) <= day
 }
 
-// Un tentativo con una data quota di esercizi (0-1)
-function attempt(frame, notes, exams, share) {
+// Un tentativo con una data quota di esercizi (0-1) e una parte minima del giorno per gli altri esami
+function attempt(frame, notes, exams, share, othersShare) {
   const works = notes
     .filter((n) => n.kind !== 'simulazione')
     .map((n) => {
@@ -266,19 +270,13 @@ function attempt(frame, notes, exams, share) {
     const list = bySubject.get(exams[i].subjectId)
     const reviews = list.filter((w) => w.theory && w.left > 0).length * REVIEW_MINUTES * REVIEW_AFTER_DAYS.length
     const free = sum(window, slotMinutes)
-    early.set(exams[i].date, free ? Math.min(0.9, spill / free) : 0)
+    early.set(exams[i].date, free ? Math.min(0.9, Math.max(othersShare, spill / free)) : 0)
     spill = Math.max(0, sum(list, (w) => w.left) + reviews + spill - free)
   }
 
   const result = []
-  let bank = 0 // minuti che spettano agli esami successivi
-  let nextDate = null
   for (const d of frame.days) {
     const upcoming = exams.filter((e) => e.date > d.day)
-    if (nextDate !== upcoming[0].date) {
-      nextDate = upcoming[0].date
-      bank = 0
-    }
     const slots = d.slots.map((s) => ({ ...s }))
     const items = [...d.fixed]
     let free = slotMinutes(d)
@@ -303,10 +301,13 @@ function attempt(frame, notes, exams, share) {
       for (const w of own) w.reviews_done++
     }
 
-    bank += free * early.get(nextDate)
+    // La parte degli altri esami si decide giorno per giorno, senza riporti: il piano si
+    // ricalcola ogni mattina e un riporto ripartirebbe sempre da zero
+    const quota = round5(free * early.get(upcoming[0].date))
     const main = bySubject.get(upcoming[0].subjectId)
     const others = upcoming.slice(1).flatMap((e) => bySubject.get(e.subjectId))
-    let forOthers = bank >= 45 ? Math.min(round5(bank), 120, free) : 0
+    const othersLeft = sum(others, (w) => w.left)
+    let forOthers = quota ? Math.min(Math.max(quota, OTHERS_MIN), OTHERS_MAX, round5(free / 2), othersLeft) : 0
     let forMain = free - forOthers
     const theoryLimit = forMain * THEORY_SHARE
     let theoryDone = 0
@@ -351,7 +352,6 @@ function attempt(frame, notes, exams, share) {
         slot.start += minutes
         work.left -= minutes
         if (secondary) {
-          bank -= minutes
           forOthers -= minutes
         } else {
           forMain -= minutes
@@ -394,9 +394,13 @@ export function buildPlan({ notes, exams, blocksOn, from, fromMinutes = 0 }) {
   const used = notes.filter((n) => subjects.has(n.subject_id))
   const frame = buildDays({ notes: used, exams: active, blocksOn, from, fromMinutes })
   let result
-  let share = 100
-  for (; share >= 0; share -= 5) {
-    result = attempt(frame, used, active, share / 100)
+  let share
+  // Se non entra nemmeno la teoria, tutto il tempo va prima all'esame più vicino
+  for (const othersShare of [OTHERS_SHARE, 0]) {
+    for (share = 100; share >= 0; share -= 5) {
+      result = attempt(frame, used, active, share / 100, othersShare)
+      if (result.fits) break
+    }
     if (result.fits) break
   }
   share = Math.max(0, share)
