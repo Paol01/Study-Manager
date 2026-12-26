@@ -41,8 +41,79 @@ function noteMinutes(note) {
   const missing = MISSING[note.level]
   if (!missing) return 0
   if (note.kind === 'simulazione') return SIMULATION_MINUTES
-  const minutes = (note.words / 1000) * MINUTES_PER_1000[note.kind] * DIFFICULTY_FACTOR[note.difficulty] * missing
+  const part = toStudyPart(note)
+  if (!part) return 0
+  const minutes = (note.words / 1000) * MINUTES_PER_1000[note.kind] * DIFFICULTY_FACTOR[note.difficulty] * missing * part
   return Math.max(MIN_PIECE, round5(minutes))
+}
+
+// Quanta parte della nota resta togliendo i sotto-argomenti che si sanno già (0-1)
+function toStudyPart(note) {
+  const sections = note.sections || []
+  const total = sum(sections, (s) => s.words)
+  return total ? sum(sections.filter((s) => !s.known), (s) => s.words) / total : 1
+}
+
+// Sotto-argomenti da studiare con il loro posto [start, end] dentro i minuti della nota
+function sectionSpans(sections, minutes) {
+  const open = (sections || []).filter((s) => !s.known)
+  const total = sum(open, (s) => s.words)
+  let words = 0
+  return open.map((section) => {
+    const start = (words / total) * minutes
+    words += section.words
+    return { section, start, end: (words / total) * minutes }
+  })
+}
+
+// Sotto-argomenti che cadono fra due momenti dello studio di una nota: [{ title, again }].
+// again segna quelli cominciati nella voce precedente. Una parte minima non conta.
+function topicsBetween(spans, from, to) {
+  const enough = (s) => Math.min(5, (s.end - s.start) / 2)
+  const overlap = (s) => Math.min(s.end, to) - Math.max(s.start, from)
+  let found = spans.filter((s) => overlap(s) >= enough(s))
+  if (!found.length && spans.length) found = [[...spans].sort((a, b) => overlap(b) - overlap(a))[0]]
+  return found.map((s) => ({ title: s.section.title, again: from - s.start >= enough(s) }))
+}
+
+// Sotto-argomenti di una nota con quanto ne è già stato studiato (part, 0-1)
+export function sectionProgress(note) {
+  const spans = sectionSpans(note.sections, noteMinutes(note))
+  return (note.sections || []).map((section) => {
+    if (section.known) return { ...section, part: section.part || 0 }
+    const span = spans.find((s) => s.section === section)
+    const length = span ? span.end - span.start : 0
+    const part = note.finished_on ? 1 : length ? Math.min(1, Math.max(0, (note.minutes_done - span.start) / length)) : 0
+    return { ...section, part }
+  })
+}
+
+// Modifica da salvare quando si segna (o si toglie) un sotto-argomento che si sa già.
+// Il tempo già dedicato resta contato: part conserva quello del sotto-argomento segnato,
+// così togliere la spunta rimette tutto com'era.
+export function sectionPatch(note, index, known) {
+  const progress = sectionProgress(note)
+  const parts = new Map()
+  const sections = progress.map(({ part, ...s }, i) => {
+    const section = i === index ? { ...s, known, ...(known && part ? { part } : {}) } : note.sections[i]
+    parts.set(section, part)
+    return section
+  })
+  // Un sotto-argomento da riprendere va dopo quelli già studiati: è il prossimo da fare
+  if (!known && parts.get(sections[index]) < 1) {
+    const lastStudied = sections.findLastIndex((s) => !s.known && parts.get(s) >= 1)
+    if (lastStudied > index) sections.splice(lastStudied, 0, ...sections.splice(index, 1))
+  }
+  const total = noteMinutes({ ...note, sections })
+  const spans = sectionSpans(sections, total)
+  const complete = spans.length > 0 && spans.every((s) => parts.get(s.section) >= 1)
+  const studied = sum(spans, (s) => (s.end - s.start) * parts.get(s.section))
+  return {
+    sections,
+    minutes_done: complete ? total : Math.min(Math.round(studied), Math.max(0, total - MIN_PIECE)),
+    finished_on: complete ? note.finished_on : null,
+    ...(complete && note.finished_on ? {} : { reviews_done: 0 }),
+  }
 }
 
 export function minutesLeft(note) {
@@ -177,6 +248,8 @@ function attempt(frame, notes, exams, share) {
         theory,
         chapter: n.chapter,
         left: theory || left >= MIN_PIECE ? left : 0,
+        target,
+        spans: sectionSpans(n.sections, target),
         finished_on: n.finished_on,
         reviews_done: n.reviews_done,
         doneOn: null,
@@ -273,6 +346,7 @@ function attempt(frame, notes, exams, share) {
           note_ids: [work.id],
           start: slot.start,
           end: slot.start + minutes,
+          topics: topicsBetween(work.spans, work.target - work.left, work.target - work.left + minutes),
         })
         slot.start += minutes
         work.left -= minutes

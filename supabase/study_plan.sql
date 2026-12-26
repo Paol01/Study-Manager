@@ -25,8 +25,12 @@ create table if not exists public.plan_notes (
 
 create index if not exists plan_notes_subject_idx on public.plan_notes (subject_id);
 
+-- Sotto-argomenti della nota, nell'ordine in cui compaiono: [{ title, words, known, anchor }].
+-- known: si sa già, non entra nel piano (part: quanto era già studiato, 0-1). anchor: titolo del paragrafo nel vault, se diverso da title.
+alter table public.plan_notes add column if not exists sections jsonb not null default '[]'::jsonb;
+
 -- Piano di un giorno, fissato la prima volta che si apre la pagina: durante la giornata non cambia.
--- items: [{ id, type, subject_id, note_ids, start, end, done }]
+-- items: [{ id, type, subject_id, note_ids, start, end, done, topics: [{ title, again }] }]
 create table if not exists public.plan_days (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
