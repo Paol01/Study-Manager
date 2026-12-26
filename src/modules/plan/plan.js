@@ -26,6 +26,8 @@ import {
   planAppointment,
   planExams,
   progressPatch,
+  sectionPatch,
+  sectionProgress,
 } from '../../utils/plan.js'
 import { buildSchedule, mondayOf, mondaysUntil } from '../../utils/timetable.js'
 import { formatHours, formatWeekRange } from '../timetable/format.js'
@@ -41,9 +43,9 @@ const nowMinutes = () => {
   return Math.ceil((d.getHours() * 60 + d.getMinutes()) / 5) * 5
 }
 const clock = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
-const longDate = (iso) =>
-  new Date(iso + 'T12:00:00').toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' })
-const shortDate = (iso) => new Date(iso + 'T12:00:00').toLocaleDateString('it-IT', { day: 'numeric', month: 'short' })
+const byDay = (iso, options) => new Date(iso + 'T12:00:00').toLocaleDateString('it-IT', options)
+const longDate = (iso) => byDay(iso, { weekday: 'long', day: 'numeric', month: 'long' })
+const shortDate = (iso) => byDay(iso, { day: 'numeric', month: 'short' })
 
 export async function renderPlan(root) {
   root.innerHTML = `
@@ -85,6 +87,8 @@ export async function renderPlan(root) {
       rest: null,
       tab: 'today',
       openSubjects: new Set(),
+      openNotes: new Set(),
+      openWeeks: new Set([mondayOf(today), mondayOf(shiftISO(today, 7))]),
       error: '',
       queue: Promise.resolve(),
     }
@@ -139,7 +143,7 @@ function summary(state) {
       ? ` ${unplaced.length === 1 ? 'Una simulazione non trova' : `${unplaced.length} simulazioni non trovano`} un blocco di 3 ore libero.`
       : ''
   if (missing) return `Le ore non bastano: restano fuori tutti gli esercizi e ${formatHours(missing)} di teoria.${sims}`
-  if (share < 100) return `Entra tutta la teoria e il ${share}% degli esercizi: ne restano fuori ${formatHours(cut)}.${sims}`
+  if (share < 100) return `Entra tutta la teoria e ${share === 80 ? 'l’' : 'il '}${share}% degli esercizi: ne restano fuori ${formatHours(cut)}.${sims}`
   return `Entra tutto, esercizi compresi.${sims}`
 }
 
@@ -159,33 +163,124 @@ function draw(status, body, state) {
   bind(status, body, state)
 }
 
-function subjectTag(state, id) {
-  const s = state.subjects.get(id)
-  return `<span class="pl-subject"><span class="dot" style="background:${esc(s?.color || '#888')}"></span>${esc(s?.name || 'Materia')}</span>`
+const subjectOf = (state, id) => state.subjects.get(id) || { name: 'Materia', color: '#888' }
+const colorOf = (state, id) => `--subj:${esc(subjectOf(state, id).color || '#888')}`
+
+function noteLink(note, title = note.title, heading = '') {
+  return `<a href="${esc(obsidianUrl(note.vault_path, heading))}" title="Apri in Obsidian">${esc(title)}</a>`
 }
 
-function noteLink(note) {
-  return `<a href="${esc(obsidianUrl(note.vault_path))}" title="Apri in Obsidian">${esc(note.title)}</a>`
-}
+const itemNotes = (state, item) => item.note_ids.map((id) => state.notes.find((n) => n.id === id)).filter(Boolean)
 
-function itemText(state, item) {
+// Sotto-argomenti di una o più voci sulla stessa nota, senza ripetizioni
+function topicsText(state, items) {
+  const [item] = items
   if (item.type === 'finale') return 'Formule, errori tipici e correzioni delle simulazioni'
-  const notes = item.note_ids.map((id) => state.notes.find((n) => n.id === id)).filter(Boolean)
-  return notes.map(noteLink).join(', ') || 'Nota eliminata'
+  const notes = itemNotes(state, item)
+  if (item.type === 'ripasso') return notes.map((n) => noteLink(n)).join(' · ')
+  if (!notes.length) return ''
+  const topics = new Map()
+  for (const t of items.flatMap((i) => i.topics || [])) if (!topics.has(t.title)) topics.set(t.title, t.again)
+  return [...topics]
+    .map(([title, again]) => {
+      const anchor = notes[0].sections?.find((s) => s.title === title)?.anchor || title
+      return noteLink(notes[0], title, anchor) + (again ? ' (continua)' : '')
+    })
+    .join(' · ')
 }
 
-function itemHTML(state, item, checkable) {
-  const label = `${KINDS[item.type]}, ${clock(item.start)}`
-  return `
-    <li class="pl-item${item.done ? ' is-done' : ''}">
-      ${checkable ? `<input type="checkbox" data-done="${item.id}" ${item.done ? 'checked' : ''} aria-label="Fatto: ${esc(label)}" />` : ''}
-      <span class="pl-time">${clock(item.start)}–${clock(item.end)}</span>
-      <span class="pl-what">${subjectTag(state, item.subject_id)} <b>${KINDS[item.type]}</b> <span>${itemText(state, item)}</span></span>
-      <span class="muted pl-dur">${formatHours(item.end - item.start)}</span>
-    </li>`
+function activityTitle(state, item) {
+  if (item.type === 'finale' || item.type === 'ripasso') return KINDS[item.type]
+  const [note] = itemNotes(state, item)
+  return note ? noteLink(note) : 'Nota eliminata'
+}
+
+// Le voci di fila sulla stessa nota, separate solo dalle pause, diventano un'attività sola
+function activities(items) {
+  const out = []
+  for (const item of items) {
+    const last = out.at(-1)?.[0]
+    const same = last && last.type === item.type && last.subject_id === item.subject_id
+    if (same && last.note_ids.join() === item.note_ids.join()) out.at(-1).push(item)
+    else out.push([item])
+  }
+  return out
 }
 
 const itemsMinutes = (items) => items.reduce((tot, i) => tot + i.end - i.start, 0)
+
+function activityMeta(state, items) {
+  const [item] = items
+  const kind = item.type === 'finale' || item.type === 'ripasso' ? '' : `${KINDS[item.type]} · `
+  return `<span class="pl-subject">${esc(subjectOf(state, item.subject_id).name)}</span> · ${kind}${formatHours(itemsMinutes(items))}`
+}
+
+// Attività con una riga per ogni tratto di studio; nel piano di oggi ogni tratto si spunta
+function activityHTML(state, items, checkable) {
+  return `
+    <li class="pl-act${items.every((i) => i.done) ? ' is-done' : ''}" style="${colorOf(state, items[0].subject_id)}">
+      <h3>${activityTitle(state, items[0])}</h3>
+      <p class="pl-meta">${activityMeta(state, items)}</p>
+      <ul class="pl-rows">${items
+        .map((i) => {
+          const time = `${clock(i.start)}–${clock(i.end)}`
+          return `
+            <li class="pl-row${i.done ? ' is-done' : ''}">
+              ${
+                checkable
+                  ? `<label class="pl-time"><input type="checkbox" data-done="${i.id}" ${i.done ? 'checked' : ''} aria-label="Fatto dalle ${clock(i.start)} alle ${clock(i.end)}" />${time}</label>`
+                  : `<span class="pl-time">${time}</span>`
+              }
+              <span class="pl-topics">${topicsText(state, [i])}</span>
+            </li>`
+        })
+        .join('')}</ul>
+    </li>`
+}
+
+function dayHTML(state, items, { title, checkable = false, note = '', foot = '' }) {
+  const done = itemsMinutes(items.filter((i) => i.done))
+  const total = formatHours(itemsMinutes(items))
+  return `
+    <section class="card pl-day">
+      <div class="pl-day-head">
+        <h2>${title}</h2>
+        ${items.length ? `<span class="muted">${checkable ? `${formatHours(done)} fatte su ${total}` : total}</span>` : ''}
+      </div>
+      ${note}
+      ${items.length ? `<ul class="pl-acts">${activities(items).map((a) => activityHTML(state, a, checkable)).join('')}</ul>` : ''}
+      ${foot}
+    </section>`
+}
+
+function daysTo(state, date) {
+  const days = Math.round((new Date(date + 'T12:00:00') - new Date(state.today + 'T12:00:00')) / 86400000)
+  return days === 1 ? 'domani' : `tra ${days} giorni`
+}
+
+// Quanto manca a ogni esame del piano e quanto è già stato studiato
+function examsHTML(state) {
+  const exams = planExams(state.exams, state.today)
+  if (!exams.length) return ''
+  return `
+    <section class="card pl-exams">
+      <h2>Esami</h2>
+      ${exams
+        .map((e) => {
+          const notes = state.notes.filter((n) => n.subject_id === e.subjectId)
+          const left = notes.reduce((tot, n) => tot + minutesLeft(n), 0)
+          const done = notes.reduce((tot, n) => tot + n.minutes_done, 0)
+          const part = done + left ? Math.round((done / (done + left)) * 100) : 100
+          return `
+            <div class="pl-goal" style="${colorOf(state, e.subjectId)}">
+              <div class="pl-goal-head"><strong>${esc(subjectOf(state, e.subjectId).name)}</strong><span>${daysTo(state, e.date)}</span></div>
+              <div class="pl-bar" role="img" aria-label="Studiato il ${part}%"><i style="width:${part}%"></i></div>
+              <p class="pl-meta">${shortDate(e.date)} · ${done ? `${formatHours(done)} fatte, ` : ''}${formatHours(left)} da fare</p>
+            </div>`
+        })
+        .join('')}
+    </section>`
+}
 
 function todayHTML(state) {
   const items = state.planDay?.items || []
@@ -193,28 +288,52 @@ function todayHTML(state) {
   const exam = state.exams.find((e) =>
     (e.exam_appointments || []).some((a) => a.exam_date === state.today && a.outcome === 'scheduled' && !e.plan_excluded)
   )
-  const done = itemsMinutes(items.filter((i) => i.done))
+  const examNote = exam ? `<p><strong>Oggi hai l’esame di ${esc(exam.title)}.</strong></p>` : ''
+  const nextDay = next ? dayHTML(state, next.items, { title: longDate(next.day) }) : ''
+  const button = `<button type="button" class="ghost" data-recompute>${items.length ? 'Ricalcola da adesso' : 'Controlla di nuovo'}</button>`
+  if (!items.length) {
+    return `
+      <div class="pl-cols">
+        <div>
+          <section class="card pl-rest">
+            ${examNote}
+            <p>Per il resto di oggi non c’è niente nel piano. Le ore di studio vengono dall’<a href="#orario">Orario</a>.</p>
+            ${button}
+          </section>
+          ${nextDay}
+        </div>
+        <aside>${examsHTML(state)}</aside>
+      </div>`
+  }
   return `
-    <section class="card pl-day">
-      <div class="pl-day-head">
-        <h2>${longDate(state.today)}</h2>
-        ${items.length ? `<span class="muted">${formatHours(done)} fatte su ${formatHours(itemsMinutes(items))}</span>` : ''}
+    <div class="pl-cols">
+      <div>
+        ${dayHTML(state, items, {
+          title: longDate(state.today),
+          checkable: true,
+          note: examNote,
+          foot: `<div class="pl-foot"><span class="muted">Quello che non spunti torna nei prossimi giorni.</span>${button}</div>`,
+        })}
       </div>
-      ${exam ? `<p><strong>Oggi hai l’esame di ${esc(exam.title)}.</strong></p>` : ''}
-      ${
-        items.length
-          ? `<ul class="pl-list">${items.map((i) => itemHTML(state, i, true)).join('')}</ul>
-             <p class="muted pl-hint">Segna quello che hai fatto. Quello che resta indietro torna nei prossimi giorni.</p>`
-          : `<p class="muted">Per il resto di oggi non c’è niente nel piano. Le ore di studio vengono dall’<a href="#orario">Orario</a>.</p>`
-      }
-      <button type="button" class="ghost" data-recompute>${items.length ? 'Ricalcola da adesso' : 'Controlla di nuovo'}</button>
-    </section>
-    ${
-      next
-        ? `<section class="card pl-day"><div class="pl-day-head"><h2>${longDate(next.day)}</h2><span class="muted">${formatHours(itemsMinutes(next.items))}</span></div>
-             <ul class="pl-list">${next.items.map((i) => itemHTML(state, i, false)).join('')}</ul></section>`
-        : ''
-    }`
+      <aside>
+        ${examsHTML(state)}
+        ${next ? `<section class="card pl-next"><div class="pl-day-head"><h2>${longDate(next.day)}</h2><span class="muted">${formatHours(itemsMinutes(next.items))}</span></div>${briefHTML(state, next.items)}</section>` : ''}
+      </aside>
+    </div>`
+}
+
+// Attività di un giorno in breve: titolo, durata e sotto-argomenti
+function briefHTML(state, items) {
+  return `<ul class="pl-brief">${activities(items)
+    .map(
+      (a) => `
+        <li class="pl-act" style="${colorOf(state, a[0].subject_id)}">
+          <h4>${activityTitle(state, a[0])}</h4>
+          <p class="pl-meta">${clock(a[0].start)}–${clock(a.at(-1).end)} · ${activityMeta(state, a)}</p>
+          <p class="pl-topics">${topicsText(state, a)}</p>
+        </li>`
+    )
+    .join('')}</ul>`
 }
 
 function calendarHTML(state) {
@@ -222,7 +341,7 @@ function calendarHTML(state) {
   if (!days.length) return '<p class="muted">Non ci sono giorni da programmare.</p>'
   const examsOn = new Map()
   for (const e of planExams(state.exams, state.today)) {
-    examsOn.set(e.date, [...(examsOn.get(e.date) || []), state.subjects.get(e.subjectId)?.name || 'esame'])
+    examsOn.set(e.date, [...(examsOn.get(e.date) || []), subjectOf(state, e.subjectId).name])
   }
   const all = new Map(days.map((d) => [d.day, d.items]))
   const lastExam = [...examsOn.keys()].at(-1)
@@ -230,29 +349,25 @@ function calendarHTML(state) {
   const weeks = new Map()
   for (const [day, items] of all) {
     const monday = mondayOf(day)
-    weeks.set(monday, [...(weeks.get(monday) || []), { day, items }])
+    weeks.set(monday, [...(weeks.get(monday) || []), { day, items, exam: examsOn.get(day) }])
   }
   return [...weeks]
-    .map(
-      ([monday, list]) => `
-        <h2 class="pl-week">${formatWeekRange(monday)}</h2>
-        <div class="pl-days">${list
-          .map(({ day, items }) => {
-            const exam = examsOn.get(day)
-            return `
-              <section class="card pl-day${exam ? ' is-exam' : ''}">
-                <div class="pl-day-head"><h3>${longDate(day)}</h3><span class="muted">${items.length ? formatHours(itemsMinutes(items)) : ''}</span></div>
-                ${
-                  exam
-                    ? `<p><strong>Esame: ${esc(exam.join(', '))}</strong></p>`
-                    : items.length
-                      ? `<ul class="pl-list">${items.map((i) => itemHTML(state, i, false)).join('')}</ul>`
-                      : '<p class="muted">Libero</p>'
-                }
-              </section>`
-          })
-          .join('')}</div>`
-    )
+    .map(([monday, list]) => {
+      const exams = list.flatMap((d) => d.exam || [])
+      return `
+        <details class="card pl-week" data-week="${monday}" ${state.openWeeks.has(monday) ? 'open' : ''}>
+          <summary><h2>${formatWeekRange(monday)}</h2><span class="muted">${formatHours(list.reduce((tot, d) => tot + itemsMinutes(d.items), 0))}${exams.length ? ` · Esame: ${esc(exams.join(', '))}` : ''}</span></summary>
+          ${list
+            .map(
+              ({ day, items, exam }) => `
+                <div class="pl-date${exam ? ' is-exam' : ''}">
+                  <div class="pl-date-head"><h3>${byDay(day, { weekday: 'long' })} ${Number(day.slice(8))}</h3>${items.length ? `<span class="muted">${formatHours(itemsMinutes(items))}</span>` : ''}</div>
+                  ${exam ? `<p><strong>Esame: ${esc(exam.join(', '))}</strong></p>` : items.length ? briefHTML(state, items) : '<p class="muted">Libero</p>'}
+                </div>`
+            )
+            .join('')}
+        </details>`
+    })
     .join('')
 }
 
@@ -262,20 +377,40 @@ function options(entries, selected) {
     .join('')
 }
 
-function noteRowHTML(note) {
+// Elenco dei sotto-argomenti: si spuntano quelli che si sanno già
+function sectionsHTML(state, note) {
+  const sections = sectionProgress(note)
+  if (!sections.length) return ''
+  const known = sections.filter((s) => s.known).length
+  return `
+    <details class="pl-secs" data-note="${note.id}" ${state.openNotes.has(note.id) ? 'open' : ''}>
+      <summary>${sections.length === 1 ? '1 sotto-argomento' : `${sections.length} sotto-argomenti`}${known ? `, ${known} che sai già` : ''}</summary>
+      <p class="muted">Spunta quelli che sai già: escono dal piano.</p>
+      <ul>${sections
+        .map(
+          (s, i) => `
+            <li><label><input type="checkbox" data-section="${i}" data-of="${note.id}" ${s.known ? 'checked' : ''} />
+              <span>${esc(s.title)}${!s.known && s.part >= 1 ? ' <span class="muted">(studiato)</span>' : !s.known && s.part > 0 ? ' <span class="muted">(iniziato)</span>' : ''}</span></label></li>`
+        )
+        .join('')}</ul>
+    </details>`
+}
+
+function noteRowHTML(state, note) {
   const left = minutesLeft(note)
   const sim = note.kind === 'simulazione'
   const time = note.finished_on ? `Fatto il ${shortDate(note.finished_on)}` : left ? formatHours(left) : 'Niente da fare'
   return `
     <li class="pl-note">
       <span class="pl-note-title">${noteLink(note)}</span>
+      <span class="pl-dur">${time}</span>
       ${
         sim
           ? ''
           : `<select data-level="${note.id}" aria-label="Livello di ${esc(note.title)}">${options(LEVELS.map((l, i) => [i, l]), note.level)}</select>
              <select data-difficulty="${note.id}" aria-label="Difficoltà di ${esc(note.title)}">${options(Object.entries(DIFFICULTIES), note.difficulty)}</select>`
       }
-      <span class="muted pl-dur">${time}</span>
+      ${sectionsHTML(state, note)}
     </li>`
 }
 
@@ -291,9 +426,9 @@ function notesHTML(state) {
         ['', 'Escluso dal piano'],
       ]
       return `
-        <section class="card pl-exam">
+        <section class="card pl-exam" style="${colorOf(state, exam.subject_id)}">
           <div class="pl-exam-head">
-            <h2>${subjectTag(state, exam.subject_id)}</h2>
+            <h2>${esc(subjectOf(state, exam.subject_id).name)}</h2>
             <label>Appello <select data-exam="${exam.id}">${options(choices, chosen?.id || '')}</select></label>
           </div>
           ${
@@ -303,7 +438,7 @@ function notesHTML(state) {
                    ${Object.keys(KINDS)
                      .map((kind) => [kind, notes.filter((n) => n.kind === kind)])
                      .filter(([, list]) => list.length)
-                     .map(([kind, list]) => `<h3>${KINDS[kind]}</h3><ul class="pl-notes">${list.map(noteRowHTML).join('')}</ul>`)
+                     .map(([kind, list]) => `<div class="pl-group"><h3>${KINDS[kind]}</h3><span class="muted">${formatHours(list.reduce((tot, n) => tot + minutesLeft(n), 0))} da fare</span></div><ul class="pl-notes">${list.map((n) => noteRowHTML(state, n)).join('')}</ul>`)
                      .join('')}
                  </details>`
               : '<p class="muted">Nessuna nota nel piano per questa materia.</p>'
@@ -337,10 +472,12 @@ function bind(status, body, state) {
     state.tab = btn.dataset.tab
     redraw()
   })
-  on('details[data-subject]', 'toggle', (el) => {
-    if (el.open) state.openSubjects.add(el.dataset.subject)
-    else state.openSubjects.delete(el.dataset.subject)
-  })
+  // Gli elenchi aperti restano aperti quando la pagina si ridisegna
+  const keepOpen = (key, set) =>
+    on(`details[data-${key}]`, 'toggle', (el) => (el.open ? set.add(el.dataset[key]) : set.delete(el.dataset[key])))
+  keepOpen('subject', state.openSubjects)
+  keepOpen('note', state.openNotes)
+  keepOpen('week', state.openWeeks)
   on('[data-done]', 'change', (box) => {
     const done = box.checked
     save(async () => {
@@ -383,4 +520,11 @@ function bind(status, body, state) {
   on('[data-difficulty]', 'change', (sel) =>
     save(() => patchNote(sel.dataset.difficulty, { difficulty: Number(sel.value) }))
   )
+  on('[data-section]', 'change', (box) => {
+    const known = box.checked
+    save(() => {
+      const note = state.notes.find((n) => n.id === box.dataset.of)
+      return patchNote(note.id, sectionPatch(note, Number(box.dataset.section), known))
+    })
+  })
 }
