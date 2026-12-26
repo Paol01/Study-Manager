@@ -2,12 +2,20 @@ import {
   getCurrentYear,
   getOrCreateSemester,
   listSubjects,
-  listTimetableBlocks,
+  listAllTimetableBlocks,
+  listTimetableWeeks,
+  listTimetablePlan,
+  listTimetableDays,
   addTimetableBlock,
   updateTimetableBlock,
   deleteTimetableBlock,
 } from '../../services/database.js'
+import { shiftISO, todayISO } from '../../utils/daily.js'
 import { esc } from '../../utils/html.js'
+import { buildSchedule, mondayOf, weekStudyMinutes } from '../../utils/timetable.js'
+import { bindWeeksBar, renderWeeksBarHTML, bindDaysPanel, renderDaysPanelHTML } from './weeks.js'
+import { bindMonth, renderMonthHTML } from './month.js'
+import { formatHours, formatWeekRange } from './format.js'
 
 const HS = 7
 const HE = 23
@@ -17,10 +25,9 @@ const MIN_DURATION = 15
 const MIN_MIN = HS * 60
 const MAX_MIN = HE * 60
 const DAYS = ['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom']
-const RECURRENCES = [
-  { id: 'weekly', label: 'Ogni sett.' },
-  { id: 'biweekly', label: 'Ogni 2 sett.' },
-  { id: 'once', label: 'Solo questa' },
+const KINDS = [
+  { study: true, label: 'Studio' },
+  { study: false, label: 'Lezione o impegno' },
 ]
 const DURATIONS = [
   { mins: 30, label: '30m' },
@@ -75,10 +82,40 @@ function minutesToY(mins) {
   return ((mins - MIN_MIN) / 60) * HPX
 }
 
-function formatBlockSubtitle(start, end, recurrence) {
-  const recSuffix =
-    recurrence === 'biweekly' ? ' · 2 sett.' : recurrence === 'once' ? ' · 1x' : ''
-  return `${fromMinutes(start)}–${fromMinutes(end)}${recSuffix}`
+function formatBlockSubtitle(start, end, isStudy) {
+  return `${fromMinutes(start)}–${fromMinutes(end)}${isStudy ? ' · studio' : ''}`
+}
+
+/* --- Vista aperta: una settimana tipo oppure una settimana vera del calendario --- */
+
+// Giorno della settimana vera, null se si sta modificando una settimana tipo
+function dateOf(state, dow) {
+  return state.view.monday ? shiftISO(state.view.monday, dow) : null
+}
+
+// Nelle settimane vere si modificano solo i giorni personalizzati
+function dayIsEditable(state, dow) {
+  const iso = dateOf(state, dow)
+  return !iso || Boolean(state.schedule.customDay(iso))
+}
+
+// A chi appartiene un blocco messo in quel giorno
+function ownerOf(state, dow) {
+  const iso = dateOf(state, dow)
+  if (!iso) return { week_id: state.view.weekId, day_id: null }
+  return { week_id: null, day_id: state.schedule.customDay(iso)?.id ?? null }
+}
+
+function visibleBlocks(state) {
+  if (!state.view.monday) return state.blocks.filter((b) => b.week_id === state.view.weekId)
+  return DAYS.flatMap((_, i) => state.schedule.blocksOn(dateOf(state, i)))
+}
+
+// Colonna di oggi nella vista aperta, -1 se la settimana in corso non è questa
+function todayColumn(state) {
+  const monday = mondayOf(todayISO())
+  if (state.view.monday) return state.view.monday === monday ? todayDow() : -1
+  return state.schedule.weekIdOn(monday) === state.view.weekId ? todayDow() : -1
 }
 
 /**
@@ -164,15 +201,29 @@ export async function renderTimetable(root) {
     const semester = await getOrCreateSemester(year.id)
     status.textContent = `${semester.name} · Anno accademico ${year.label}`
 
-    const [subjects, blocks] = await Promise.all([
+    const [subjects, blocks, weeks, plan, days] = await Promise.all([
       listSubjects(semester.id),
-      listTimetableBlocks(semester.id),
+      listAllTimetableBlocks(),
+      listTimetableWeeks(),
+      listTimetablePlan(),
+      listTimetableDays(),
     ])
+    if (!body.isConnected) return
 
     const state = {
       semesterId: semester.id,
       subjects,
       blocks,
+      weeks,
+      plan,
+      days,
+      schedule: null,
+      tab: 'week',
+      // { weekId } = settimana tipo, { monday } = settimana vera
+      view: { weekId: null },
+      month: todayISO().slice(0, 7),
+      weekForm: null,
+      busy: false,
       selectedId: null,
       draft: {
         title: '',
@@ -181,30 +232,42 @@ export async function renderTimetable(root) {
         day_of_week: todayDow(),
         start_minutes: 9 * 60,
         end_minutes: 10 * 60,
-        recurrence: 'weekly',
+        is_study: true,
       },
       focusTitleOnDraw: false,
       error: '',
     }
 
+    state.schedule = buildSchedule(state)
+    const currentWeek = state.schedule.weekIdOn(mondayOf(todayISO()))
+    state.view.weekId = weeks.some((w) => w.id === currentWeek) ? currentWeek : (weeks[0]?.id ?? null)
+
     const createBlockFromTemplate = async (overrides = {}, focusTitle = true) => {
       state.error = ''
+      const day = overrides.day_of_week ?? state.draft.day_of_week
+      if (!dayIsEditable(state, day)) {
+        state.error = `${DAYS[day]} segue la settimana tipo: premi «Personalizza» per cambiarlo.`
+        draw(body, state, createBlockFromTemplate)
+        return
+      }
+      const isStudy = overrides.is_study ?? state.draft.is_study
       const start = clamp(overrides.start_minutes ?? state.draft.start_minutes, MIN_MIN, MAX_MIN - MIN_DURATION)
       const end = clamp(overrides.end_minutes ?? start + 60, start + MIN_DURATION, MAX_MIN)
       const subj = state.subjects.find((s) => s.id === (overrides.subject_id ?? state.draft.subject_id))
       const rawTitle = (overrides.title ?? state.draft.title ?? '').trim()
-      const title = rawTitle || subj?.name || 'Nuovo blocco'
+      const title = rawTitle || subj?.name || (isStudy ? 'Studio' : 'Nuovo blocco')
       const color = safeHex(overrides.color ?? (subj?.color || state.draft.color))
 
       try {
         const created = await addTimetableBlock(state.semesterId, {
-          day_of_week: overrides.day_of_week ?? state.draft.day_of_week,
+          ...ownerOf(state, day),
+          day_of_week: day,
           start_minutes: start,
           end_minutes: end,
           title,
           color,
           subject_id: overrides.subject_id !== undefined ? overrides.subject_id : state.draft.subject_id,
-          recurrence: overrides.recurrence ?? state.draft.recurrence,
+          is_study: isStudy,
         })
         state.blocks.push(created)
         state.selectedId = created.id
@@ -216,7 +279,6 @@ export async function renderTimetable(root) {
       }
     }
 
-    quickAddBtn.hidden = false
     quickAddBtn.onclick = () => createBlockFromTemplate({}, true)
 
     draw(body, state, createBlockFromTemplate)
@@ -226,7 +288,8 @@ export async function renderTimetable(root) {
         document.removeEventListener('visibilitychange', onVis)
         return
       }
-      if (!document.hidden) draw(body, state, createBlockFromTemplate)
+      // non ridisegnare sotto le dita: si perderebbe ciò che si sta scrivendo
+      if (!document.hidden && !body.contains(document.activeElement)) draw(body, state, createBlockFromTemplate)
     }
     document.addEventListener('visibilitychange', onVis)
 
@@ -268,7 +331,7 @@ export async function renderTimetable(root) {
 
 function renderGridHTML(state) {
   const now = new Date()
-  const td = todayDow()
+  const td = todayColumn(state)
   const nm = now.getHours() * 60 + now.getMinutes()
   const gridHeight = (HE - HS) * HPX
 
@@ -278,14 +341,16 @@ function renderGridHTML(state) {
   }).join('')
 
   // Sul telefono si vede un giorno alla volta: le intestazioni servono a sceglierlo
-  const focusDay = state.mobileDay ?? td
+  const focusDay = state.mobileDay ?? todayDow()
   const dayHeaders = DAYS.map(
     (d, i) =>
-      `<div class="${i === td ? 'today' : ''}${i === focusDay ? ' is-focus' : ''}" data-day-head="${i}" role="button" tabindex="0" aria-pressed="${i === focusDay}">${d}</div>`
+      `<div class="${i === td ? 'today' : ''}${i === focusDay ? ' is-focus' : ''}" data-day-head="${i}" role="button" tabindex="0" aria-pressed="${i === focusDay}">${d}${state.view.monday ? ` ${Number(dateOf(state, i).slice(8))}` : ''}</div>`
   ).join('')
 
+  const shown = visibleBlocks(state)
   const dayColumns = DAYS.map((_, i) => {
-    const dayList = state.blocks.filter((b) => b.day_of_week === i)
+    const locked = !dayIsEditable(state, i)
+    const dayList = shown.filter((b) => b.day_of_week === i)
     const layout = layoutDayBlocks(dayList)
 
     const dayBlocks = dayList
@@ -300,21 +365,20 @@ function renderGridHTML(state) {
         const pos = layout.get(String(b.id)) || { col: 0, totalCols: 1 }
         const leftPct = (pos.col / pos.totalCols) * 100
         const widthPct = 100 / pos.totalCols
-        const isSel = state.selectedId != null && String(b.id) === String(state.selectedId)
+        const isSel = !locked && state.selectedId != null && String(b.id) === String(state.selectedId)
 
         return `
           <div
             class="bl${isSel ? ' sel' : ''}${height < 30 ? ' is-compact' : ''}"
             data-block="${b.id}"
-            tabindex="0"
-            role="button"
+            ${locked ? '' : 'tabindex="0" role="button"'}
             aria-label="${esc(b.title)} ${fromMinutes(b.start_minutes)}-${fromMinutes(b.end_minutes)}"
             style="top:${top}px;height:${height}px;left:calc(${leftPct}% + 2px);width:calc(${widthPct}% - 4px);background:${bg};color:${fg}"
           >
             <div class="bl-handle top" data-resize="top" title="Trascina per cambiare l'ora di inizio"></div>
             <div class="bl-content">
               <span class="bl-title">${esc(b.title)}</span>
-              <small class="bl-time">${formatBlockSubtitle(b.start_minutes, b.end_minutes, b.recurrence)}</small>
+              <small class="bl-time">${formatBlockSubtitle(b.start_minutes, b.end_minutes, b.is_study)}</small>
             </div>
             <div class="bl-handle bottom" data-resize="bottom" title="Trascina per allungare o accorciare"></div>
           </div>
@@ -327,7 +391,7 @@ function renderGridHTML(state) {
         ? `<div class="nowl" style="top:${minutesToY(nm)}px"></div>`
         : ''
 
-    return `<div class="scol${i === td ? ' today' : ''}" data-day="${i}" style="height:${gridHeight}px">${dayBlocks}${nowLine}</div>`
+    return `<div class="scol${i === td ? ' today' : ''}${locked ? ' is-locked' : ''}" data-day="${i}" style="height:${gridHeight}px">${dayBlocks}${nowLine}</div>`
   }).join('')
 
   return `
@@ -392,6 +456,7 @@ function renderPanelHTML(block, state) {
             type="button"
             class="ghost tt-pill${Number(target.day_of_week) === i ? ' active' : ''}"
             data-pick-day="${i}"
+            ${dayIsEditable(state, i) ? '' : 'disabled title="Segue la settimana tipo"'}
           >${d}</button>
         `
       ).join('')}
@@ -412,15 +477,16 @@ function renderPanelHTML(block, state) {
     </div>
   `
 
-  const recurrencePills = `
-    <div class="tt-rec-pills">
-      ${RECURRENCES.map(
-        (r) => `
+  const kindPills = `
+    <div class="tt-kind-pills" role="group" aria-label="Tipo di blocco">
+      ${KINDS.map(
+        (k) => `
           <button
             type="button"
-            class="ghost tt-pill${(target.recurrence || 'weekly') === r.id ? ' active' : ''}"
-            data-pick-rec="${r.id}"
-          >${r.label}</button>
+            class="ghost tt-pill${Boolean(target.is_study) === k.study ? ' active' : ''}"
+            data-pick-study="${k.study ? '1' : ''}"
+            aria-pressed="${Boolean(target.is_study) === k.study}"
+          >${k.label}</button>
         `
       ).join('')}
     </div>
@@ -471,6 +537,11 @@ function renderPanelHTML(block, state) {
         }
 
         <div class="tt-field-group">
+          <span class="sub-field-lbl">Tipo</span>
+          ${kindPills}
+        </div>
+
+        <div class="tt-field-group">
           <span class="sub-field-lbl">Materia rapida</span>
           ${subjectChips}
         </div>
@@ -506,11 +577,6 @@ function renderPanelHTML(block, state) {
           ${colorBar}
         </div>
 
-        <div class="tt-field-group">
-          <span class="sub-field-lbl">Ricorrenza</span>
-          ${recurrencePills}
-        </div>
-
         ${
           !isEditing
             ? `<button type="button" id="tt-create-submit">+ Aggiungi all'orario</button>`
@@ -521,35 +587,94 @@ function renderPanelHTML(block, state) {
   `
 }
 
-function formatHours(mins) {
-  const h = Math.floor(mins / 60)
-  const m = Math.round(mins % 60)
-  return m ? `${h}h ${m}m` : `${h}h`
+// Numeri del riquadro in alto, riferiti alla settimana aperta
+function updateStats(body, state) {
+  const page = body.closest('.tt-page')
+  const stats = page?.querySelector('#tt-stats')
+  if (!stats) return
+  const open = state.tab === 'week' && Boolean(state.view.monday || state.view.weekId)
+  stats.hidden = !open
+  page.querySelector('#tt-add-quick').hidden = !open || !DAYS.some((_, i) => dayIsEditable(state, i))
+  if (!open) return
+  const blocks = visibleBlocks(state)
+  const other = blocks
+    .filter((b) => !b.is_study)
+    .reduce((sum, b) => sum + b.end_minutes - b.start_minutes, 0)
+  const studyDays = new Set(blocks.filter((b) => b.is_study).map((b) => b.day_of_week)).size
+  stats.innerHTML = `
+    <span><strong>${formatHours(weekStudyMinutes(blocks))}</strong> di studio</span>
+    <span><strong>${formatHours(other)}</strong> di lezioni e impegni</span>
+    <span><strong>${7 - studyDays}</strong> ${7 - studyDays === 1 ? 'giorno' : 'giorni'} senza studio</span>
+  `
 }
 
-// Numeri del riquadro in alto: le lezioni ogni due settimane contano per metà
-function updateStats(body, state) {
-  const stats = body.closest('.tt-page')?.querySelector('#tt-stats')
-  if (!stats) return
-  const weight = { weekly: 1, biweekly: 0.5, once: 0 }
-  const weeklyMins = state.blocks.reduce(
-    (sum, b) => sum + (b.end_minutes - b.start_minutes) * (weight[b.recurrence] ?? 1),
-    0
-  )
-  const subjects = new Set(state.blocks.map((b) => b.subject_id).filter(Boolean)).size
-  const busyDays = new Set(state.blocks.map((b) => b.day_of_week))
-  const freeDays = [0, 1, 2, 3, 4].filter((d) => !busyDays.has(d)).length
-  stats.innerHTML = `
-    <span><strong>${formatHours(weeklyMins)}</strong> a settimana</span>
-    <span><strong>${state.blocks.length}</strong> blocchi</span>
-    <span><strong>${subjects}</strong> materie</span>
-    <span><strong>${freeDays}</strong> giorni liberi</span>
-  `
-  stats.hidden = false
+// Blocchi fuori dalle ore disegnate (es. di notte): senza questo elenco sarebbero invisibili
+function hiddenBlocksHTML(state) {
+  const hidden = visibleBlocks(state).filter((b) => b.end_minutes <= MIN_MIN || b.start_minutes >= MAX_MIN)
+  if (!hidden.length) return ''
+  return `<p class="tt-hidden-blocks"><span class="muted">Fuori dalla griglia:</span> ${hidden
+    .map((b) => {
+      const text = `${DAYS[b.day_of_week]} ${fromMinutes(b.start_minutes)}–${fromMinutes(b.end_minutes)} ${esc(b.title)}`
+      return dayIsEditable(state, b.day_of_week)
+        ? `<button type="button" class="ghost tt-pill" data-select-block="${b.id}">${text}</button>`
+        : `<span>${text}</span>`
+    })
+    .join(' ')}</p>`
 }
 
 function draw(body, state, createBlockFromTemplate) {
+  state.schedule = buildSchedule(state)
   updateStats(body, state)
+
+  const redraw = () => draw(body, state, createBlockFromTemplate)
+  // Salvataggi di settimane e giorni: uno alla volta, con l'errore mostrato in pagina
+  const run = async (action) => {
+    if (state.busy) return
+    state.busy = true
+    state.error = ''
+    body.querySelectorAll('[data-saves]').forEach((el) => (el.disabled = true))
+    try {
+      await action()
+    } catch (err) {
+      state.error = 'Errore: ' + err.message
+    } finally {
+      state.busy = false
+      if (body.isConnected) redraw()
+    }
+  }
+
+  const head = `
+    ${state.error ? `<p class="muted tt-err" role="alert">${esc(state.error)}</p>` : ''}
+    <div class="tt-tabs" role="group" aria-label="Vista dell'orario">
+      <button type="button" class="ghost tt-tab${state.tab === 'week' ? ' active' : ''}" data-tab="week" aria-pressed="${state.tab === 'week'}">Settimane tipo</button>
+      <button type="button" class="ghost tt-tab${state.tab === 'month' ? ' active' : ''}" data-tab="month" aria-pressed="${state.tab === 'month'}">Mese</button>
+    </div>`
+  const bindTabs = () =>
+    body.querySelectorAll('[data-tab]').forEach((btn) =>
+      btn.addEventListener('click', () => {
+        state.tab = btn.dataset.tab
+        state.selectedId = null
+        state.error = ''
+        if (state.view.monday) state.view = { weekId: state.weeks[0]?.id ?? null }
+        redraw()
+      })
+    )
+
+  if (state.tab === 'month') {
+    state.selectedId = null
+    body.innerHTML = head + renderMonthHTML(state)
+    bindTabs()
+    bindMonth(body, state, { redraw, run })
+    return
+  }
+
+  if (!state.view.monday && !state.view.weekId) {
+    body.innerHTML = head + renderWeeksBarHTML(state)
+    bindTabs()
+    bindWeeksBar(body, state, { redraw, run })
+    return
+  }
+
   const selectedBlock =
     state.selectedId != null
       ? state.blocks.find((b) => String(b.id) === String(state.selectedId)) || null
@@ -557,20 +682,54 @@ function draw(body, state, createBlockFromTemplate) {
   // Sul telefono resta visibile il giorno del blocco selezionato (anche se lo si sposta di giorno)
   if (selectedBlock) state.mobileDay = selectedBlock.day_of_week
 
+  const editableDays = DAYS.map((_, i) => i).filter((i) => dayIsEditable(state, i))
+  if (editableDays.length && !editableDays.includes(state.draft.day_of_week)) {
+    state.draft.day_of_week = editableDays[0]
+  }
+
   body.innerHTML = `
-    ${state.error ? `<p class="muted tt-err">${esc(state.error)}</p>` : ''}
+    ${head}
+    ${
+      state.view.monday
+        ? `<section class="card tt-weeks">
+             <button type="button" class="ghost" data-back-month>‹ Mese</button>
+             <strong>Settimana ${formatWeekRange(state.view.monday)}</strong>
+             <span class="muted">${esc(state.weeks.find((w) => w.id === state.schedule.weekIdOn(state.view.monday))?.name || 'Nessuna settimana tipo')}</span>
+           </section>`
+        : renderWeeksBarHTML(state)
+    }
     <div class="tt-layout">
       <section class="card tt-grid-card">
         <div class="tt-grid-hint">
-          <span><span class="tt-hint-phone">Tocca un giorno per vederlo · </span>Trascina i blocchi per spostarli · Usa i bordi superiore/inferiore per allungarli · Clicca o trascina su uno spazio vuoto per crearne uno nuovo</span>
+          <span><span class="tt-hint-phone">Tocca un giorno per vederlo · </span>${
+            editableDays.length
+              ? 'Trascina i blocchi per spostarli · Usa i bordi superiore/inferiore per allungarli · Clicca o trascina su uno spazio vuoto per crearne uno nuovo'
+              : 'Questa settimana segue la settimana tipo: per cambiare un solo giorno premi «Personalizza»'
+          }</span>
         </div>
+        ${hiddenBlocksHTML(state)}
         ${renderGridHTML(state)}
       </section>
       <aside class="tt-sidebar">
-        ${renderPanelHTML(selectedBlock, state)}
+        ${state.view.monday && !selectedBlock ? renderDaysPanelHTML(state) : ''}
+        ${editableDays.length ? renderPanelHTML(selectedBlock, state) : ''}
       </aside>
     </div>
   `
+  bindTabs()
+  bindWeeksBar(body, state, { redraw, run })
+  bindDaysPanel(body, state, { redraw, run })
+  body.querySelector('[data-back-month]')?.addEventListener('click', () => {
+    state.tab = 'month'
+    state.view = { weekId: state.weeks[0]?.id ?? null }
+    redraw()
+  })
+  body.querySelectorAll('[data-select-block]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      state.selectedId = btn.dataset.selectBlock
+      redraw()
+    })
+  )
 
   if (state.focusTitleOnDraw) {
     state.focusTitleOnDraw = false
@@ -655,6 +814,8 @@ function attachGridInteractions(body, state, createBlockFromTemplate) {
 
     const resizeHandle = e.target.closest('[data-resize]')
     const blockEl = e.target.closest('[data-block]')
+    // Giorno che segue la settimana tipo: si guarda soltanto
+    if (e.target.closest('.scol.is-locked')) return
 
     // 1) RESIZE (bordo superiore o inferiore)
     if (resizeHandle && blockEl) {
@@ -686,7 +847,7 @@ function attachGridInteractions(body, state, createBlockFromTemplate) {
         blockEl.style.top = `${top}px`
         blockEl.style.height = `${height}px`
         blockEl.classList.toggle('is-compact', height < 30)
-        if (timeEl) timeEl.textContent = formatBlockSubtitle(curStart, curEnd, block.recurrence)
+        if (timeEl) timeEl.textContent = formatBlockSubtitle(curStart, curEnd, block.is_study)
       }
 
       const cleanup = () => {
@@ -767,7 +928,7 @@ function attachGridInteractions(body, state, createBlockFromTemplate) {
         }
 
         const nextDay = dayFromX(ev.clientX)
-        if (nextDay !== curDay && cols[nextDay]) {
+        if (nextDay !== curDay && cols[nextDay] && dayIsEditable(state, nextDay)) {
           curDay = nextDay
           cols[nextDay].appendChild(blockEl)
         }
@@ -778,7 +939,7 @@ function attachGridInteractions(body, state, createBlockFromTemplate) {
         curEnd = curStart + duration
 
         blockEl.style.top = `${minutesToY(curStart)}px`
-        if (timeEl) timeEl.textContent = formatBlockSubtitle(curStart, curEnd, block.recurrence)
+        if (timeEl) timeEl.textContent = formatBlockSubtitle(curStart, curEnd, block.is_study)
       }
 
       const cleanup = () => {
@@ -814,18 +975,23 @@ function attachGridInteractions(body, state, createBlockFromTemplate) {
           draw(body, state, createBlockFromTemplate)
           return
         }
+        const origOwner = { week_id: block.week_id, day_id: block.day_id }
+        const owner = ownerOf(state, curDay)
+        Object.assign(block, owner)
         block.day_of_week = curDay
         block.start_minutes = curStart
         block.end_minutes = curEnd
         draw(body, state, createBlockFromTemplate)
         try {
           const updated = await updateTimetableBlock(block.id, {
+            ...owner,
             day_of_week: curDay,
             start_minutes: curStart,
             end_minutes: curEnd,
           })
           Object.assign(block, updated)
         } catch (err) {
+          Object.assign(block, origOwner)
           block.day_of_week = origDay
           block.start_minutes = origStart
           block.end_minutes = origEnd
@@ -854,7 +1020,7 @@ function attachGridInteractions(body, state, createBlockFromTemplate) {
       const draftEl = document.createElement('div')
       const subj = state.subjects.find((s) => s.id === state.draft.subject_id)
       const draftColor = safeHex(subj?.color || state.draft.color)
-      const draftTitle = state.draft.title.trim() || subj?.name || 'Nuovo blocco'
+      const draftTitle = state.draft.title.trim() || subj?.name || (state.draft.is_study ? 'Studio' : 'Nuovo blocco')
       draftEl.className = 'bl tt-draft'
       draftEl.style.background = draftColor
       draftEl.style.color = contrastText(draftColor)
@@ -922,7 +1088,7 @@ function attachGridInteractions(body, state, createBlockFromTemplate) {
     if (suppressNextEmptyClick) return
     if (e.target.closest('[data-block]')) return
     const col = e.target.closest('.scol[data-day]')
-    if (!col) return
+    if (!col || col.classList.contains('is-locked')) return
     const day = Number(col.dataset.day)
     const rect = col.getBoundingClientRect()
     const start = clamp(snapMinutes(yToMinutes(e.clientY - rect.top)), MIN_MIN, MAX_MIN - MIN_DURATION)
@@ -1031,7 +1197,8 @@ function attachPanelInteractions(body, state, selectedBlock, createBlockFromTemp
   // Giorno 1-click
   panel.querySelectorAll('[data-pick-day]').forEach((btn) =>
     btn.addEventListener('click', () => {
-      applyChange({ day_of_week: Number(btn.dataset.pickDay) })
+      const day = Number(btn.dataset.pickDay)
+      applyChange(isEditing ? { day_of_week: day, ...ownerOf(state, day) } : { day_of_week: day })
     })
   )
 
@@ -1050,10 +1217,10 @@ function attachPanelInteractions(body, state, selectedBlock, createBlockFromTemp
     })
   )
 
-  // Ricorrenza 1-click
-  panel.querySelectorAll('[data-pick-rec]').forEach((btn) =>
+  // Studio oppure lezione/impegno
+  panel.querySelectorAll('[data-pick-study]').forEach((btn) =>
     btn.addEventListener('click', () => {
-      applyChange({ recurrence: btn.dataset.pickRec })
+      applyChange({ is_study: Boolean(btn.dataset.pickStudy) })
     })
   )
 
@@ -1091,7 +1258,7 @@ function attachPanelInteractions(body, state, selectedBlock, createBlockFromTemp
     let start = selectedBlock.end_minutes
     let end = start + dur
     if (end > MAX_MIN) {
-      day = (day + 1) % 7
+      if (dayIsEditable(state, (day + 1) % 7)) day = (day + 1) % 7
       start = selectedBlock.start_minutes
       end = selectedBlock.end_minutes
     }
@@ -1103,7 +1270,7 @@ function attachPanelInteractions(body, state, selectedBlock, createBlockFromTemp
         title: selectedBlock.title,
         color: selectedBlock.color,
         subject_id: selectedBlock.subject_id,
-        recurrence: selectedBlock.recurrence,
+        is_study: selectedBlock.is_study,
       },
       false
     )

@@ -109,17 +109,6 @@ export async function deleteItem(id) {
   check(await supabase.from('program_items').delete().eq('id', id))
 }
 
-export async function listTimetableBlocks(semesterId) {
-  return check(
-    await supabase
-      .from('timetable_blocks')
-      .select('id,semester_id,subject_id,day_of_week,start_minutes,end_minutes,title,color,recurrence')
-      .eq('semester_id', semesterId)
-      .order('day_of_week')
-      .order('start_minutes')
-  )
-}
-
 export async function addTimetableBlock(semesterId, block) {
   return check(
     await supabase
@@ -403,6 +392,9 @@ export async function exportAllData() {
     'semesters',
     'subjects',
     'program_items',
+    'timetable_weeks',
+    'timetable_plan',
+    'timetable_days',
     'timetable_blocks',
     'exams',
     'exam_appointments',
@@ -476,14 +468,35 @@ function withProgramPoints(backup) {
   return { ...backup, annotations: annotations.filter((a) => !isOldPoint(a)), program_points: points }
 }
 
+// Nei backup fatti prima delle settimane tipo i blocchi non hanno week_id: finiscono in una
+// settimana tipo da assegnare poi dall'Orario, altrimenti non si vedrebbero più.
+function withTimetableWeeks(backup) {
+  const blocks = backup?.timetable_blocks
+  if (!Array.isArray(blocks) || !blocks.length || backup.timetable_weeks) return backup
+  const week = { id: crypto.randomUUID(), user_id: blocks[0].user_id, name: 'Orario dal backup' }
+  return {
+    ...backup,
+    timetable_weeks: [week],
+    timetable_blocks: blocks.map((b) => ({
+      ...b,
+      week_id: week.id,
+      day_id: null,
+      is_study: /^studio/i.test(b.title || ''),
+    })),
+  }
+}
+
 export async function importBackupData(backup) {
-  backup = withProgramPoints(backup)
+  backup = withTimetableWeeks(withProgramPoints(backup))
   const ordered = [
     ['profiles', 'id'],
     ['academic_years', 'id'],
     ['semesters', 'id'],
     ['subjects', 'id'],
     ['program_items', 'id'],
+    ['timetable_weeks', 'id'],
+    ['timetable_plan', 'user_id,week_start'],
+    ['timetable_days', 'id'],
     ['timetable_blocks', 'id'],
     ['exams', 'id'],
     ['exam_appointments', 'id'],
@@ -857,9 +870,70 @@ export async function listAllTimetableBlocks() {
   return check(
     await supabase
       .from('timetable_blocks')
-      .select('id,semester_id,subject_id,day_of_week,start_minutes,end_minutes,title,color,recurrence')
+      .select('id,semester_id,subject_id,week_id,day_id,is_study,day_of_week,start_minutes,end_minutes,title,color')
       .order('day_of_week')
       .order('start_minutes')
+  )
+}
+
+// Settimane tipo, settimane del calendario a cui sono assegnate e giorni personalizzati:
+// come si combinano è in utils/timetable.js
+export async function listTimetableWeeks() {
+  return check(
+    await supabase.from('timetable_weeks').select('id,name,position').order('position').order('created_at')
+  )
+}
+
+export async function addTimetableWeek(week) {
+  return check(await supabase.from('timetable_weeks').insert(week).select().single())
+}
+
+export async function updateTimetableWeek(id, patch) {
+  return check(await supabase.from('timetable_weeks').update(patch).eq('id', id).select().single())
+}
+
+export async function deleteTimetableWeek(id) {
+  check(await supabase.from('timetable_weeks').delete().eq('id', id))
+}
+
+export async function listTimetablePlan() {
+  return check(await supabase.from('timetable_plan').select('id,week_start,week_id').order('week_start'))
+}
+
+// weekId nullo: le settimane restano senza orario
+export async function assignTimetableWeek(mondays, weekId) {
+  if (!mondays.length) return
+  if (!weekId) {
+    check(await supabase.from('timetable_plan').delete().in('week_start', mondays))
+    return
+  }
+  check(
+    await supabase
+      .from('timetable_plan')
+      .upsert(mondays.map((week_start) => ({ week_start, week_id: weekId })), { onConflict: 'user_id,week_start' })
+  )
+}
+
+export async function listTimetableDays() {
+  return check(await supabase.from('timetable_days').select('id,day').order('day'))
+}
+
+export async function addTimetableDay(day) {
+  return check(await supabase.from('timetable_days').insert({ day }).select().single())
+}
+
+// I blocchi del giorno si eliminano a cascata: torna a valere la settimana tipo
+export async function deleteTimetableDay(id) {
+  check(await supabase.from('timetable_days').delete().eq('id', id))
+}
+
+export async function addTimetableBlocks(semesterId, blocks) {
+  if (!blocks.length) return []
+  return check(
+    await supabase
+      .from('timetable_blocks')
+      .insert(blocks.map((b) => ({ semester_id: semesterId, ...b })))
+      .select()
   )
 }
 

@@ -28,7 +28,7 @@ const DOTS = {
   session: { label: 'Sessioni di studio', color: '#4f8cff' },
   review: { label: 'Ripassi', color: '#e0a0dc' },
   task: { label: 'Scadenze', color: '#ffa545' },
-  lesson: { label: 'Lezioni', color: '#7fd6a0' },
+  lesson: { label: 'Orario', color: '#7fd6a0' },
   note: { label: 'Annotazioni', color: '#ffd23f' },
 }
 
@@ -150,7 +150,7 @@ export function renderCalendar(
       dots.push(late ? { label: 'Ripasso in ritardo', color: '#ff3b30' } : DOTS.review)
     }
     if (meta.tasks.length) dots.push(DOTS.task)
-    if (meta.lessons.length && !meta.isHoliday) dots.push(DOTS.lesson)
+    if (meta.lessons.length) dots.push(DOTS.lesson)
     if (meta.annotations.length) dots.push(DOTS.note)
     return dots.map((d) => `<i style="background:${d.color}" title="${esc(d.label)}"></i>`).join('')
   }
