@@ -1,204 +1,269 @@
 import {
   addTimetableBlocks,
-  addTimetableDay,
   addTimetableWeek,
-  deleteTimetableDay,
+  assignTimetableWeek,
   deleteTimetableWeek,
+  listTimetablePlan,
+  updateTimetableBlock,
   updateTimetableWeek,
 } from '../../services/database.js'
 import { askConfirm } from '../../utils/confirm.js'
-import { DOW_SHORT, shiftISO } from '../../utils/daily.js'
+import { DOW_SHORT, shiftISO, todayISO } from '../../utils/daily.js'
 import { esc } from '../../utils/html.js'
-import { weekStudyMinutes } from '../../utils/timetable.js'
-import { formatHours } from './format.js'
+import { guessIsStudy, mondayOf, mondaysUntil } from '../../utils/timetable.js'
+import { attachDay, canEdit, copyDay, copyOf, customDayOf } from './actions.js'
+import { formatWeekRange } from './format.js'
 
-// Barra delle settimane tipo e pannello dei giorni personalizzati
+// Barra sopra la griglia: quale settimana si guarda, quale modello usa e per quanto valgono
+// le modifiche. Sotto, i riquadri laterali per copiare un giorno e gestire i modelli.
 
-const blocksOfWeek = (state, weekId) => state.blocks.filter((b) => b.week_id === weekId)
-
-const copyOf = ({ subject_id, day_of_week, start_minutes, end_minutes, title, color, is_study }) => ({
-  subject_id,
-  day_of_week,
-  start_minutes,
-  end_minutes,
-  title,
-  color,
-  is_study,
-})
-
-function weekFormHTML(state) {
-  const form = state.weekForm
-  const isNew = !form.id
-  return `
-    <form class="tt-week-form" id="tt-week-form">
-      <input type="text" name="name" value="${esc(form.name)}" placeholder="Es. Sessione esami" aria-label="Nome della settimana tipo" required maxlength="60" />
-      ${
-        isNew && state.weeks.length
-          ? `<select name="from" aria-label="Da cosa partire">
-               <option value="">Parti da vuota</option>
-               ${state.weeks
-                 .map(
-                   (w) => `
-                 <option value="${w.id}|all">Copia di ${esc(w.name)}</option>
-                 <option value="${w.id}|nolessons">Copia di ${esc(w.name)}, senza lezioni</option>`
-                 )
-                 .join('')}
-             </select>`
-          : ''
-      }
-      <button type="submit" data-saves>${isNew ? 'Crea' : 'Salva'}</button>
-      <button type="button" class="ghost" data-week-cancel>Annulla</button>
-    </form>`
+export function modelOptions(state, selected) {
+  return state.weeks
+    .map((w) => `<option value="${w.id}" ${w.id === selected ? 'selected' : ''}>${esc(w.name)}</option>`)
+    .join('')
 }
 
-export function renderWeeksBarHTML(state) {
-  const chips = state.weeks
-    .map((w) => {
-      const active = w.id === state.view.weekId
-      return `<button type="button" class="ghost tt-week-chip${active ? ' active' : ''}" data-week="${w.id}" aria-pressed="${active}">
-        ${esc(w.name)} <small>${formatHours(weekStudyMinutes(blocksOfWeek(state, w.id)))} di studio</small>
-      </button>`
-    })
-    .join('')
-  const actions = state.view.weekId
-    ? `<span class="tt-week-actions">
-         <button type="button" class="ghost day-mini-btn" data-week-rename>Rinomina</button>
-         <button type="button" class="ghost day-mini-btn sub-danger-btn" data-week-delete data-saves>Elimina</button>
-       </span>`
-    : ''
+const currentModel = (state) => state.weeks.find((w) => w.id === state.schedule.weekIdOn(state.monday)) || null
+
+export async function assign(state, mondays, weekId) {
+  await assignTimetableWeek(mondays, weekId)
+  state.plan = await listTimetablePlan()
+}
+
+export function renderWeekBarHTML(state) {
+  const model = currentModel(state)
+  const scope = (id, label) =>
+    `<button type="button" class="ghost tt-pill${state.scope === id ? ' active' : ''}" data-scope="${id}" aria-pressed="${state.scope === id}">${label}</button>`
   return `
-    <section class="card tt-weeks">
-      ${state.weeks.length ? chips : '<p class="muted">Crea la prima settimana tipo, poi assegnala alle settimane dal Mese.</p>'}
-      ${state.weekForm ? weekFormHTML(state) : `<button type="button" class="ghost" data-week-new>+ Nuova settimana</button>${actions}`}
+    <section class="card tt-weekbar">
+      <div class="tt-weekbar-row">
+        <button type="button" class="ghost" data-go="-7" aria-label="Settimana precedente">‹</button>
+        <h2>${formatWeekRange(state.monday)}</h2>
+        <button type="button" class="ghost" data-go="7" aria-label="Settimana successiva">›</button>
+        ${state.monday === mondayOf(todayISO()) ? '' : '<button type="button" class="ghost day-mini-btn" data-go="0">Oggi</button>'}
+        <label class="tt-model">Modello
+          <select data-model data-saves aria-label="Modello di questa settimana">
+            <option value="">Nessuno</option>
+            ${modelOptions(state, model?.id)}
+            <option value="new">+ Nuovo modello…</option>
+          </select>
+        </label>
+        ${
+          model
+            ? `<form class="tt-until" id="tt-until">
+                 <label>Ripeti fino al <input type="date" name="until" min="${state.monday}" value="${state.until > state.monday ? state.until : shiftISO(state.monday, 6)}" required /></label>
+                 <button type="submit" class="ghost" data-saves>Applica</button>
+               </form>`
+            : ''
+        }
+      </div>
+      ${
+        state.newModel
+          ? `<form class="tt-weekbar-row tt-week-form" id="tt-week-form">
+               <input type="text" name="name" placeholder="Nome, es. Sessione esami" aria-label="Nome del modello" required maxlength="60" />
+               <select name="from" aria-label="Da cosa partire">
+                 <option value="">Parti da vuoto</option>
+                 ${state.weeks.map((w) => `<option value="${w.id}">Copia di ${esc(w.name)}</option>`).join('')}
+               </select>
+               <button type="submit" data-saves>Crea e usa in questa settimana</button>
+               <button type="button" class="ghost" data-new-cancel>Annulla</button>
+             </form>`
+          : ''
+      }
+      ${
+        model
+          ? `<div class="tt-weekbar-row" role="group" aria-label="Quanto valgono le modifiche">
+               <span class="tt-scope-lbl">Quando modifico, cambia:</span>
+               ${scope('all', `Ogni settimana «${esc(model.name)}»`)}
+               ${scope('day', 'Solo quel giorno')}
+             </div>`
+          : state.newModel
+            ? ''
+            : `<p class="tt-empty">Questa settimana è vuota. ${state.weeks.length ? 'Scegli un modello qui sopra' : 'Crea un modello'} per riempirla.</p>`
+      }
     </section>`
 }
 
-export function bindWeeksBar(body, state, { redraw, run }) {
-  const current = state.weeks.find((w) => w.id === state.view.weekId)
+// Blocchi il cui titolo non va d'accordo con il tipo: falserebbero le ore di studio
+function wrongKind(state) {
+  const model = state.schedule.weekIdOn(state.monday)
+  return state.blocks.filter((b) => {
+    const dow = b.day_of_week
+    const custom = customDayOf(state, dow)
+    const inWeek = b.day_id ? custom?.id === b.day_id : model && b.week_id === model
+    const guess = guessIsStudy(b.title)
+    // Un blocco di una materia può chiamarsi come vuole
+    return inWeek && !b.subject_id && guess !== null && guess !== b.is_study
+  })
+}
 
-  body.querySelectorAll('[data-week]').forEach((btn) =>
-    btn.addEventListener('click', () => {
-      state.view = { weekId: btn.dataset.week }
-      state.weekForm = null
-      state.selectedId = null
-      state.error = ''
-      redraw()
-    })
-  )
+export function renderKindNoticeHTML(state) {
+  const wrong = wrongKind(state)
+  if (!wrong.length) return ''
+  return `
+    <div class="tt-notice" role="status">
+      <p><strong>Controlla il tipo:</strong> ${wrong
+        .map((b) => `${DOW_SHORT[b.day_of_week]} ${esc(b.title)} ${b.is_study ? 'conta come studio' : 'non conta come studio'}`)
+        .join(' · ')}</p>
+      <button type="button" data-fix-kind data-saves>Correggi</button>
+    </div>`
+}
 
-  const openForm = (form) => {
-    state.weekForm = form
-    redraw()
-    body.querySelector('#tt-week-form [name="name"]')?.focus()
-  }
-  body.querySelector('[data-week-new]')?.addEventListener('click', () => openForm({ id: null, name: '' }))
-  body
-    .querySelector('[data-week-rename]')
-    ?.addEventListener('click', () => openForm({ id: current.id, name: current.name }))
-  body.querySelector('[data-week-cancel]')?.addEventListener('click', () => {
-    state.weekForm = null
+export function renderToolsHTML(state) {
+  const days = DOW_SHORT.map((d, i) => ({ d, i })).filter(({ i }) => canEdit(state, i))
+  const model = currentModel(state)
+  const from = days.some(({ i }) => i === state.copyFrom) ? state.copyFrom : (days[0]?.i ?? 0)
+  return `
+    ${
+      days.length
+        ? `<details class="card tt-tools" data-tool="copy" ${state.openTool === 'copy' ? 'open' : ''}>
+             <summary>Copia un giorno intero</summary>
+             <form id="tt-copy-day">
+               <label>Copia <select name="from">${days.map(({ d, i }) => `<option value="${i}" ${i === from ? 'selected' : ''}>${d}</option>`).join('')}</select> su</label>
+               <div class="tt-copy-days">${days
+                 .map(({ d, i }) => `<label class="tt-check"><input type="checkbox" name="to" value="${i}" /> ${d}</label>`)
+                 .join('')}</div>
+               <button type="submit" data-saves>Copia</button>
+             </form>
+           </details>`
+        : ''
+    }
+    ${
+      model
+        ? `<details class="card tt-tools" data-tool="model" ${state.openTool === 'model' ? 'open' : ''}>
+             <summary>Modello «${esc(model.name)}»</summary>
+             <form id="tt-rename">
+               <input type="text" name="name" value="${esc(model.name)}" aria-label="Nome del modello" required maxlength="60" />
+               <button type="submit" class="ghost" data-saves>Rinomina</button>
+             </form>
+             <button type="button" class="ghost sub-danger-btn" data-model-delete data-saves>Elimina modello</button>
+           </details>`
+        : ''
+    }`
+}
+
+export function bindWeekBar(body, state, { redraw, run }) {
+  const model = currentModel(state)
+  const on = (sel, type, fn) => body.querySelectorAll(sel).forEach((el) => el.addEventListener(type, (e) => fn(e, el)))
+
+  on('[data-go]', 'click', (_, btn) => {
+    const step = Number(btn.dataset.go)
+    state.monday = step ? shiftISO(state.monday, step) : mondayOf(todayISO())
+    state.selectedId = null
+    state.newModel = false
+    state.error = ''
     redraw()
   })
-
-  body.querySelector('#tt-week-form')?.addEventListener('submit', (e) => {
+  on('[data-scope]', 'click', (_, btn) => {
+    state.scope = btn.dataset.scope
+    redraw()
+  })
+  on('[data-model]', 'change', (_, sel) => {
+    if (sel.value === 'new') {
+      state.newModel = true
+      redraw()
+      body.querySelector('#tt-week-form [name="name"]')?.focus()
+      return
+    }
+    state.selectedId = null
+    run(() => assign(state, [state.monday], sel.value || null))
+  })
+  on('[data-new-cancel]', 'click', () => {
+    state.newModel = false
+    redraw()
+  })
+  on('#tt-week-form', 'submit', (e, f) => {
     e.preventDefault()
-    const name = e.target.name.value.trim()
+    const name = f.name.value.trim()
     if (!name) return
-    const [fromId, mode] = (e.target.from?.value || '').split('|')
-    const { id } = state.weekForm
-    state.weekForm.name = name
+    const source = state.blocks.filter((b) => f.from.value && b.week_id === f.from.value)
     run(async () => {
-      if (id) {
-        Object.assign(current, await updateTimetableWeek(id, { name }))
-        state.weekForm = null
-        return
-      }
       const position = Math.max(-1, ...state.weeks.map((w) => w.position)) + 1
       const week = await addTimetableWeek({ name, position })
       state.weeks.push(week)
-      state.view = { weekId: week.id }
+      state.newModel = false
+      state.scope = 'all'
       state.selectedId = null
-      state.weekForm = null
-      // Lezione = blocco di una materia che non è studio
-      const source = blocksOfWeek(state, fromId).filter((b) => mode === 'all' || !b.subject_id || b.is_study)
       state.blocks.push(
         ...(await addTimetableBlocks(
           state.semesterId,
           source.map((b) => ({ ...copyOf(b), week_id: week.id }))
         ))
       )
+      await assign(state, [state.monday], week.id)
+    })
+  })
+  on('#tt-until', 'submit', async (e, f) => {
+    e.preventDefault()
+    const until = f.until.value
+    const mondays = mondaysUntil(state.monday, until)
+    const replaced = mondays.filter((m) => {
+      const id = state.schedule.weekIdOn(m)
+      return id && id !== model.id
+    }).length
+    if (
+      replaced &&
+      !(await askConfirm(
+        `${replaced === 1 ? 'Una settimana usa' : `${replaced} settimane usano`} un altro modello. Vuoi sostituirlo con «${model.name}»?`,
+        { ok: 'Sostituisci' }
+      ))
+    )
+      return
+    state.until = until
+    run(async () => {
+      await assign(state, mondays, model.id)
+      state.message = `«${model.name}» vale ora per ${mondays.length === 1 ? 'questa settimana' : `${mondays.length} settimane, da ${formatWeekRange(mondays[0])} a ${formatWeekRange(mondays.at(-1))}`}.`
     })
   })
 
-  body.querySelector('[data-week-delete]')?.addEventListener('click', async () => {
-    const used = state.plan.filter((p) => p.week_id === current.id).length
-    const where = used ? ` È assegnata a ${used} ${used === 1 ? 'settimana, che resterà' : 'settimane, che resteranno'} senza orario.` : ''
-    if (!(await askConfirm(`Eliminare «${current.name}» con tutti i suoi blocchi?${where}`))) return
+  on('[data-fix-kind]', 'click', () =>
     run(async () => {
-      await deleteTimetableWeek(current.id)
-      state.weeks = state.weeks.filter((w) => w.id !== current.id)
-      state.blocks = state.blocks.filter((b) => b.week_id !== current.id)
-      state.plan = state.plan.filter((p) => p.week_id !== current.id)
-      state.view = { weekId: state.weeks[0]?.id ?? null }
+      for (const b of wrongKind(state)) {
+        Object.assign(b, await updateTimetableBlock(b.id, { is_study: guessIsStudy(b.title) }))
+      }
+    })
+  )
+  on('[data-attach-day]', 'click', async (_, btn) => {
+    const dow = Number(btn.dataset.attachDay)
+    if (!(await askConfirm(`Annullare le modifiche di ${DOW_SHORT[dow]} e tornare al modello?`, { ok: 'Torna al modello' }))) return
+    state.selectedId = null
+    run(() => attachDay(state, dow))
+  })
+
+  on('.tt-tools', 'toggle', (_, el) => {
+    if (el.open) state.openTool = el.dataset.tool
+    else if (state.openTool === el.dataset.tool) state.openTool = null
+  })
+  on('#tt-copy-day', 'submit', async (e, f) => {
+    e.preventDefault()
+    const from = Number(f.from.value)
+    const targets = [...f.querySelectorAll('[name="to"]:checked')].map((c) => Number(c.value)).filter((d) => d !== from)
+    if (!targets.length) return
+    const names = targets.map((d) => DOW_SHORT[d]).join(', ')
+    if (!(await askConfirm(`Sostituire i blocchi di ${names} con quelli di ${DOW_SHORT[from]}?`, { ok: 'Copia' }))) return
+    state.copyFrom = from
+    state.selectedId = null
+    run(() => copyDay(state, from, targets))
+  })
+  on('#tt-rename', 'submit', (e, f) => {
+    e.preventDefault()
+    const name = f.name.value.trim()
+    if (name) run(async () => Object.assign(model, await updateTimetableWeek(model.id, { name })))
+  })
+  on('[data-model-delete]', 'click', async () => {
+    const used = state.plan.filter((p) => p.week_id === model.id).length
+    if (
+      !(await askConfirm(
+        `Eliminare il modello «${model.name}» con tutti i suoi blocchi? ${used === 1 ? 'La settimana che lo usa resterà vuota' : `Le ${used} settimane che lo usano resteranno vuote`}.`
+      ))
+    )
+      return
+    run(async () => {
+      await deleteTimetableWeek(model.id)
+      state.weeks = state.weeks.filter((w) => w.id !== model.id)
+      state.blocks = state.blocks.filter((b) => b.week_id !== model.id)
+      state.plan = state.plan.filter((p) => p.week_id !== model.id)
       state.selectedId = null
     })
   })
-}
-
-/* --- Giorni di una settimana vera --- */
-
-export function renderDaysPanelHTML(state) {
-  const rows = DOW_SHORT.map((label, i) => {
-    const iso = shiftISO(state.view.monday, i)
-    const custom = state.schedule.customDay(iso)
-    const minutes = state.schedule.studyMinutesOn(iso)
-    return `
-      <li>
-        <span><strong>${label} ${Number(iso.slice(8))}</strong> <small class="muted">${minutes ? `${formatHours(minutes)} di studio` : 'niente studio'}</small></span>
-        <button type="button" class="ghost day-mini-btn" data-saves data-day-toggle="${iso}">${custom ? 'Torna alla settimana tipo' : 'Personalizza'}</button>
-      </li>`
-  }).join('')
-  return `
-    <section class="card tt-days">
-      <h2>Giorni</h2>
-      <p class="muted">Un giorno personalizzato cambia da solo, senza toccare la settimana tipo.</p>
-      <ul>${rows}</ul>
-    </section>`
-}
-
-export function bindDaysPanel(body, state, { run }) {
-  body.querySelectorAll('[data-day-toggle]').forEach((btn) =>
-    btn.addEventListener('click', async () => {
-      const iso = btn.dataset.dayToggle
-      const custom = state.schedule.customDay(iso)
-      if (custom) {
-        if (!(await askConfirm('Annullare le modifiche di questo giorno e tornare alla settimana tipo?', { ok: 'Torna alla settimana tipo' }))) return
-        run(async () => {
-          await deleteTimetableDay(custom.id)
-          state.days = state.days.filter((d) => d.id !== custom.id)
-          state.blocks = state.blocks.filter((b) => b.day_id !== custom.id)
-        })
-        return
-      }
-      // Si parte dai blocchi che il giorno ha adesso
-      const source = state.schedule.blocksOn(iso)
-      run(async () => {
-        const day = await addTimetableDay(iso)
-        try {
-          const copies = await addTimetableBlocks(
-            state.semesterId,
-            source.map((b) => ({ ...copyOf(b), day_id: day.id }))
-          )
-          state.days.push(day)
-          state.blocks.push(...copies)
-        } catch (err) {
-          // Senza i blocchi il giorno risulterebbe libero: meglio annullare
-          await deleteTimetableDay(day.id).catch(() => {})
-          throw err
-        }
-        state.draft.day_of_week = DOW_SHORT.findIndex((_, i) => shiftISO(state.view.monday, i) === iso)
-        state.mobileDay = state.draft.day_of_week
-      })
-    })
-  )
 }

@@ -109,16 +109,6 @@ export async function deleteItem(id) {
   check(await supabase.from('program_items').delete().eq('id', id))
 }
 
-export async function addTimetableBlock(semesterId, block) {
-  return check(
-    await supabase
-      .from('timetable_blocks')
-      .insert({ semester_id: semesterId, ...block })
-      .select()
-      .single()
-  )
-}
-
 export async function updateTimetableBlock(id, patch) {
   return check(
     await supabase
@@ -130,8 +120,9 @@ export async function updateTimetableBlock(id, patch) {
   )
 }
 
-export async function deleteTimetableBlock(id) {
-  check(await supabase.from('timetable_blocks').delete().eq('id', id))
+export async function deleteTimetableBlocks(ids) {
+  if (!ids.length) return
+  check(await supabase.from('timetable_blocks').delete().in('id', ids))
 }
 
 export async function listAllSubjects() {

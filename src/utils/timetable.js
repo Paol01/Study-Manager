@@ -56,8 +56,17 @@ export function monthMondays(year, month) {
   return out
 }
 
-// Lunedì a cui assegnare una settimana tipo ripetuta `count` volte ogni `every` settimane
-export function repeatedMondays(fromISO, count, every = 1) {
-  const first = mondayOf(fromISO)
-  return Array.from({ length: count }, (_, i) => shiftISO(first, i * 7 * every))
+// Lunedì di tutte le settimane da `monday` a quella che contiene `untilISO`
+export function mondaysUntil(monday, untilISO) {
+  const out = []
+  for (let m = monday; m <= untilISO; m = shiftISO(m, 7)) out.push(m)
+  return out
+}
+
+// Tipo probabile di un blocco dal titolo: true studio, false impegno, null non si capisce
+export function guessIsStudy(title) {
+  const t = (title || '').trim().toLowerCase()
+  if (/^(studi|ripass|eserciz|simulazion)/.test(t)) return true
+  if (/palestra|allenament|scuola guida|lavoro|pranzo|cena|visita|lezion|laborator|esercitaz/.test(t)) return false
+  return null
 }

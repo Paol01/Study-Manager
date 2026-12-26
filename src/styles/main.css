@@ -1387,33 +1387,48 @@ body.tt-resizing * { cursor: ns-resize !important; }
 }
 .tt-hint-phone { display: none; }
 
-/* Orario: settimane tipo, giorni personalizzati e vista mensile */
+/* Orario: barra della settimana, modelli e vista mensile */
 .tt-hero-right > [hidden] { display: none; }
 .tt-tabs { display: flex; gap: 6px; margin-bottom: 10px; }
 .tt-tab { padding: 7px 14px; color: var(--muted); }
-.tt-tab.active,
-.tt-week-chip.active { background: rgba(79, 140, 255, 0.22); border-color: var(--accent); color: var(--text); font-weight: 700; }
-.tt-weeks { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; margin-bottom: 14px; }
-.tt-weeks p { margin: 0; }
-.tt-week-chip small { color: var(--muted); font-weight: 500; margin-left: 4px; }
-.tt-week-actions { display: flex; gap: 4px; margin-left: auto; }
-.tt-week-form { display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 320px; }
-.tt-week-form input { flex: 1 1 160px; min-width: 0; }
-.tt-week-form select { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+.tt-tab.active { background: rgba(79, 140, 255, 0.22); border-color: var(--accent); color: var(--text); font-weight: 700; }
+.tt-msg { margin: 0 0 10px; color: #7fd6a0; }
+.tt-weekbar { display: grid; gap: 10px; padding: 12px 14px; margin-bottom: 14px; }
+.tt-weekbar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tt-weekbar form,
+.tt-weekbar label { margin: 0; }
+.tt-weekbar h2 { margin: 0; font-size: 1.1rem; min-width: 150px; text-align: center; }
+.tt-model,
+.tt-until,
+.tt-until label { display: flex; align-items: center; gap: 6px; font-size: 0.88rem; white-space: nowrap; }
+.tt-model { margin-left: 10px; }
+.tt-model select { min-width: 0; max-width: 200px; }
+.tt-scope-lbl { font-size: 0.88rem; }
+.tt-weekbar .tt-pill { font-size: 0.85rem; padding: 7px 12px; }
+.tt-empty { margin: 0; }
+.tt-week-form input { flex: 1 1 200px; min-width: 0; }
+.tt-week-form select { min-width: 0; max-width: 100%; }
+.tt-notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; padding: 10px 14px; margin-bottom: 14px; border: 1px solid #ffa545; border-radius: 14px; }
+.tt-notice p { margin: 0; font-size: 0.88rem; }
+.tt-tools { padding: 12px 16px; margin-top: 14px; }
+.tt-tools summary { cursor: pointer; font-weight: 700; font-size: 0.92rem; }
+.tt-tools form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }
+.tt-tools input[type='text'] { flex: 1 1 140px; min-width: 0; }
+.tt-copy-days { display: flex; flex-wrap: wrap; gap: 4px 12px; flex-basis: 100%; }
+.tt-check { display: inline-flex; align-items: center; gap: 5px; padding: 5px 0; }
+.sh > div > small i { font-style: normal; }
+.sh > div > small { display: block; font-size: 0.7rem; font-weight: 500; color: var(--muted); white-space: nowrap; }
+.tt-day-only { padding: 1px 6px; font-size: 0.66rem; border-radius: 6px; background: transparent; border: 1px dashed var(--accent); color: var(--text); white-space: nowrap; }
+.bl.is-other { background-image: repeating-linear-gradient(135deg, rgba(0, 0, 0, 0.16) 0 6px, transparent 6px 12px) !important; }
+.tt-grid-hint { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 14px; }
+.tt-legend { white-space: nowrap; }
+.tt-legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; background: var(--accent); vertical-align: -2px; margin-left: 8px; }
+.tt-legend i.is-other { background-image: repeating-linear-gradient(135deg, rgba(0, 0, 0, 0.4) 0 3px, transparent 3px 6px); }
 .tt-hidden-blocks { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 10px; font-size: 0.78rem; }
 .scol.is-locked { cursor: default; }
 .scol.is-locked .bl { opacity: 0.55; cursor: default; }
 .scol.is-locked .bl-handle { display: none; }
 .tt-pill:disabled { opacity: 0.35; cursor: not-allowed; }
-.tt-days { padding: 14px 16px; margin-bottom: 14px; }
-.tt-days h2 { margin: 0; font-size: 1rem; }
-.tt-days p { margin: 4px 0 8px; font-size: 0.8rem; }
-.tt-days ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.tt-days li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.tt-assign { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 14px; margin-bottom: 14px; }
-.tt-assign label { white-space: nowrap; display: flex; align-items: center; gap: 6px; font-size: 0.88rem; }
-.tt-assign select { min-width: 0; }
-.tt-assign input[type='number'] { width: 64px; }
 .tt-month { padding: 14px 16px; }
 .tt-month-nav { display: flex; align-items: center; gap: 10px; }
 .tt-month-nav h2 { margin: 0; font-size: 1.1rem; min-width: 150px; text-align: center; }
@@ -1431,6 +1446,12 @@ body.tt-resizing * { cursor: ns-resize !important; }
 .tt-month-day.is-custom { border: 1px dashed var(--accent); }
 .tt-month-total { font-size: 0.85rem; }
 @media (max-width: 640px) {
+  .tt-model { margin-left: 0; }
+  .tt-until,
+  .tt-until label { flex-wrap: wrap; }
+  .sh > div > small i { display: none; }
+  .tt-grid-wrap .sh > div > small,
+  .tt-day-only { font-size: 0.56rem; padding: 0; }
   .tt-month-row { grid-template-columns: minmax(0, 1fr) auto; }
   .tt-month-row > .tt-month-days { grid-column: 1 / -1; grid-row: 2; }
   .tt-month-head > span { display: none; }
@@ -2758,3 +2779,6 @@ a.st-focus-item:hover {
   .ses-topic { min-height: 40px; }
   .ses-topic input { width: 20px; height: 20px; }
 }
+
+.tt-panel .tt-day-pills { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.tt-panel .tt-day-pills .tt-pill { padding-left: 0; padding-right: 0; text-align: center; }
