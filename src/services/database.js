@@ -949,6 +949,10 @@ export async function updatePlanNote(id, patch) {
   return check(await supabase.from('plan_notes').update(patch).eq('id', id).select().single())
 }
 
+export async function updatePlanNotes(ids, patch) {
+  check(await supabase.from('plan_notes').update(patch).in('id', ids))
+}
+
 export async function getPlanDay(day) {
   const rows = check(await supabase.from('plan_days').select('id,day,items').eq('day', day))
   return rows[0] || null

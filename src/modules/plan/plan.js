@@ -30,6 +30,7 @@ import {
   sectionProgress,
 } from '../../utils/plan.js'
 import { buildSchedule, mondayOf, mondaysUntil } from '../../utils/timetable.js'
+import { bindOutcomes, outcomeHTML, pendingOutcomes } from '../exams/outcome.js'
 import { formatHours, formatWeekRange } from '../timetable/format.js'
 
 const TABS = [
@@ -86,6 +87,7 @@ export async function renderPlan(root) {
       planDay,
       rest: null,
       tab: 'today',
+      askLater: new Set(),
       openSubjects: new Set(),
       openNotes: new Set(),
       openWeeks: new Set([mondayOf(today), mondayOf(shiftISO(today, 7))]),
@@ -152,6 +154,10 @@ function draw(status, body, state) {
   status.textContent = summary(state)
   body.innerHTML = `
     ${state.error ? `<p class="muted tt-err" role="alert">${esc(state.error)}</p>` : ''}
+    ${pendingOutcomes(state.exams, state.today)
+      .filter(({ exam, appt }) => !exam.plan_excluded && !state.askLater.has(appt.id))
+      .map((p) => outcomeHTML(p, { later: true }))
+      .join('')}
     <div class="tt-tabs" role="group" aria-label="Vista del piano">
       ${TABS.map(
         ([id, label]) =>
@@ -468,6 +474,24 @@ function bind(status, body, state) {
     if (note) Object.assign(note, await updatePlanNote(id, patch))
   }
 
+  // Rifà il piano di oggi da adesso, tenendo le voci già fatte
+  const recompute = async () => {
+    const next = todayItems(state, (state.planDay?.items || []).filter((i) => i.done))
+    if (state.planDay) state.planDay = await updatePlanDay(state.planDay.id, next)
+    else if (next.length) state.planDay = await createPlanDay(state.today, next)
+  }
+
+  bindOutcomes(body, state.exams, state.today, (action) =>
+    save(async () => {
+      await action()
+      ;[state.exams, state.notes] = await Promise.all([listExams(), listPlanNotes()])
+      await recompute()
+    })
+  )
+  on('[data-outcome-later]', 'click', (btn) => {
+    state.askLater.add(btn.closest('[data-confirm]').dataset.confirm)
+    redraw()
+  })
   on('[data-tab]', 'click', (btn) => {
     state.tab = btn.dataset.tab
     redraw()
@@ -498,11 +522,7 @@ function bind(status, body, state) {
       !(await askConfirm('Rifare il piano di oggi da adesso? Le voci già segnate come fatte restano.', { ok: 'Ricalcola' }))
     )
       return
-    save(async () => {
-      const next = todayItems(state, (state.planDay?.items || []).filter((i) => i.done))
-      if (state.planDay) state.planDay = await updatePlanDay(state.planDay.id, next)
-      else if (next.length) state.planDay = await createPlanDay(state.today, next)
-    })
+    save(recompute)
   })
   on('[data-exam]', 'change', (sel) =>
     save(async () => {
