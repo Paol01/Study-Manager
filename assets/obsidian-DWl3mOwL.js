@@ -1,1 +1,0 @@
-function e(e){let t=String(e).replace(/\.md$/i,``);return`obsidian://open?vault=Dispensa%201&file=${encodeURIComponent(t)}`}export{e as t};
