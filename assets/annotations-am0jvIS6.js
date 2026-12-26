@@ -1,4 +1,4 @@
-import{At as e,D as t,Qt as n,a as r,bt as i,it as a,nt as o,p as s,tt as c}from"./index-CKdPMuTN.js";import{f as l}from"./daily-B6g1PlZP.js";import{i as u,r as d,t as f}from"./confirm-B4rU0X55.js";import{n as p,t as m}from"./options-Cz-8T5fl.js";import{i as h}from"./points-BeMp-A5h.js";import{a as g,i as _,n as v,r as y,t as b}from"./annotations-B6IdVW5e.js";var x=[{id:`all`,label:`Tutte`},{id:`deepen`,label:`Da approfondire`},{id:`lesson`,label:`Lezioni`},{id:`general`,label:`Note`},{id:`session`,label:`Dalle sessioni`}];function S(e){let[t,n,r]=e.split(`-`).map(Number);return`${r} ${d[n-1].slice(0,3).toLowerCase()} ${t}`}async function C(e){e.innerHTML=`
+import{$t as e,At as t,D as n,a as r,bt as i,it as a,nt as o,p as s,tt as c}from"./index-CEX9TA-x.js";import{f as l}from"./daily-BRyJ3Rvd.js";import{i as u,r as d,t as f}from"./confirm-DPdcaec5.js";import{n as p,t as m}from"./options-BvYnG06S.js";import{i as h}from"./points-Ce29lQ4h.js";import{a as g,i as _,n as v,r as y,t as b}from"./annotations-B7WTUncY.js";var x=[{id:`all`,label:`Tutte`},{id:`deepen`,label:`Da approfondire`},{id:`lesson`,label:`Lezioni`},{id:`general`,label:`Note`},{id:`session`,label:`Dalle sessioni`}];function S(e){let[t,n,r]=e.split(`-`).map(Number);return`${r} ${d[n-1].slice(0,3).toLowerCase()} ${t}`}async function C(e){e.innerHTML=`
     <main class="ann-page">
       <div class="bento-grid">
         <section class="card bento-hero">
@@ -33,38 +33,38 @@ import{At as e,D as t,Qt as n,a as r,bt as i,it as a,nt as o,p as s,tt as c}from
       <button type="submit" class="bento-primary-btn">Salva annotazione</button>
     </form>
     <p class="muted ann-hint">Definizioni ed elenchi di un argomento si scrivono nel <a href="#programma">Programma</a>.</p>
-  `}function O(e,t){let r=!!e.id&&t.editing?.id===e.id,i=e.type!==`session`,a=e.topics.map(t=>e.subject?`<a class="badge" href="#programma/${e.subject.id}">${n(t)}</a>`:`<span class="badge">${n(t)}</span>`).join(``);return`
-    <article class="ann-card${e.isResolved?` resolved`:``}" style="--c:${n(e.subject?.color||`#4f8cff`)}" ${i?`data-ann="${e.id}"`:``}>
+  `}function O(t,n){let r=!!t.id&&n.editing?.id===t.id,i=t.type!==`session`,a=t.topics.map(n=>t.subject?`<a class="badge" href="#programma/${t.subject.id}">${e(n)}</a>`:`<span class="badge">${e(n)}</span>`).join(``);return`
+    <article class="ann-card${t.isResolved?` resolved`:``}" style="--c:${e(t.subject?.color||`#4f8cff`)}" ${i?`data-ann="${t.id}"`:``}>
       <div class="ann-head">
-        <strong>${n(e.subject?.name||`Generale`)}</strong>
-        <span class="muted">${i?b[e.type]:`Sessione`} · ${S(e.date)}${e.rating?` · capito ${e.rating}/5`:``}</span>
+        <strong>${e(t.subject?.name||`Generale`)}</strong>
+        <span class="muted">${i?b[t.type]:`Sessione`} · ${S(t.date)}${t.rating?` · capito ${t.rating}/5`:``}</span>
       </div>
-      ${r?v(t.editing,t.subjects,t.items,`ann-edit-form`):`
-            ${i?`<p class="ann-text">${n(g(e.content))}</p>`:e.parts.map(([e,t])=>`<p class="ann-text"><strong>${e}:</strong> ${n(t)}</p>`).join(``)}
+      ${r?v(n.editing,n.subjects,n.items,`ann-edit-form`):`
+            ${i?`<p class="ann-text">${e(g(t.content))}</p>`:t.parts.map(([t,n])=>`<p class="ann-text"><strong>${t}:</strong> ${e(n)}</p>`).join(``)}
             ${a?`<div class="ann-topics-row">${a}</div>`:``}
             ${i?`<div class="ann-actions">
-                    ${e.type===`deepen`?`<button type="button" class="ghost" data-resolve>${e.isResolved?`Riapri`:`Risolvi`}</button>`:``}
+                    ${t.type===`deepen`?`<button type="button" class="ghost" data-resolve>${t.isResolved?`Riapri`:`Risolvi`}</button>`:``}
                     <button type="button" class="ghost" data-edit>Modifica</button>
-                    ${e.itemId?`<button type="button" class="ghost" data-to-program title="Ne fa voci dell’elenco di questo argomento e la toglie da qui">Sposta nel programma</button>`:``}
+                    ${t.itemId?`<button type="button" class="ghost" data-to-program title="Ne fa voci dell’elenco di questo argomento e la toglie da qui">Sposta nel programma</button>`:``}
                     <button type="button" class="ghost ann-del" data-delete>Elimina</button>
                   </div>`:``}`}
     </article>
   `}function k(e,t,n){return`
     <h2 class="ann-group">${e} <span class="muted">${t.length}</span></h2>
     <div class="ann-grid">${t.map(e=>O(e,n)).join(``)}</div>
-  `}function A(t,r){let i=T(r),a=e=>i.filter(t=>t.type===e&&!t.isResolved).length,o=a(`deepen`);t.querySelector(`#ann-status`).textContent=o?`${o} ${o===1?`cosa`:`cose`} da approfondire`:`Niente da approfondire`;let s=t.querySelector(`#ann-stats`);s.hidden=!1,s.innerHTML=`
+  `}function A(n,r){let i=T(r),a=e=>i.filter(t=>t.type===e&&!t.isResolved).length,o=a(`deepen`);n.querySelector(`#ann-status`).textContent=o?`${o} ${o===1?`cosa`:`cose`} da approfondire`:`Niente da approfondire`;let s=n.querySelector(`#ann-stats`);s.hidden=!1,s.innerHTML=`
     <span><strong class="${o?`home-warn`:``}">${o}</strong> da approfondire</span>
     <span><strong>${a(`lesson`)}</strong> di lezione</span>
     <span><strong>${a(`general`)}</strong> note</span>
     <span><strong>${a(`session`)}</strong> dalle sessioni</span>
-  `;let c=r.q.trim().toLowerCase(),l=i.filter(e=>r.filterSubject===`all`||(e.subject?.id||`none`)===r.filterSubject),u=l.filter(e=>(r.filterType===`all`||e.type===r.filterType)&&E(e,c)),f=u.filter(e=>e.type===`deepen`&&!e.isResolved),p=u.filter(e=>e.isResolved),m=new Map;for(let e of u){if(e.type===`deepen`)continue;let t=e.date.slice(0,7);m.has(t)||m.set(t,[]),m.get(t).push(e)}let h=e=>i.filter(t=>(t.subject?.id||`none`)===e).length,g=[{id:`all`,name:`Tutte le materie`},...r.subjects.filter(e=>h(e.id)),...h(`none`)?[{id:`none`,name:`Generali`}]:[]],_=(e,t,n,r)=>`<button type="button" class="td-chip${n?` active`:``}" ${e}="${t}" aria-pressed="${n}">${r}</button>`;t.querySelector(`#ann-list`).innerHTML=`
+  `;let c=r.q.trim().toLowerCase(),l=i.filter(e=>r.filterSubject===`all`||(e.subject?.id||`none`)===r.filterSubject),u=l.filter(e=>(r.filterType===`all`||e.type===r.filterType)&&E(e,c)),f=u.filter(e=>e.type===`deepen`&&!e.isResolved),p=u.filter(e=>e.isResolved),m=new Map;for(let e of u){if(e.type===`deepen`)continue;let t=e.date.slice(0,7);m.has(t)||m.set(t,[]),m.get(t).push(e)}let h=e=>i.filter(t=>(t.subject?.id||`none`)===e).length,g=[{id:`all`,name:`Tutte le materie`},...r.subjects.filter(e=>h(e.id)),...h(`none`)?[{id:`none`,name:`Generali`}]:[]],_=(e,t,n,r)=>`<button type="button" class="td-chip${n?` active`:``}" ${e}="${t}" aria-pressed="${n}">${r}</button>`;n.querySelector(`#ann-list`).innerHTML=`
     <div class="td-chips">
       ${x.map(e=>{let t=e.id===`all`?l.length:l.filter(t=>t.type===e.id).length;return _(`data-type`,e.id,e.id===r.filterType,`${e.label} <b>${t}</b>`)}).join(``)}
     </div>
     <div class="td-chips">
-      ${g.map(e=>_(`data-subject`,e.id,e.id===r.filterSubject,`${e.color?`<span class="dot" style="background:${n(e.color)}"></span>`:``}${n(e.name)}`)).join(``)}
+      ${g.map(t=>_(`data-subject`,t.id,t.id===r.filterSubject,`${t.color?`<span class="dot" style="background:${e(t.color)}"></span>`:``}${e(t.name)}`)).join(``)}
     </div>
-    ${r.error?`<p class="tt-err" role="alert">${n(r.error)}</p>`:``}
+    ${r.error?`<p class="tt-err" role="alert">${e(r.error)}</p>`:``}
     ${f.length?k(`Da approfondire`,f,r):``}
     ${[...m].map(([e,t])=>k(`${d[Number(e.slice(5))-1]} ${e.slice(0,4)}`,t,r)).join(``)}
     ${p.length?`<details class="ann-resolved" ${r.showResolved?`open`:``}>
@@ -72,5 +72,5 @@ import{At as e,D as t,Qt as n,a as r,bt as i,it as a,nt as o,p as s,tt as c}from
             <div class="ann-grid">${p.map(e=>O(e,r)).join(``)}</div>
           </details>`:``}
     ${u.length?``:`<p class="muted td-empty">${i.length?`Nessuna annotazione con questi filtri.`:`Ancora nessuna annotazione.`}</p>`}
-  `,y(t.querySelector(`#ann-edit-form`),r.editing,{onSubjectChange:()=>A(t,r),onCancel:()=>{r.editing=null,A(t,r)},onSave:(n,i)=>w(t,r,async()=>{await e(n,i),r.editing=null})})}function j(e,t){let n=e.querySelector(`#ann-form`);n.elements.subject_id.addEventListener(`change`,e=>{let r=n.elements.program_item_id;r.disabled=!e.target.value,r.innerHTML=p(t.items,e.target.value,``)}),n.addEventListener(`submit`,async i=>{i.preventDefault();let a=n.elements,o=a.content.value.trim();if(!o)return;let s=n.querySelector(`[type="submit"]`);s.disabled=!0;let c=await w(e,t,()=>r({note_date:a.note_date.value||l(),kind:a.kind.value,subject_id:a.subject_id.value||null,program_item_id:a.program_item_id.value||null,content:o}));s.disabled=!1,c&&(a.content.value=``),a.content.focus()})}function M(n,r){let i=n.querySelector(`#ann-list`);n.querySelector(`#ann-q`).addEventListener(`input`,e=>{r.q=e.target.value,A(n,r)}),i.addEventListener(`click`,async a=>{let o=a.target.closest(`button`);if(!o)return;let{type:s,subject:c}=o.dataset;if(s||c){s?r.filterType=s:r.filterSubject=c,A(n,r);return}let l=r.annotations.find(e=>e.id===o.closest(`[data-ann]`)?.dataset.ann);l&&(`resolve`in o.dataset?w(n,r,()=>e(l.id,{is_resolved:!l.is_resolved})):`edit`in o.dataset?(r.editing=_(l),A(n,r),i.querySelector(`#ann-edit-form textarea`)?.focus()):`delete`in o.dataset?await f(`Eliminare questa annotazione?`)&&w(n,r,()=>t(l.id)):`toProgram`in o.dataset&&N(n,r,l))}),i.addEventListener(`toggle`,e=>{r.showResolved=e.target.open},!0)}async function N(e,n,r){let i=h(g(r.content)),a=n.items.find(e=>e.id===r.program_item_id);if(!i.length||!a)return;let o=i.map(e=>`• ${e}`).join(`
-`);await f(`Spostare nell’elenco di «${a.title}»?\n\n${o}\n\nL’annotazione verrà tolta da qui.`)&&w(e,n,async()=>{await s(a.id,i),await t(r.id)})}export{C as renderAnnotations};
+  `,y(n.querySelector(`#ann-edit-form`),r.editing,{onSubjectChange:()=>A(n,r),onCancel:()=>{r.editing=null,A(n,r)},onSave:(e,i)=>w(n,r,async()=>{await t(e,i),r.editing=null})})}function j(e,t){let n=e.querySelector(`#ann-form`);n.elements.subject_id.addEventListener(`change`,e=>{let r=n.elements.program_item_id;r.disabled=!e.target.value,r.innerHTML=p(t.items,e.target.value,``)}),n.addEventListener(`submit`,async i=>{i.preventDefault();let a=n.elements,o=a.content.value.trim();if(!o)return;let s=n.querySelector(`[type="submit"]`);s.disabled=!0;let c=await w(e,t,()=>r({note_date:a.note_date.value||l(),kind:a.kind.value,subject_id:a.subject_id.value||null,program_item_id:a.program_item_id.value||null,content:o}));s.disabled=!1,c&&(a.content.value=``),a.content.focus()})}function M(e,r){let i=e.querySelector(`#ann-list`);e.querySelector(`#ann-q`).addEventListener(`input`,t=>{r.q=t.target.value,A(e,r)}),i.addEventListener(`click`,async a=>{let o=a.target.closest(`button`);if(!o)return;let{type:s,subject:c}=o.dataset;if(s||c){s?r.filterType=s:r.filterSubject=c,A(e,r);return}let l=r.annotations.find(e=>e.id===o.closest(`[data-ann]`)?.dataset.ann);l&&(`resolve`in o.dataset?w(e,r,()=>t(l.id,{is_resolved:!l.is_resolved})):`edit`in o.dataset?(r.editing=_(l),A(e,r),i.querySelector(`#ann-edit-form textarea`)?.focus()):`delete`in o.dataset?await f(`Eliminare questa annotazione?`)&&w(e,r,()=>n(l.id)):`toProgram`in o.dataset&&N(e,r,l))}),i.addEventListener(`toggle`,e=>{r.showResolved=e.target.open},!0)}async function N(e,t,r){let i=h(g(r.content)),a=t.items.find(e=>e.id===r.program_item_id);if(!i.length||!a)return;let o=i.map(e=>`• ${e}`).join(`
+`);await f(`Spostare nell’elenco di «${a.title}»?\n\n${o}\n\nL’annotazione verrà tolta da qui.`)&&w(e,t,async()=>{await s(a.id,i),await n(r.id)})}export{C as renderAnnotations};
