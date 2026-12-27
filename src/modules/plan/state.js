@@ -8,7 +8,15 @@ import {
 } from '../../services/database.js'
 import { shiftISO, todayISO } from '../../utils/daily.js'
 import { afterItems, buildPlan, extraPlan, planExams, planWithMoreTime, progressPatch, weakPatches } from '../../utils/plan.js'
-import { followProgram, itemsToMark, levelFromProgram, levelPatch, programLinks } from '../../utils/plan-program.js'
+import {
+  followProgram,
+  isOutdated,
+  itemsToMark,
+  levelFromProgram,
+  levelPatch,
+  programLinks,
+  topicsPatch,
+} from '../../utils/plan-program.js'
 
 // Stato del piano e salvataggi: li usano la pagina Piano e il riquadro della Home
 
@@ -32,8 +40,12 @@ export async function openPlan({ items, programNotes, planDay, ...data }) {
     rest: null,
     moreTime: [],
   }
-  followProgram(state.notes, state.links)
-  await syncLevels(state)
+  await syncProgram(state)
+  // Il piano di oggi si rifà da adesso se un suo argomento è cambiato nel Programma
+  if (state.planDay?.items.some((i) => isOutdated(i, state.notes))) {
+    await recomputeToday(state)
+    return state
+  }
   if (!state.planDay) {
     // Una bozza può essere già stata seguita dal widget: si tiene la giornata intera
     const planned = todayItems(state, [], planDay?.items.length ? 0 : nowMinutes())
@@ -50,8 +62,8 @@ const patchNotes = async (state, ids, patch) => {
   for (const note of state.notes) if (ids.includes(note.id)) Object.assign(note, patch)
 }
 
-// Porta nel piano i livelli di teoria cambiati nel Programma
-async function syncLevels(state) {
+// Porta nel piano quello che è cambiato nel Programma: livelli delle note e stato degli argomenti
+async function syncProgram(state) {
   const groups = new Map()
   for (const note of state.notes) {
     const patch = levelPatch(note, levelFromProgram(state.links.get(note.id)))
@@ -60,6 +72,12 @@ async function syncLevels(state) {
     groups.set(key, { patch, ids: [...(groups.get(key)?.ids || []), note.id] })
   }
   for (const { ids, patch } of groups.values()) await patchNotes(state, ids, patch)
+  followProgram(state.notes, state.links)
+  for (const note of state.notes) {
+    const patch = topicsPatch(note, state.today)
+    if (patch) await patchNotes(state, [note.id], patch)
+  }
+  followProgram(state.notes, state.links)
 }
 
 // Voci di oggi da `from` (minuti) in poi; quelle già fatte restano dove sono
@@ -144,33 +162,44 @@ export async function setItemDone(state, id, done) {
   const list = state.planDay[field] || []
   const item = list.find((i) => i.id === id)
   if (!item || item.done === done) return
+  const topics = [...state.links.values()].flatMap((l) => l.items)
+  // Annullando, prima gli argomenti tornano com'erano: da loro dipende quanto dura la nota
+  const back = done
+    ? []
+    : (item.program || [])
+        .map(({ id: topicId, ...before }) => [topics.find((t) => t.id === topicId), before])
+        .filter(([t]) => t?.status === 'studied')
+  await patchTopics(back)
+  followProgram(state.notes, state.links)
   const patches = state.notes
     .filter((n) => item.note_ids.includes(n.id))
     .map((n) => [n, progressPatch(n, item, state.today, done)])
   const after = state.notes.map((n) => ({ ...n, ...patches.find(([note]) => note === n)?.[1] }))
   const marked = done && item.type === 'teoria' ? after.filter((n) => item.note_ids.includes(n.id) && n.finished_on) : []
-  const topics = [...state.links.values()].flatMap((l) => l.items)
-  const changes = done
-    ? marked.flatMap((n) => itemsToMark(n, after, state.links)).map((t) => [t, { status: 'studied', completion_pct: null }])
-    : (item.program || [])
-        .map(({ id: topicId, ...before }) => [topics.find((t) => t.id === topicId), before])
-        .filter(([t]) => t?.status === 'studied')
+  const changes = marked.flatMap((n) => itemsToMark(n, after, state.links)).map((t) => [t, { status: 'studied', completion_pct: null }])
   const next = { ...item, done }
   delete next.program
-  if (done && changes.length) {
+  if (changes.length) {
     next.program = changes.map(([t]) => ({ id: t.id, status: t.status, completion_pct: t.completion_pct }))
   }
   state.planDay = await updatePlanDay(state.planDay.id, { [field]: list.map((i) => (i === item ? next : i)) })
-  for (const [note, patch] of patches) Object.assign(note, await updatePlanNote(note.id, patch))
-  if (!changes.length) return
-  for (const [topic, patch] of changes) {
-    await updateItem(topic.id, patch)
-    Object.assign(topic, patch)
+  await patchTopics(changes)
+  // Gli argomenti si salvano con il loro stato di adesso: un cambio fatto dal piano non va riletto
+  followProgram(state.notes, state.links)
+  for (const [note, patch] of patches) {
+    Object.assign(note, await updatePlanNote(note.id, { ...patch, ...(note.program ? { topics: note.program } : {}) }))
   }
-  // Il cambio viene dal piano: alla prossima apertura non va riportato sui livelli
+  if (!back.length && !changes.length) return
   for (const note of state.notes) {
     const level = levelFromProgram(state.links.get(note.id))
     if (level !== null && level !== note.program_level) await patchNotes(state, [note.id], { program_level: level })
+  }
+}
+
+async function patchTopics(changes) {
+  for (const [topic, patch] of changes) {
+    await updateItem(topic.id, patch)
+    Object.assign(topic, patch)
   }
 }
 

@@ -18,6 +18,7 @@ import { obsidianUrl } from '../../utils/obsidian.js'
 import {
   DIFFICULTIES,
   futureAppointments,
+  isReview,
   KINDS,
   LEVELS,
   minutesLeft,
@@ -229,14 +230,17 @@ function topicsText(state, items) {
   if (item.type === 'ripasso') return notes.map((n) => noteLink(n)).join(' · ')
   if (!notes.length) return ''
   const topics = new Map()
-  for (const t of items.flatMap((i) => i.topics || [])) if (!topics.has(t.title)) topics.set(t.title, t.again)
-  const links = [...topics].map(([title, again]) => {
+  for (const t of items.flatMap((i) => i.topics || [])) if (!topics.has(t.title)) topics.set(t.title, t)
+  const review = [...topics.values()].every((t) => t.review)
+  const links = [...topics.values()].map((t) => {
+    const { title, again } = t
     const anchor = topicsOf(notes[0]).find((s) => s.title === title)?.anchor ?? title
-    return noteLink(notes[0], title, anchor) + (again ? ' (continua)' : '')
+    return noteLink(notes[0], title, anchor) + (again ? ' (continua)' : '') + (t.review && !review ? ' (ripasso)' : '')
   })
-  if (links.length <= MAX_TOPICS + 1) return links.join(' · ')
+  const head = review && links.length ? 'Ripasso veloce: ' : ''
+  if (links.length <= MAX_TOPICS + 1) return head + links.join(' · ')
   const rest = links.slice(MAX_TOPICS)
-  return `${links.slice(0, MAX_TOPICS).join(' · ')}<details class="pl-more"><summary>e altri ${rest.length} argomenti</summary>${rest.join(' · ')}</details>`
+  return `${head}${links.slice(0, MAX_TOPICS).join(' · ')}<details class="pl-more"><summary>e altri ${rest.length} argomenti</summary>${rest.join(' · ')}</details>`
 }
 
 function activityTitle(state, item) {
@@ -459,11 +463,19 @@ function options(entries, selected) {
     .join('')
 }
 
+// A che punto è un sotto-argomento, fra parentesi dopo il titolo
+function sectionNote(s) {
+  if (s.known) return ''
+  const text = s.missing === 0 ? 'già pronto' : s.part >= 1 ? 'studiato' : s.part > 0 ? 'iniziato' : isReview(s) ? 'solo ripasso' : ''
+  return text && ` <span class="muted">(${text})</span>`
+}
+
 // Elenco dei sotto-argomenti: si spuntano quelli che si sanno già
 function sectionsHTML(state, note) {
   const sections = sectionProgress(note)
   if (!sections.length) return ''
-  const known = sections.filter((s) => s.known).length
+  const mastered = (s) => s.missing === 0
+  const known = sections.filter((s) => s.known || mastered(s)).length
   return `
     <details class="pl-secs" data-note="${note.id}" ${state.openNotes.has(note.id) ? 'open' : ''}>
       <summary>${sections.length === 1 ? '1 sotto-argomento' : `${sections.length} sotto-argomenti`}${known ? `, ${known} che sai già` : ''}</summary>
@@ -471,8 +483,8 @@ function sectionsHTML(state, note) {
       <ul>${sections
         .map(
           (s, i) => `
-            <li><label><input type="checkbox" data-section="${i}" data-of="${note.id}" ${s.known ? 'checked' : ''} />
-              <span>${esc(s.title)}${!s.known && s.part >= 1 ? ' <span class="muted">(studiato)</span>' : !s.known && s.part > 0 ? ' <span class="muted">(iniziato)</span>' : ''}</span></label></li>`
+            <li><label><input type="checkbox" data-section="${i}" data-of="${note.id}" ${s.known || mastered(s) ? 'checked' : ''} ${mastered(s) && !s.known ? 'disabled' : ''} />
+              <span>${esc(s.title)}${sectionNote(s)}</span></label></li>`
         )
         .join('')}</ul>
     </details>`
@@ -511,7 +523,7 @@ function notesHTML(state) {
             notes.length
               ? `<details data-subject="${exam.subject_id}" ${state.openSubjects.has(exam.subject_id) ? 'open' : ''}>
                    <summary>${notes.length} note, ${formatHours(left)} da fare in tutto</summary>
-                   ${notes.some((n) => n.program_level !== null) ? '<p class="muted pl-hint">I livelli della teoria seguono il Programma: cambiano quando segni lì un argomento.</p>' : ''}
+                   ${notes.some((n) => n.program_level !== null) ? '<p class="muted pl-hint">La teoria segue il Programma: un argomento «Studiato» diventa un ripasso veloce, uno «Padroneggiato» esce dal piano.</p>' : ''}
                    ${Object.keys(KINDS)
                      .map((kind) => [kind, notes.filter((n) => n.kind === kind)])
                      .filter(([, list]) => list.length)
