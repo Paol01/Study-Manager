@@ -225,8 +225,11 @@ const itemNotes = (state, item) => item.note_ids.map((id) => state.notes.find((n
 function topicsText(state, items) {
   const [item] = items
   if (item.type === 'correzione') return 'Rivedi gli errori e scrivi il voto'
-  if (item.type === 'finale') return 'Formule, errori tipici e correzioni delle simulazioni'
   const notes = itemNotes(state, item)
+  if (item.type === 'finale') {
+    const text = 'Formule, errori tipici e correzioni delle simulazioni'
+    return notes.length ? `${text}: ${notes.map((n) => noteLink(n)).join(' · ')}` : text
+  }
   if (item.type === 'ripasso') return notes.map((n) => noteLink(n)).join(' · ')
   if (!notes.length) return ''
   const topics = new Map()

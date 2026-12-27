@@ -172,7 +172,8 @@ export async function setItemDone(state, id, done) {
   await patchTopics(back)
   followProgram(state.notes, state.links)
   const patches = state.notes
-    .filter((n) => item.note_ids.includes(n.id))
+    // Il ripasso finale elenca le note ma non ne cambia l'avanzamento
+    .filter((n) => item.type !== 'finale' && item.note_ids.includes(n.id))
     .map((n) => [n, progressPatch(n, item, state.today, done)])
   const after = state.notes.map((n) => ({ ...n, ...patches.find(([note]) => note === n)?.[1] }))
   const marked = done && item.type === 'teoria' ? after.filter((n) => item.note_ids.includes(n.id) && n.finished_on) : []
