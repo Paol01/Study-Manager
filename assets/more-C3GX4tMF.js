@@ -1,4 +1,4 @@
-import{ln as e,tn as t,un as n}from"./index-CcLHfCAh.js";function r(r,i){r.innerHTML=`
+import{ln as e,tn as t,un as n}from"./index-SBv3ipT3.js";function r(r,i){r.innerHTML=`
     <main class="set-page more-page">
       <div class="bento-grid">
         <section class="card bento-hero">
