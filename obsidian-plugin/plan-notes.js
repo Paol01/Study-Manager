@@ -204,7 +204,7 @@ export function subjectOfFolder(folder, { rows, subjects, folders = {} }) {
 }
 
 // Differenze fra vault e piano.
-// files: [{ path, name, folder, group, kind, words, sections, links }], rows: righe di plan_notes,
+// files: [{ path, name, folder, group, kind, words, sections, links, cards }], rows: righe di plan_notes,
 // subjects: [{ id, name }], folders: scelte fatte a mano { cartella: id materia }.
 // Restituisce { inserts, updates: [{ id, patch }], missing: righe senza file, unknown: cartelle senza materia }.
 export function planChanges({ files, rows, subjects, folders = {} }) {
@@ -241,10 +241,11 @@ export function planChanges({ files, rows, subjects, folders = {} }) {
     const saved = row.sections || []
     // Le simulazioni durano sempre tre ore: non hanno sotto-argomenti
     const sections = row.kind === 'simulazione' ? saved : mergeSections(saved, file.sections, row.minutes_done > 0)
+    const cards = file.cards === row.cards ? null : { cards: file.cards }
     if (Math.abs(file.words - row.words) >= MIN_WORDS_CHANGE || sectionsChanged(saved, sections)) {
-      updates.push({ id: row.id, patch: { ...moved, words: file.words, sections } })
-    } else if (moved.vault_path) {
-      updates.push({ id: row.id, patch: moved })
+      updates.push({ id: row.id, patch: { ...moved, ...cards, words: file.words, sections } })
+    } else if (moved.vault_path || cards) {
+      updates.push({ id: row.id, patch: { ...moved, ...cards } })
     }
   }
 
@@ -264,6 +265,7 @@ export function planChanges({ files, rows, subjects, folders = {} }) {
         words: file.words,
         sections: file.kind === 'simulazione' ? [] : file.sections,
         position,
+        cards: file.cards,
       })
     }
   }

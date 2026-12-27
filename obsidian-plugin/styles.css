@@ -1,0 +1,193 @@
+/* Aspetto delle flashcard di Spaced Repetition: domanda grande e centrata, risposta in un riquadro,
+   pulsanti dai colori tenui. Usa solo i colori del tema, quindi vale con quello chiaro e quello scuro. */
+
+#sr-modal-view {
+  --fc-red: 0 65% 58%;
+  --fc-orange: 28 80% 52%;
+  --fc-blue: 212 72% 56%;
+  --fc-green: 145 45% 42%;
+  max-width: 860px;
+  padding: 0;
+  overflow: hidden;
+  background: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+}
+
+/* La barra ha già la sua chiusura */
+#sr-modal-view > .modal-close-button {
+  display: none;
+}
+
+#sr-modal-view .sr-card-toolbar {
+  height: 54px;
+  padding: 0 var(--size-4-3);
+  border-bottom: none;
+}
+
+#sr-modal-view .sr-card-toolbar > .sr-divider {
+  display: none;
+}
+
+#sr-modal-view .sr-deck-info {
+  padding: 4px 12px;
+  border-radius: 999px;
+  color: var(--text-muted) !important;
+  background: var(--background-secondary) !important;
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-medium);
+  font-variant-numeric: tabular-nums;
+}
+
+#sr-modal-view .sr-deck-info .sr-divider {
+  border-color: var(--background-modifier-border);
+  height: 1.4ch;
+}
+
+/* La carta: una colonna larga al massimo quanto si legge bene */
+#sr-modal-view .sr-card-container .sr-content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-3);
+  padding: var(--size-4-6) max(var(--size-4-6), calc(50% - 340px)) var(--size-4-8);
+  font-size: calc(var(--font-text-size) * 1.02);
+  line-height: 1.6;
+}
+
+#sr-modal-view .sr-card-container .sr-content > * {
+  margin-block: 0;
+}
+
+/* Prima di girare la carta la domanda sta al centro */
+#sr-modal-view .sr-card-container .sr-content:not(:has(> hr)) > p:first-of-type,
+#sr-modal-view .sr-card-container .sr-content:not(:has(> hr)) > .sr-context + * {
+  margin-top: auto;
+}
+
+#sr-modal-view .sr-card-container .sr-content:not(:has(> hr)) > :last-child {
+  margin-bottom: auto;
+}
+
+/* Domanda: tutto quello che sta sopra la linea */
+#sr-modal-view .sr-card-container .sr-content > p:not(hr ~ *) {
+  font-size: 1.35em;
+  font-weight: var(--font-semibold);
+  line-height: 1.4;
+  text-align: center;
+  text-wrap: balance;
+}
+
+#sr-modal-view .sr-context {
+  padding: 0;
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
+  font-style: normal;
+  text-align: center;
+}
+
+#sr-modal-view .sr-card-container .sr-content hr {
+  width: 48px;
+  margin: var(--size-4-2) auto;
+  border: none;
+  border-top: 3px solid var(--interactive-accent);
+  border-radius: 3px;
+  backdrop-filter: none;
+}
+
+/* Risposta: elenco con più aria e il collegamento alla nota come etichetta in fondo */
+#sr-modal-view .sr-card-container .sr-content > hr ~ ul,
+#sr-modal-view .sr-card-container .sr-content > hr ~ ol {
+  padding-inline-start: 1.4em;
+}
+
+#sr-modal-view .sr-card-container .sr-content > hr ~ :is(ul, ol) > li {
+  padding-block: 3px;
+}
+
+#sr-modal-view .sr-card-container .sr-content > hr ~ * strong {
+  color: var(--text-accent);
+}
+
+#sr-modal-view .sr-card-container .sr-content .MathJax {
+  padding: 0.3em 0;
+}
+
+#sr-modal-view .sr-card-container .sr-content .internal-link {
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--background-secondary);
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  text-decoration: none;
+}
+
+#sr-modal-view .sr-card-container .sr-content .internal-link:hover {
+  color: var(--text-accent);
+}
+
+/* Pulsanti */
+#sr-modal-view .sr-response {
+  gap: var(--size-4-2);
+  padding: var(--size-4-3) max(var(--size-4-4), calc(50% - 340px)) var(--size-4-4);
+  border-top: none;
+}
+
+#sr-modal-view .sr-response .sr-response-button {
+  --c: var(--fc-blue);
+  border: 1px solid hsl(var(--c) / 45%);
+  border-radius: 12px;
+  background: hsl(var(--c) / 14%) !important;
+  color: var(--text-normal) !important;
+  font-weight: var(--font-medium);
+  box-shadow: none;
+  transition: background 120ms ease;
+}
+
+#sr-modal-view .sr-response .sr-response-button:hover,
+#sr-modal-view .sr-response .sr-response-button:focus-visible {
+  background: hsl(var(--c) / 28%) !important;
+}
+
+#sr-modal-view .sr-response .sr-again-button {
+  --c: var(--fc-red);
+}
+
+#sr-modal-view .sr-response .sr-hard-button {
+  --c: var(--fc-orange);
+}
+
+#sr-modal-view .sr-response .sr-easy-button {
+  --c: var(--fc-green);
+}
+
+#sr-modal-view .sr-response .sr-show-answer-button {
+  border-color: transparent;
+  background: var(--interactive-accent) !important;
+  color: var(--text-on-accent) !important;
+}
+
+#sr-modal-view .sr-response .sr-show-answer-button:hover {
+  background: var(--interactive-accent-hover) !important;
+}
+
+/* Tasto da premere, in piccolo accanto al testo */
+#sr-modal-view .sr-response .sr-response-button::after {
+  color: inherit !important;
+  opacity: 0.55;
+  box-shadow: none !important;
+}
+
+/* Elenco dei mazzi */
+#sr-modal-view .sr-deck-container .sr-content {
+  padding: var(--size-4-4);
+}
+
+#sr-modal-view .sr-deck-container .sr-tree-item-row:not(.sr-header-row *) {
+  padding-block: 8px;
+  border-radius: 10px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #sr-modal-view .sr-response .sr-response-button {
+    transition: none;
+  }
+}
