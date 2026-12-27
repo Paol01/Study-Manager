@@ -26,6 +26,7 @@ const PLAN_PAGE = 1000
 const PLAN_COLUMNS = 'id,subject_id,kind,title,chapter,vault_path,words,sections,minutes_done,position,cards,exam_weight,needs'
 // Temi d'esame già letti: stanno in questo PC, non nel vault. Un PDF si rilegge solo se cambia
 const EXAMS_KEY = 'study-manager-temi'
+const AUTH_KEY = 'study-manager-accesso-'
 // Un PDF più lungo è una raccolta, non un tema
 const MAX_EXAM_PAGES = 40
 
@@ -82,22 +83,21 @@ function sleep(ms) {
 
 export default class StudyManagerPlugin extends Plugin {
   async onload() {
-    this.data = Object.assign({ auth: {}, autoPlan: true, autoLink: true, autoLinked: [], autoPdfs: [], planFolders: {} }, await this.loadData())
+    this.data = Object.assign({ autoPlan: true, autoLink: true, autoLinked: [], autoPdfs: [], planFolders: {} }, await this.loadData())
     this.items = []
     this.subjects = new Map()
     this.recentFolderRenames = []
 
-    // La sessione di Supabase si salva nel data.json del plugin (mai la password)
+    // L'accesso resta in questo PC (mai la password): il data.json lo copia OneDrive e due PC con la
+    // stessa sessione si fanno uscire a vicenda
+    if (this.data.auth) {
+      delete this.data.auth
+      await this.saveData(this.data)
+    }
     const storage = {
-      getItem: (k) => this.data.auth[k] ?? null,
-      setItem: async (k, v) => {
-        this.data.auth[k] = v
-        await this.saveData(this.data)
-      },
-      removeItem: async (k) => {
-        delete this.data.auth[k]
-        await this.saveData(this.data)
-      },
+      getItem: (k) => window.localStorage.getItem(`${AUTH_KEY}${k}`),
+      setItem: (k, v) => window.localStorage.setItem(`${AUTH_KEY}${k}`, v),
+      removeItem: (k) => window.localStorage.removeItem(`${AUTH_KEY}${k}`),
     }
     this.db = createClient(SUPABASE_URL, SUPABASE_KEY, {
       auth: { storage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
@@ -1246,6 +1246,8 @@ class StudyManagerSettingTab extends PluginSettingTab {
           this.password = ''
           if (error) return new Notice(`Accesso non riuscito: ${error.message}`)
           new Notice('Study Manager: accesso eseguito')
+          // Appena entrati si aggiorna il Piano, senza aspettare la prossima modifica
+          if (Platform.isDesktopApp) this.plugin.schedulePlanSync(0)
           this.display()
         })
     )

@@ -6,7 +6,7 @@ Non fa parte del sito: Vite e il deploy non lo toccano.
 - `npm install && npm run build` crea `dist/main.js`, `dist/manifest.json` e `dist/styles.css`.
 - Copia i tre file in `<vault>/.obsidian/plugins/study-manager-bridge/` e attiva il plugin.
 - Accesso con email e password dell'account del sito (Impostazioni → Study Manager).
-  La password non viene salvata: il plugin tiene solo la sessione di Supabase nel suo `data.json`.
+  La password non viene salvata: il plugin tiene solo la sessione di Supabase, su quel PC e fuori dal vault: ogni PC fa il suo accesso una volta.
 
 Comandi (`Ctrl+P`):
 - **Collega questa nota a un argomento** (solo `.md`): imposta la nota principale dell'argomento (`program_items.obsidian_path`, icona ◆).
