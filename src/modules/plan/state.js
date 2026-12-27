@@ -2,6 +2,7 @@ import {
   fixPlanDay,
   listPlanDays,
   listPlanNotes,
+  listSessionMinutes,
   savePlanDrafts,
   updateItem,
   updatePlanDay,
@@ -9,7 +10,7 @@ import {
   updatePlanNotes,
 } from '../../services/database.js'
 import { shiftISO, todayISO } from '../../utils/daily.js'
-import { shareMinutes, studyPaces, toSaved, withPace } from '../../utils/pace.js'
+import { realHours, shareMinutes, shortenDay, studyPaces, toSaved, withPace } from '../../utils/pace.js'
 import {
   afterItems,
   buildPlan,
@@ -40,6 +41,8 @@ const EXTRA_MINUTES = [60, 120]
 const DRAFT_DAYS = 7
 // Giorni passati da cui si ricava il ritmo di studio
 const PACE_DAYS = 60
+// Giorni passati da cui si ricavano le ore vere: pochi, così il piano segue le abitudini di adesso
+const HOURS_DAYS = 14
 
 export const nowMinutes = () => {
   const d = new Date()
@@ -50,11 +53,18 @@ export const nowMinutes = () => {
 // La prima volta che si apre il sito il piano di oggi si fissa: poi cambia solo a richiesta.
 export async function openPlan({ items, programNotes, planDay, ...data }) {
   // Il ritmo viene dai giorni passati, così resta fermo per tutta la giornata
-  const paces = studyPaces(await listPlanDays(shiftISO(data.today, -PACE_DAYS), data.today))
+  const since = shiftISO(data.today, -HOURS_DAYS)
+  const [past, sessions] = await Promise.all([
+    listPlanDays(shiftISO(data.today, -PACE_DAYS), data.today),
+    listSessionMinutes(since),
+  ])
+  const paces = studyPaces(past)
+  const hours = realHours(past.filter((d) => d.day >= since), data.schedule.studyMinutesOn, sessions)
   const notes = data.notes.map((n) => withPace(n, paces))
   const state = {
     ...data,
     paces,
+    hours,
     notes,
     links: programLinks(notes, items, programNotes),
     planDay: planDay?.draft ? null : planDay,
@@ -130,12 +140,19 @@ async function syncProgram(state) {
   followProgram(state.notes, state.links)
 }
 
+// Ore su cui conta il piano: oggi tutte quelle dell'Orario, nei giorni dopo quelle che si studiano
+// davvero. Quello che resta fuori va negli extra.
+const plannedBlocks = (state) => (day) => {
+  const blocks = state.schedule.blocksOn(day)
+  return day > state.today && state.hours ? shortenDay(blocks, state.hours.share) : blocks
+}
+
 // Voci di oggi da `from` (minuti) in poi; quelle già fatte restano dove sono
 function todayItems(state, done, from) {
   const plan = buildPlan({
     notes: state.notes,
     exams: planExams(state.exams, state.today),
-    blocksOn: state.schedule.blocksOn,
+    blocksOn: plannedBlocks(state),
     from: state.today,
     fromMinutes: Math.max(from, ...done.map((i) => i.end)),
   })
@@ -188,7 +205,7 @@ export function computeRest(state) {
   const options = {
     notes: afterItems(state.notes, items, state.today),
     exams: planExams(state.exams, state.today),
-    blocksOn: state.schedule.blocksOn,
+    blocksOn: plannedBlocks(state),
     from: shiftISO(state.today, 1),
   }
   state.rest = buildPlan(options)

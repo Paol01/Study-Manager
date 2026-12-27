@@ -123,6 +123,12 @@ function moreTimeText({ share, missing }, moreTime) {
   return ` Studiando di più ogni giorno: con ${useful.map((m) => `${formatHours(m.minutes)} entra ${result(m)}`).join(', con ')}.`
 }
 
+// Dice perché i prossimi giorni sono più corti dell'Orario
+function hoursText({ hours }) {
+  if (!hours || hours.share === 1) return ''
+  return ` Negli ultimi giorni hai studiato in media ${formatHours(hours.real)} su ${formatHours(hours.planned)}: da domani il piano conta su circa ${percent(Math.round(hours.share * 100))} delle ore, il resto è negli extra.`
+}
+
 const percent = (share) => `${[8, 11].includes(share) || (share >= 80 && share < 90) ? 'l’' : 'il '}${share}%`
 
 // Una frase su quanto il piano copre: è la prima cosa da sapere
@@ -140,10 +146,10 @@ function summary(state) {
     : unplaced.length
       ? ` ${unplaced.length === 1 ? 'Una simulazione non trova' : `${unplaced.length} simulazioni non trovano`} un blocco di 3 ore libero.`
       : ''
-  const more = empty ? '' : moreTimeText(state.rest, state.moreTime)
+  const more = `${empty ? '' : moreTimeText(state.rest, state.moreTime)}${hoursText(state)}`
   if (missing) return `Le ore non bastano per tutto: il piano fa stare il possibile, prima la teoria.${more}${sims}`
   if (share < 100) return `Entra tutta la teoria e ${percent(share)} degli esercizi: ne restano fuori ${formatHours(cut)}.${more}${sims}`
-  return `Entra tutto, esercizi compresi.${sims}`
+  return `Entra tutto, esercizi compresi.${hoursText(state)}${sims}`
 }
 
 // Cosa entra nel piano di una materia, in poche parole
