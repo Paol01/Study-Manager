@@ -55,8 +55,12 @@ const SIMULATION_DAYS = [2, 3, 5, 7, 8, 10, 12, 14]
 const round5 = (n) => Math.round(n / 5) * 5
 const sum = (list, fn) => list.reduce((tot, x) => tot + fn(x), 0)
 
+// Sotto-argomenti di una nota: quelli del Programma (vedi followProgram) o, senza, i suoi paragrafi
+export const topicsOf = (note) => note.program || note.sections || []
+
 // Minuti che servono in tutto per una nota, al livello e alla difficoltà impostati
 function noteMinutes(note) {
+  if (note.outside) return 0
   const missing = MISSING[note.level]
   if (!missing) return 0
   if (note.kind === 'simulazione') return SIMULATION_MINUTES
@@ -68,7 +72,7 @@ function noteMinutes(note) {
 
 // Quanta parte della nota resta togliendo i sotto-argomenti che si sanno già (0-1)
 function toStudyPart(note) {
-  const sections = note.sections || []
+  const sections = topicsOf(note)
   const total = sum(sections, (s) => s.words)
   return total ? sum(sections.filter((s) => !s.known), (s) => s.words) / total : 1
 }
@@ -97,8 +101,8 @@ function topicsBetween(spans, from, to) {
 
 // Sotto-argomenti di una nota con quanto ne è già stato studiato (part, 0-1)
 export function sectionProgress(note) {
-  const spans = sectionSpans(note.sections, noteMinutes(note))
-  return (note.sections || []).map((section) => {
+  const spans = sectionSpans(topicsOf(note), noteMinutes(note))
+  return topicsOf(note).map((section) => {
     if (section.known) return { ...section, part: section.part || 0 }
     const span = spans.find((s) => s.section === section)
     const length = span ? span.end - span.start : 0
@@ -114,7 +118,7 @@ export function sectionPatch(note, index, known) {
   const progress = sectionProgress(note)
   const parts = new Map()
   const sections = progress.map(({ part, ...s }, i) => {
-    const section = i === index ? { ...s, known, ...(known && part ? { part } : {}) } : note.sections[i]
+    const section = i === index ? { ...s, known, ...(known && part ? { part } : {}) } : topicsOf(note)[i]
     parts.set(section, part)
     return section
   })
@@ -123,12 +127,13 @@ export function sectionPatch(note, index, known) {
     const lastStudied = sections.findLastIndex((s) => !s.known && parts.get(s) >= 1)
     if (lastStudied > index) sections.splice(lastStudied, 0, ...sections.splice(index, 1))
   }
-  const total = noteMinutes({ ...note, sections })
+  const total = noteMinutes({ ...note, program: sections })
   const spans = sectionSpans(sections, total)
   const complete = spans.length > 0 && spans.every((s) => parts.get(s.section) >= 1)
   const studied = sum(spans, (s) => (s.end - s.start) * parts.get(s.section))
   return {
-    sections,
+    // Le spunte sugli argomenti del Programma stanno a parte: sections segue la nota nel vault
+    [note.program ? 'topics' : 'sections']: sections,
     minutes_done: complete ? total : Math.min(Math.round(studied), Math.max(0, total - MIN_PIECE)),
     finished_on: complete ? note.finished_on : null,
     ...(complete && note.finished_on ? {} : { reviews_done: 0 }),
@@ -330,7 +335,7 @@ function attempt(frame, notes, exams, shares, othersShare) {
         chapter: n.chapter,
         left: left >= MIN_PIECE ? left : theory && left ? MIN_PIECE : 0,
         target,
-        spans: sectionSpans(n.sections, target),
+        spans: sectionSpans(topicsOf(n), target),
         finished_on: n.finished_on,
         reviews_done: n.reviews_done,
         doneOn: null,
@@ -635,7 +640,7 @@ export function extraPlan({ notes, exams, days, blocksOn }) {
         let minutes = note.kind === 'simulazione' ? left : Math.min(left, STUDY_STRETCH, Math.max(MIN_PIECE, round5(quota)))
         if (left - minutes < MIN_PIECE) minutes = left
         const from = noteMinutes(note) - left
-        const topics = topicsBetween(sectionSpans(note.sections, noteMinutes(note)), from, from + minutes)
+        const topics = topicsBetween(sectionSpans(topicsOf(note), noteMinutes(note)), from, from + minutes)
         const item = { type: note.kind, subject_id: subjectId, note_ids: [note.id], start: 0, end: minutes, topics }
         out.set(day, [...(out.get(day) || []), item])
         task.left -= minutes
