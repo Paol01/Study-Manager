@@ -742,7 +742,7 @@ function draw(status, contextEl, periodsSlot, body, state) {
 
   const totalMinutes = filteredSessions.reduce((sum, s) => sum + (s.duration_minutes || 0), 0)
   const today = isoToday()
-  const overdueReviews = state.reviews.filter((r) => r.status === 'pending' && r.due_date < today)
+  const reviewsToday = state.reviews.filter((r) => r.status === 'pending' && r.due_date === today).length
 
   const activeDates = new Set(filteredSessions.map(sessionDateISO))
   const allActiveDates = new Set(allCompletedSessions.map(sessionDateISO))
@@ -898,7 +898,7 @@ function draw(status, contextEl, periodsSlot, body, state) {
           <a href="#ripassi" class="home-ov-link">Apri ›</a>
         </div>
         <strong>${completedReviews.length} svolti</strong>
-        <small class="${overdueReviews.length ? 'st-warn' : 'muted'}">${overdueReviews.length} in ritardo</small>
+        <small class="muted">${reviewsToday} da fare oggi</small>
       </div>
 
       <div class="card st-kpi">

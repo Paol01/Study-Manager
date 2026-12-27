@@ -1,4 +1,7 @@
 import { supabase } from '../config/supabase.js'
+import { todayISO } from '../utils/daily.js'
+import { localDate } from '../utils/dates.js'
+import { REVIEW_RATINGS } from '../utils/plan.js'
 
 function check({ data, error }) {
   if (error) throw new Error(error.message)
@@ -351,21 +354,6 @@ export async function getSettings(userId) {
   )
 }
 
-// Giorni al ripasso successivo scelti nelle Impostazioni (RLS restituisce solo la propria riga)
-export async function getReviewIntervals() {
-  const row = check(
-    await supabase
-      .from('settings')
-      .select('review_interval_low,review_interval_mid,review_interval_high')
-      .maybeSingle()
-  )
-  return {
-    low: row?.review_interval_low ?? 1,
-    mid: row?.review_interval_mid ?? 3,
-    high: row?.review_interval_high ?? 7,
-  }
-}
-
 export async function upsertSettings(userId, patch) {
   return check(
     await supabase
@@ -584,142 +572,55 @@ export async function deleteTaskSubitem(id) {
   check(await supabase.from('task_subitems').delete().eq('id', id))
 }
 
-/* --- Ripassi adattivi --- */
+/* --- Ripassi --- */
 
-export const REVIEW_ELIGIBLE_STATUSES = new Set(['studied', 'to_consolidate', 'mastered'])
+// Com'è andato un ripasso del Piano, sulla scala da 1 a 5 di sessioni e statistiche
+const REVIEW_SCORES = { male: 2, cosi: 3, bene: 5 }
 
-function addDaysISO(days) {
-  const d = new Date()
-  d.setDate(d.getDate() + days)
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
-
-export async function listReviewSelections() {
-  return check(
-    await supabase
-      .from('review_selections')
-      .select('id,program_item_id,review_type,first_review_generated,created_at,program_items(id,subject_id,title,status,subjects(id,name,color))')
-      .order('created_at')
-  )
-}
-
-export async function upsertReviewSelection(programItemId, reviewType = 'theory') {
-  return check(
-    await supabase
-      .from('review_selections')
-      .upsert(
-        { program_item_id: programItemId, review_type: reviewType },
-        { onConflict: 'program_item_id' }
-      )
-      .select()
-      .single()
-  )
-}
-
-export async function updateReviewSelection(id, patch) {
-  return check(
-    await supabase.from('review_selections').update(patch).eq('id', id).select().single()
-  )
-}
-
-export async function deleteReviewSelectionByItem(programItemId) {
-  check(await supabase.from('review_selections').delete().eq('program_item_id', programItemId))
-}
-
+// I ripassi del Piano, uno per argomento: quelli fatti e quelli previsti da oggi in poi (il piano di
+// oggi e le bozze dei prossimi giorni). Ci sono anche quelli completati nella vecchia tabella
+// `reviews`, che non si scrive più.
 export async function listReviews() {
-  return check(
-    await supabase
+  const fields = 'title,subject_id,subjects(id,name,color)'
+  const [days, notes, old] = await Promise.all([
+    supabase.from('plan_days').select('day,items').order('day').then(check),
+    supabase.from('plan_notes').select(`id,${fields}`).eq('kind', 'teoria').then(check),
+    supabase
       .from('reviews')
-      .select(
-        'id,selection_id,program_item_id,review_type,due_date,status,rating,notes,completed_at,created_at,program_items(id,subject_id,title,status,subjects(id,name,color))'
+      .select(`id,program_item_id,due_date,status,rating,completed_at,program_items(${fields})`)
+      .eq('status', 'completed')
+      .order('completed_at')
+      .then(check),
+  ])
+  const noteById = new Map(notes.map((n) => [n.id, n]))
+  const today = todayISO()
+  const fromPlan = days.flatMap(({ day, items }) =>
+    items
+      .filter((i) => i.type === 'ripasso' && (i.done || day >= today))
+      .flatMap((i) =>
+        i.note_ids
+          .filter((id) => noteById.has(id))
+          .map((id) => {
+            const rating = i.done ? i.ratings?.[id] : null
+            return {
+              id: `${i.id || day}-${id}`,
+              program_item_id: id,
+              due_date: day,
+              status: i.done ? 'completed' : 'pending',
+              rating: REVIEW_SCORES[rating] ?? null,
+              ratingLabel: REVIEW_RATINGS[rating] || '',
+              completed_at: null,
+              program_items: noteById.get(id),
+            }
+          })
       )
-      .order('due_date')
   )
-}
-
-export async function addReview(review) {
-  return check(await supabase.from('reviews').insert(review).select().single())
-}
-
-export async function updateReview(id, patch) {
-  return check(await supabase.from('reviews').update(patch).eq('id', id).select().single())
-}
-
-// Chiude un ripasso con il voto e programma il successivo
-export async function completeReview(review, { rating, notes, nextDate }) {
-  await updateReview(review.id, {
-    status: 'completed',
-    rating,
-    notes,
-    completed_at: new Date().toISOString(),
-  })
-  await addReview({
-    selection_id: review.selection_id || null,
-    program_item_id: review.program_item_id,
-    review_type: review.review_type,
-    due_date: nextDate,
-    status: 'pending',
-  })
-}
-
-export async function deleteReview(id) {
-  check(await supabase.from('reviews').delete().eq('id', id))
-}
-
-// Genera il primo ripasso se l'argomento è selezionato, ha raggiunto la soglia e non lo ha ancora generato
-export async function maybeGenerateFirstReview(programItemId, itemStatus, lowIntervalDays = 1) {
-  if (!REVIEW_ELIGIBLE_STATUSES.has(itemStatus)) return null
-  const sel = check(
-    await supabase
-      .from('review_selections')
-      .select('id,program_item_id,review_type,first_review_generated')
-      .eq('program_item_id', programItemId)
-      .maybeSingle()
-  )
-  if (!sel || sel.first_review_generated) return null
-  const created = await addReview({
-    selection_id: sel.id,
-    program_item_id: sel.program_item_id,
-    review_type: sel.review_type,
-    due_date: addDaysISO(lowIntervalDays),
-    status: 'pending',
-  })
-  await updateReviewSelection(sel.id, { first_review_generated: true })
-  return created
-}
-
-// Mette più argomenti nei ripassi in una volta sola. La selezione nasce già come avviata:
-// se l'inserimento dei ripassi fallisce, l'argomento resta riprogrammabile a mano senza doppioni.
-export async function startReviews(rows) {
-  if (!rows.length) return []
-  const selections = check(
-    await supabase
-      .from('review_selections')
-      .upsert(
-        rows.map((r) => ({
-          program_item_id: r.program_item_id,
-          review_type: r.review_type,
-          first_review_generated: true,
-        })),
-        { onConflict: 'program_item_id' }
-      )
-      .select('id,program_item_id')
-  )
-  const idByItem = new Map(selections.map((x) => [x.program_item_id, x.id]))
-  return check(
-    await supabase
-      .from('reviews')
-      .insert(
-        rows.map((r) => ({
-          selection_id: idByItem.get(r.program_item_id),
-          program_item_id: r.program_item_id,
-          review_type: r.review_type,
-          due_date: r.due_date,
-          status: 'pending',
-        }))
-      )
-      .select()
-  )
+  const before = old.map((r) => ({
+    ...r,
+    due_date: localDate(r.completed_at || r.due_date),
+    ratingLabel: r.rating ? `${r.rating}/5` : '',
+  }))
+  return [...before, ...fromPlan]
 }
 
 /* --- Annotazioni --- */
@@ -939,7 +840,7 @@ export async function listPlanNotes() {
     await supabase
       .from('plan_notes')
       .select(
-        'id,subject_id,kind,title,chapter,vault_path,words,level,difficulty,minutes_done,finished_on,reviews_done,position,sections,topics,program_level,result'
+        'id,subject_id,kind,title,chapter,vault_path,words,level,difficulty,minutes_done,finished_on,reviews_done,position,sections,topics,program_level,result,cards,review_on'
       )
       .order('position')
   )

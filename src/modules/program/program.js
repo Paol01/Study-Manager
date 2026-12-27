@@ -6,15 +6,7 @@ import {
   addSubject,
   deleteSubject,
   listFullItemsForSubjects,
-  listReviewSelections,
-  upsertReviewSelection,
-  deleteReviewSelectionByItem,
-  maybeGenerateFirstReview,
   listReviews,
-  startReviews,
-  completeReview,
-  getReviewIntervals,
-  listStudySessions,
   listExams,
   listAnnotationsForSubjects,
   addItem,
@@ -29,22 +21,12 @@ import {
   addProgramPoints,
   updateProgramPoint,
   deleteProgramPoints,
-  REVIEW_ELIGIBLE_STATUSES,
 } from '../../services/database.js'
 import { buildTree, leafPct, subjectProgress, pctColor } from '../../utils/calculations.js'
-import { shiftISO, todayISO } from '../../utils/daily.js'
+import { daysBetween, todayISO } from '../../utils/daily.js'
 import { esc } from '../../utils/html.js'
-import { groupPoints, pointsUnder, splitPoints } from '../../utils/points.js'
-import {
-  buildTopicIndex,
-  daysBetween,
-  estimateMemory,
-  nextExamBySubject,
-  planNextReview,
-  planTopics,
-  reviewLoad,
-  suggestTopics,
-} from '../../utils/reviews.js'
+import { groupPoints, splitPoints } from '../../utils/points.js'
+import { nextExamBySubject } from '../../utils/exams.js'
 import {
   kindOptions,
   collectLeafDescendants,
@@ -61,8 +43,6 @@ const PROG_COLLAPSED_KEY = 'sm-prog-collapsed'
 const FILTERS = [
   { id: 'all', label: 'Tutto' },
   { id: 'todo', label: 'Da finire' },
-  { id: 'review', label: 'Da ripassare' },
-  { id: 'suggest', label: 'Da mettere nei ripassi' },
 ]
 
 function loadCollapsedSubjects() {
@@ -134,15 +114,12 @@ export async function renderProgram(root, focusSubjectId = null) {
     error: '',
     subjects: [],
     items: [],
-    selections: [],
     reviews: [],
-    sessions: [],
     exams: [],
     annotations: [],
     points: [],
     files: [],
     notes: [],
-    intervals: { low: 1, mid: 3, high: 7 },
     rootsBySubject: new Map(),
     byIdBySubject: new Map(),
   }
@@ -169,12 +146,9 @@ export async function renderProgram(root, focusSubjectId = null) {
     points: () => listProgramPoints(subjectIds()),
     files: () => listProgramFiles(subjectIds()),
     notes: () => listProgramNotes(subjectIds()),
-    selections: listReviewSelections,
     reviews: listReviews,
-    sessions: listStudySessions,
     exams: listExams,
   }
-  const REVIEW_PARTS = ['selections', 'reviews']
 
   async function load(parts) {
     await Promise.all(
@@ -217,31 +191,22 @@ export async function renderProgram(root, focusSubjectId = null) {
     return null
   }
 
-  // Tutto ciò che si ricava dai dati: ripassi, suggerimenti, elenchi
+  // Tutto ciò che si ricava dai dati: elenchi, materiale, esami e ripassi di oggi
   function buildContext() {
     const today = todayISO()
-    const index = buildTopicIndex(state)
-    const loadByDay = reviewLoad(state.reviews, today)
-    const suggestions = planTopics(
-      suggestTopics({
-        items: state.items,
-        selections: state.selections,
-        exams: state.exams,
-        eligible: REVIEW_ELIGIBLE_STATUSES,
-        index,
-        today,
-      }),
-      loadByDay,
-      today
-    )
     const annotationsByItem = new Map()
     for (const a of state.annotations) {
       if (!a.program_item_id) continue
       if (!annotationsByItem.has(a.program_item_id)) annotationsByItem.set(a.program_item_id, [])
       annotationsByItem.get(a.program_item_id).push(a)
     }
-    const suggestionByItem = new Map(suggestions.map((s) => [s.item.id, s]))
     const pointsByItem = groupPoints(state.points)
+    // Argomenti da ripassare oggi secondo il Piano, per materia
+    const dueBySubject = new Map()
+    for (const { status: reviewStatus, due_date, program_items } of state.reviews) {
+      if (reviewStatus !== 'pending' || due_date !== today) continue
+      dueBySubject.set(program_items.subject_id, (dueBySubject.get(program_items.subject_id) || 0) + 1)
+    }
     const filesByItem = new Map()
     const materialBySubject = new Map()
     for (const f of state.files) {
@@ -265,25 +230,10 @@ export async function renderProgram(root, focusSubjectId = null) {
       notesByItem,
       studyNotesBySubject,
       today,
-      index,
-      load: loadByDay,
-      suggestionByItem,
       annotationsByItem,
       pointsByItem,
       examDates: nextExamBySubject(state.exams, today),
-      selectionByItem: new Map(state.selections.map((s) => [s.program_item_id, s])),
-      isDue: (id) => {
-        const pending = index.pendingOf(id)
-        return !!pending && pending.due_date <= today
-      },
-      reviewOf: (node) => ({
-        memory: estimateMemory(node, index, today),
-        recall: pointsUnder(node.id, state.items, pointsByItem),
-        startDate: suggestionByItem.get(node.id)?.due_date || shiftISO(today, state.intervals.low),
-        canStart:
-          index.inSession(node.id) ||
-          collectLeafDescendants(node).every((l) => REVIEW_ELIGIBLE_STATUSES.has(l.status)),
-      }),
+      dueBySubject,
     }
   }
   let ctx = null
@@ -294,8 +244,6 @@ export async function renderProgram(root, focusSubjectId = null) {
     if (state.filter === 'all' && !q) return null
     const passesFilter = (n) => {
       if (state.filter === 'todo') return !n.children.length && leafPct(n) < 100
-      if (state.filter === 'review') return ctx.isDue(n.id)
-      if (state.filter === 'suggest') return ctx.suggestionByItem.has(n.id)
       return true
     }
     // Cerca nel titolo, nelle voci dell'elenco e nei titoli di PDF, note e cheatsheet dell'argomento
@@ -326,19 +274,15 @@ export async function renderProgram(root, focusSubjectId = null) {
     const leaves = state.subjects.flatMap((s) => state.rootsBySubject.get(s.id).flatMap(collectLeafDescendants))
     const pcts = state.subjects.map((s) => subjectProgress(state.rootsBySubject.get(s.id))).filter((p) => p != null)
     const avg = pcts.length ? Math.round(pcts.reduce((sum, p) => sum + p, 0) / pcts.length) : 0
-    const all = state.items.map((i) => i.id)
-    const counts = {
-      todo: leaves.filter((n) => leafPct(n) < 100).length,
-      review: all.filter(ctx.isDue).length,
-      suggest: ctx.suggestionByItem.size,
-    }
+    const counts = { todo: leaves.filter((n) => leafPct(n) < 100).length }
+    const due = state.subjects.reduce((tot, s) => tot + (ctx.dueBySubject.get(s.id) || 0), 0)
     const points = state.points.filter((p) => nodeOf(p.item_id))
     const stats = page.querySelector('#prog-stats')
     stats.hidden = !state.subjects.length
     stats.innerHTML = `
       <span><strong>${avg}%</strong> avanzamento medio</span>
       <span><strong>${leaves.length - counts.todo}/${leaves.length}</strong> argomenti completati</span>
-      <span><strong class="${counts.review ? 'home-warn' : ''}">${counts.review}</strong> da ripassare</span>
+      <span><strong>${due}</strong> da ripassare oggi</span>
       <span><strong>${points.filter((p) => p.is_known).length}/${points.length}</strong> voci che sai già</span>
     `
     page.querySelector('#prog-filters').innerHTML = FILTERS.map(
@@ -391,8 +335,7 @@ export async function renderProgram(root, focusSubjectId = null) {
     const isEditing = state.editingSubjects.has(s.id)
     const showAddRoot = state.addingRootSubjects.has(s.id)
     const pct = subjectProgress(roots)
-    const ids = [...state.byIdBySubject.get(s.id).keys()]
-    const due = ids.filter(ctx.isDue).length
+    const due = ctx.dueBySubject.get(s.id)
     const examDate = ctx.examDates.get(s.id)
     const examDays = examDate ? daysBetween(ctx.today, examDate) : null
     const facts = [
@@ -418,7 +361,7 @@ export async function renderProgram(root, focusSubjectId = null) {
           </div>
           <div class="prog-card-sub">
             <span class="muted">${esc(facts.join(' · '))}</span>
-            ${due ? `<a href="#ripassi" class="badge badge-late">${due} da ripassare</a>` : ''}
+            ${due ? `<a href="#ripassi" class="badge">${due} da ripassare oggi</a>` : ''}
             <div class="prog-card-actions">
               ${/^https?:\/\//i.test(s.drive_url || '') ? `<a href="${esc(s.drive_url)}" class="prog-drive-link" target="_blank" rel="noopener noreferrer">Drive</a>` : ''}
               ${
@@ -588,27 +531,6 @@ export async function renderProgram(root, focusSubjectId = null) {
 
   async function setStatus(id, newStatus) {
     await updateItem(id, { status: newStatus, completion_pct: null })
-    await maybeGenerateFirstReview(id, newStatus, state.intervals.low).catch(() => null)
-  }
-
-  const planFor = (review, rating) =>
-    planNextReview({
-      review,
-      rating,
-      index: ctx.index,
-      load: ctx.load,
-      examDate: ctx.examDates.get(review.program_items?.subject_id),
-      intervals: state.intervals,
-      today: ctx.today,
-    })
-
-  const startReview = (id, dueDate) => {
-    const type =
-      ctx.selectionByItem.get(id)?.review_type || (nodeOf(id).kind === 'exercise' ? 'exercises' : 'theory')
-    return run(
-      () => startReviews([{ program_item_id: id, review_type: type, due_date: dueDate }]),
-      REVIEW_PARTS
-    )
   }
 
   /* --- Strumenti in alto --- */
@@ -722,26 +644,6 @@ export async function renderProgram(root, focusSubjectId = null) {
       }, ['points'])
     }
 
-    if (form.dataset.revComplete) {
-      const review = state.reviews.find((r) => r.id === form.dataset.revComplete)
-      const rating = Number(form.elements.rating.value)
-      lock()
-      return run(
-        () =>
-          completeReview(review, {
-            rating,
-            notes: form.elements.notes.value.trim() || null,
-            nextDate: planFor(review, rating).date,
-          }),
-        REVIEW_PARTS
-      )
-    }
-
-    if (form.dataset.revStart) {
-      lock()
-      return startReview(form.dataset.revStart, form.elements.due_date.value)
-    }
-
     if (form.id === 'sub-rename-form') {
       const title = form.elements.title.value.trim()
       if (!title) return
@@ -798,7 +700,7 @@ export async function renderProgram(root, focusSubjectId = null) {
     },
     async delSubject(sid) {
       if (!await askConfirm('Eliminare la materia? Verranno eliminati anche argomenti, elenchi e dati collegati.')) return
-      run(() => removeSubject(sid), ['items', 'annotations', 'points', 'exams', 'sessions', ...REVIEW_PARTS])
+      run(() => removeSubject(sid), ['items', 'annotations', 'points', 'exams', 'reviews'])
     },
     toggle(id, btn) {
       const sid = btn.closest('[data-subject-card]').dataset.subjectCard
@@ -815,13 +717,6 @@ export async function renderProgram(root, focusSubjectId = null) {
     },
     openItem(id) {
       openModal(id, 'notes')
-    },
-    openReview(id) {
-      openModal(id, 'review')
-    },
-    startReview(id, btn) {
-      btn.disabled = true
-      startReview(id, ctx.suggestionByItem.get(id).due_date)
     },
     addPoint(id) {
       state.addingPointTo = state.addingPointTo === id ? null : id
@@ -853,18 +748,11 @@ export async function renderProgram(root, focusSubjectId = null) {
     },
     bulkStatus(id, btn) {
       const leaves = collectLeafDescendants(nodeOf(id))
-      run(() => Promise.all(leaves.map((l) => setStatus(l.id, btn.dataset.val))), ['items', ...REVIEW_PARTS])
-    },
-    follow(id) {
-      run(() => upsertReviewSelection(id, nodeOf(id).kind === 'exercise' ? 'exercises' : 'theory'), REVIEW_PARTS)
-    },
-    async unfollow(id) {
-      if (!await askConfirm('Togliere questo argomento dai ripassi? Si eliminano anche i ripassi già fatti e i loro voti.')) return
-      run(() => deleteReviewSelectionByItem(id), REVIEW_PARTS)
+      run(() => Promise.all(leaves.map((l) => setStatus(l.id, btn.dataset.val))), ['items'])
     },
     async del(id) {
       if (!await askConfirm('Eliminare questo argomento con i suoi sotto-argomenti e i loro elenchi?')) return
-      run(() => removeItem(nodeOf(id)), ['items', 'annotations', 'points', ...REVIEW_PARTS])
+      run(() => removeItem(nodeOf(id)), ['items', 'annotations', 'points'])
     },
     add(id, btn) {
       const li = btn.closest('li')
@@ -926,15 +814,11 @@ export async function renderProgram(root, focusSubjectId = null) {
     if (pointKnown) {
       run(() => updateProgramPoint(pointKnown, { is_known: el.checked }), ['points'])
     } else if (statusId) {
-      run(() => setStatus(statusId, el.value), ['items', ...REVIEW_PARTS])
+      run(() => setStatus(statusId, el.value), ['items'])
     } else if (pct) {
       const raw = el.value.trim()
       const value = raw === '' ? null : Math.min(100, Math.max(0, Math.round(Number(raw))))
       run(() => updateItem(pct, { completion_pct: value }), ['items'])
-    } else if (el.name === 'rating') {
-      const form = el.closest('[data-rev-complete]')
-      const { days, why } = planFor(state.reviews.find((r) => r.id === form.dataset.revComplete), Number(el.value))
-      form.querySelector('[data-rev-next]').textContent = `Prossimo ripasso tra ${days} g${why ? ` · ${why}` : ''}`
     }
   }
 
@@ -1028,12 +912,7 @@ export async function renderProgram(root, focusSubjectId = null) {
     await Promise.all([
       load(['items', 'annotations', 'points']),
       // Senza questi dati il programma resta comunque utilizzabile
-      ...['selections', 'reviews', 'sessions', 'exams', 'files', 'notes'].map((part) => load([part]).catch(() => null)),
-      getReviewIntervals()
-        .then((intervals) => {
-          state.intervals = intervals
-        })
-        .catch(() => null),
+      ...['reviews', 'exams', 'files', 'notes'].map((part) => load([part]).catch(() => null)),
     ])
     status.textContent = `${semester.name} · Anno accademico ${year.label}`
     page.querySelector('#prog-tools').hidden = false

@@ -1,5 +1,5 @@
-import { daysBetween, localDate } from './reviews.js'
-import { shiftISO } from './daily.js'
+import { daysBetween, shiftISO } from './daily.js'
+import { localDate } from './dates.js'
 import { leafPct } from './calculations.js'
 
 // Calcoli della sezione Esami: funzioni pure, nessun accesso ai dati.
@@ -12,6 +12,20 @@ export function sortedAppointments(exam) {
 
 export function futureAppointments(exam, today) {
   return sortedAppointments(exam).filter((a) => a.outcome === 'scheduled' && a.exam_date >= today)
+}
+
+// Primo appello utile per ogni materia
+export function nextExamBySubject(exams, today) {
+  const map = new Map()
+  for (const ex of exams) {
+    if (!ex.subject_id || ex.status === 'passed') continue
+    for (const appt of ex.exam_appointments || []) {
+      if (appt.outcome !== 'scheduled' || appt.exam_date < today) continue
+      const current = map.get(ex.subject_id)
+      if (!current || appt.exam_date < current) map.set(ex.subject_id, appt.exam_date)
+    }
+  }
+  return map
 }
 
 // Appelli passati di cui non è ancora stato registrato l'esito
@@ -82,8 +96,8 @@ export function subjectSituation({ subjectId, items, sessions, reviews, annotati
     minutes: minutes(ownSessions),
     recentMinutes: minutes(recent),
     recentPace: recentTopics.size / PACE_WINDOW,
-    lateReviews: reviews.filter(
-      (r) => r.status === 'pending' && r.due_date < today && r.program_items?.subject_id === subjectId
+    reviewsToday: reviews.filter(
+      (r) => r.status === 'pending' && r.due_date === today && r.program_items?.subject_id === subjectId
     ).length,
     doubts: annotations.filter(
       (a) => a.kind === 'deepen' && !a.is_resolved && a.subject_id === subjectId

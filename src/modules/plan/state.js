@@ -10,7 +10,7 @@ import {
 } from '../../services/database.js'
 import { shiftISO, todayISO } from '../../utils/daily.js'
 import { shareMinutes, studyPaces, toSaved, withPace } from '../../utils/pace.js'
-import { afterItems, buildPlan, extraPlan, planExams, planWithMoreTime, progressPatch, weakPatches } from '../../utils/plan.js'
+import { afterItems, buildPlan, extraPlan, planExams, planWithMoreTime, progressPatch, reviewPatch, weakPatches } from '../../utils/plan.js'
 import {
   followProgram,
   isOutdated,
@@ -215,7 +215,7 @@ export async function setItemDone(state, id, done) {
   await patchTopics(back)
   followProgram(state.notes, state.links)
   const patches = state.notes
-    // Il ripasso finale elenca le note ma non ne cambia l'avanzamento
+    // Ripasso finale e carte mescolate elencano le note ma non ne cambiano l'avanzamento
     .filter((n) => item.type !== 'finale' && item.note_ids.includes(n.id))
     .map((n) => [n, progressPatch(n, item, state.today, done)])
   const after = state.notes.map((n) => ({ ...n, ...patches.find(([note]) => note === n)?.[1] }))
@@ -223,6 +223,13 @@ export async function setItemDone(state, id, done) {
   const changes = marked.flatMap((n) => itemsToMark(n, after, state.links)).map((t) => [t, { status: 'studied', completion_pct: null }])
   const next = { ...item, done }
   delete next.program
+  // Un ripasso ricorda com'erano gli argomenti, per annullarlo o cambiare com'è andato
+  delete next.before
+  delete next.ratings
+  if (done && item.type === 'ripasso') {
+    next.before = Object.fromEntries(patches.map(([n]) => [n.id, { reviews_done: n.reviews_done, review_on: n.review_on }]))
+    next.ratings = Object.fromEntries(patches.map(([n]) => [n.id, 'bene']))
+  }
   if (changes.length) {
     next.program = changes.map(([t]) => ({ id: t.id, status: t.status, completion_pct: t.completion_pct }))
   }
@@ -238,6 +245,19 @@ export async function setItemDone(state, id, done) {
     const level = levelFromProgram(state.links.get(note.id))
     if (level !== null && level !== note.program_level) await patchNotes(state, [note.id], { program_level: level })
   }
+}
+
+// Com'è andato il ripasso di un argomento (REVIEW_RATINGS): decide quando torna. Segna fatta la voce, se non lo era.
+export async function rateReview(state, id, noteId, rating) {
+  await setItemDone(state, id, true)
+  const { items } = state.planDay
+  const item = items.find((i) => i.id === id)
+  const note = state.notes.find((n) => n.id === noteId)
+  const before = item?.before?.[noteId]
+  if (!note || !before) return
+  const next = { ...item, ratings: { ...item.ratings, [noteId]: rating } }
+  state.planDay = await updatePlanDay(state.planDay.id, { items: items.map((i) => (i === item ? next : i)) })
+  await saveNote(state, note, reviewPatch(before, state.today, rating))
 }
 
 // Aggiunge alle voci di oggi i minuti veri di una sessione che ha seguito il Piano (ids: le sue voci).

@@ -12,7 +12,7 @@ import {
   deleteExamAppointment,
 } from '../../services/database.js'
 import { MESI, toISO } from '../../utils/dates.js'
-import { daysBetween } from '../../utils/reviews.js'
+import { daysBetween } from '../../utils/daily.js'
 import {
   PACE_WINDOW,
   examCfu,
@@ -312,8 +312,8 @@ function examCardHTML({ exam, upcoming, situation }, state, today) {
   const facts = situation
     ? [
         situation.minutes ? `<a href="#statistiche" class="badge">${formatHours(situation.minutes)} studiate</a>` : '',
-        situation.lateReviews
-          ? `<a href="#ripassi" class="badge badge-late">${situation.lateReviews} ${situation.lateReviews === 1 ? 'ripasso' : 'ripassi'} in ritardo</a>`
+        situation.reviewsToday
+          ? `<a href="#ripassi" class="badge">${situation.reviewsToday} da ripassare oggi</a>`
           : '',
         situation.doubts
           ? `<a href="#annotazioni" class="badge">${situation.doubts} ${situation.doubts === 1 ? 'dubbio aperto' : 'dubbi aperti'}</a>`

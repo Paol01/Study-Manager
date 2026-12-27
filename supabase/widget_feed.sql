@@ -89,15 +89,8 @@ returns json language sql stable security definer set search_path = '' as $$
         from public.tasks t left join public.subjects s on s.id = t.subject_id
         where t.user_id = me.user_id and not t.is_done
         order by t.due_date nulls last, array_position(array['high','medium','low'], t.priority) limit 30) q), '[]'::json),
-    'reviews', coalesce((
-      select json_agg(json_build_object('t', left(q.title, 120), 'd', q.due_date, 'k', q.review_type, 's', q.name, 'c', q.color))
-      from (
-        select i.title, r.due_date, r.review_type, s.name, s.color
-        from public.reviews r
-        join public.program_items i on i.id = r.program_item_id
-        left join public.subjects s on s.id = i.subject_id
-        where r.user_id = me.user_id and r.status = 'pending' and r.due_date <= me.today + 7
-        order by r.due_date limit 30) q), '[]'::json),
+    -- i ripassi sono già nel piano di studio qui sotto; la chiave resta per i widget già installati
+    'reviews', '[]'::json,
     'daily', coalesce((
       select json_agg(json_build_object('t', a.title, 'c', a.color, 'w', a.days_of_week, 'from', (a.created_at at time zone 'Europe/Rome')::date,
         'log', coalesce((select json_agg(l.log_date order by l.log_date desc) from public.daily_activity_logs l
@@ -106,7 +99,7 @@ returns json language sql stable security definer set search_path = '' as $$
     -- piano di studio di oggi e di domani (study_plan.sql): fissato dal sito o ancora in bozza
     'plan', coalesce((
       select json_agg(json_build_object('d', d.day, 's', (x.v->>'start')::int, 'e', (x.v->>'end')::int, 'k', x.v->>'type',
-        't', case x.v->>'type' when 'ripasso' then 'Ripasso' when 'finale' then 'Ripasso finale'
+        't', case x.v->>'type' when 'ripasso' then 'Ripasso' when 'finale' then 'Ripasso finale' when 'mescolate' then 'Carte mescolate'
           else left(case when x.v->>'type' = 'correzione' then 'Correzione: ' else '' end || coalesce(n.title, 'Studio'), 120) end,
         'n', s.name, 'c', s.color, 'ok', coalesce((x.v->>'done')::boolean, false)) order by d.day, (x.v->>'start')::int)
       from public.plan_days d

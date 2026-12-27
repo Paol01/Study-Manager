@@ -1,9 +1,6 @@
 import { nodeProgress, leafPct, pctColor, STATUSES, KINDS } from '../../utils/calculations.js'
-import { todayISO } from '../../utils/daily.js'
 import { esc } from '../../utils/html.js'
 import { obsidianUrl } from '../../utils/obsidian.js'
-import { recallHTML } from '../../utils/points.js'
-import { RATINGS, daysBetween } from '../../utils/reviews.js'
 
 export function kindOptions(selected) {
   return KINDS.map(
@@ -75,34 +72,6 @@ function splitNotes(anns) {
 }
 
 const ANN_LABELS = { deepen: 'Da approfondire', lesson: 'Lezione', general: 'Nota' }
-
-function dueText(days) {
-  if (days < 0) return `in ritardo di ${-days} g`
-  if (days === 0) return 'oggi'
-  if (days === 1) return 'domani'
-  return `tra ${days} g`
-}
-
-// Situazione di un argomento nei ripassi, in un solo pulsante
-function reviewChipHTML(node, ctx) {
-  const pending = ctx.index.pendingOf(node.id)
-  if (pending) {
-    const days = daysBetween(todayISO(), pending.due_date)
-    const tone = days < 0 ? ' is-late' : days === 0 ? ' is-today' : ''
-    return `<button type="button" class="sub-rev${tone}" data-open-review="${node.id}" title="Ripasso ${dueText(days)}: apri">↻ ${days < 0 ? `${-days} g fa` : dueText(days)}</button>`
-  }
-  const selection = ctx.selectionByItem.get(node.id)
-  if (selection) {
-    return `<button type="button" class="sub-rev" data-open-review="${node.id}" title="${
-      selection.first_review_generated ? 'Nessun ripasso in programma' : 'Il primo ripasso parte quando lo segni come «Studiato»'
-    }">↻ ${selection.first_review_generated ? 'fermo' : 'in attesa'}</button>`
-  }
-  const suggestion = ctx.suggestionByItem.get(node.id)
-  if (suggestion) {
-    return `<button type="button" class="sub-rev is-new" data-start-review="${node.id}" title="${esc(`${suggestion.reasons.join(', ')}. Primo ripasso ${dueText(daysBetween(todayISO(), suggestion.due_date))}`)}">+ Ripasso</button>`
-  }
-  return ''
-}
 
 function pointsHTML(node, points, ctx) {
   const isAdding = ctx.addingPointTo === node.id
@@ -288,7 +257,6 @@ function rowHTML(n, ctx, depth = 0) {
           ${isGroup ? `<span class="node-summary">${esc(n.children.map((c) => c.title).join(' · '))}</span>` : ''}
         </button>
         <div class="sub-row-right">
-          ${reviewChipHTML(n, ctx)}
           ${notesMenuHTML(n, ctx.notesByItem?.get(n.id))}
           ${pdfMenuHTML(n, ctx.filesByItem?.get(n.id))}
           ${cheatsheetMenuHTML(n, ctx.notesByItem?.get(n.id))}
@@ -380,7 +348,7 @@ function modalPointsHTML(node, points, editingId) {
                 )
                 .join('')}
             </ul>`
-          : '<p class="muted sub-empty-note">Nessuna voce. Resta solo nel Programma e ti viene riproposta durante i ripassi.</p>'
+          : '<p class="muted sub-empty-note">Nessuna voce. Resta solo nel Programma.</p>'
       }
       <form id="sub-points-form" class="sub-points-form" data-item="${node.id}">
         <textarea name="text" rows="2" placeholder="Una voce per riga: puoi incollare un elenco intero" aria-label="Nuove voci" required></textarea>
@@ -416,62 +384,6 @@ function modalNotesHTML(node, personalNote, extraNotes) {
           </div>`
         : ''
     }
-  `
-}
-
-function modalReviewHTML(node, ctx) {
-  const pending = ctx.index.pendingOf(node.id)
-  const selection = ctx.selectionByItem.get(node.id)
-  const { memory, recall, startDate, canStart } = ctx.reviewOf(node)
-  const ratings = ctx.index
-    .reviewsOf(node.id)
-    .map((r) => r.rating)
-    .filter((r) => r != null)
-  const days = pending ? daysBetween(todayISO(), pending.due_date) : null
-  const facts = [
-    pending && `Prossimo ripasso ${dueText(days)}`,
-    memory && `memoria stimata ${memory.pct}%`,
-    ratings.length ? `voti: ${ratings.slice(-5).join(', ')}` : 'mai ripassato',
-  ].filter(Boolean)
-
-  return `
-    <p class="muted sub-rev-facts">${esc(facts.join(' · '))}</p>
-    ${recallHTML(recall, node.id)}
-    ${
-      pending
-        ? `<form class="rev-complete-form" data-rev-complete="${pending.id}">
-            <fieldset class="rev-rate">
-              <legend class="muted">Com’è andata?</legend>
-              ${RATINGS.map(
-                (x) => `
-                <label>
-                  <input type="radio" name="rating" value="${x.value}" required />
-                  <span><b>${x.value}</b> ${x.label}</span>
-                </label>`
-              ).join('')}
-            </fieldset>
-            <div class="rev-finish">
-              <input type="text" name="notes" placeholder="Note (facoltative)" aria-label="Note" />
-              <button type="submit">Completa</button>
-            </div>
-            <small class="muted" data-rev-next aria-live="polite">Il voto decide la data del prossimo ripasso.</small>
-          </form>`
-        : canStart || selection?.first_review_generated
-          ? `<form class="row sub-rev-start" data-rev-start="${node.id}">
-              <label class="sub-field-col"><span class="sub-field-lbl">Primo ripasso</span>
-                <input type="date" name="due_date" value="${startDate}" min="${todayISO()}" required />
-              </label>
-              <button type="submit">Metti nei ripassi</button>
-            </form>`
-          : selection
-            ? '<p class="muted">È tra gli argomenti seguiti: il primo ripasso parte da solo quando lo segni come «Studiato».</p>'
-            : `<p class="muted">Non risulta ancora studiato. Puoi seguirlo da ora: il primo ripasso parte da solo quando lo segni come «Studiato».</p>
-               <button type="button" data-follow="${node.id}">Segui nei ripassi</button>`
-    }
-    <div class="row sub-rev-end">
-      <a href="#ripassi" class="home-ov-link">Tutti i ripassi ›</a>
-      ${selection ? `<button type="button" class="ghost sub-danger-btn" data-unfollow="${node.id}">Togli dai ripassi</button>` : ''}
-    </div>
   `
 }
 
@@ -527,7 +439,6 @@ function modalSettingsHTML(node, subject, pct) {
 
 const MODAL_TABS = [
   { id: 'notes', label: 'Elenco e note' },
-  { id: 'review', label: 'Ripasso' },
   { id: 'settings', label: 'Modifica e stato' },
 ]
 
@@ -539,12 +450,10 @@ export function subjectModalHTML({ node, subject, modalTab, editingId, ctx }) {
   const pct = node.children.length ? nodeProgress(node) : leafPct(node)
   const { personalNote, extraNotes } = splitNotes(ctx.annotationsByItem.get(node.id) || [])
   const content =
-    modalTab === 'review'
-      ? modalReviewHTML(node, ctx)
-      : modalTab === 'settings'
-        ? modalSettingsHTML(node, subject, pct)
-        : modalPointsHTML(node, ctx.pointsByItem.get(node.id) || [], editingId) +
-          modalNotesHTML(node, personalNote, extraNotes)
+    modalTab === 'settings'
+      ? modalSettingsHTML(node, subject, pct)
+      : modalPointsHTML(node, ctx.pointsByItem.get(node.id) || [], editingId) +
+        modalNotesHTML(node, personalNote, extraNotes)
 
   return `
     <div class="sub-modal-backdrop" data-modal-backdrop>

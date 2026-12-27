@@ -3,7 +3,7 @@ import { showAlert } from '../../utils/confirm.js'
 import { shiftISO, todayISO } from '../../utils/daily.js'
 import { esc } from '../../utils/html.js'
 import { KINDS, planExams } from '../../utils/plan.js'
-import { clock, itemsMinutes, itemTitle } from './format.js'
+import { clock, isOnManyNotes, itemsMinutes, itemTitle } from './format.js'
 import { formatHours } from '../timetable/format.js'
 import { computeRest, openPlan, setItemDone } from './state.js'
 
@@ -71,7 +71,7 @@ function draw(el, state) {
 
 function rowHTML(state, item) {
   const subject = state.subjects.get(item.subject_id) || { name: 'Materia', color: '#888' }
-  const kind = item.type === 'finale' || item.type === 'ripasso' ? '' : ` · ${KINDS[item.type]}`
+  const kind = isOnManyNotes(item) ? '' : ` · ${KINDS[item.type]}`
   const title = itemTitle(state.notes, item)
   const time = `${clock(item.start)}–${clock(item.end)}`
   return `

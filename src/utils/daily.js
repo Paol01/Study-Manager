@@ -14,6 +14,10 @@ export function shiftISO(iso, deltaDays) {
   return toISO(dt.getFullYear(), dt.getMonth(), dt.getDate())
 }
 
+export function daysBetween(fromISO, toISODate) {
+  return Math.round((new Date(toISODate + 'T12:00:00') - new Date(fromISO + 'T12:00:00')) / 86400000)
+}
+
 export function isoDow(iso) {
   return (new Date(iso + 'T12:00:00').getDay() + 6) % 7
 }
