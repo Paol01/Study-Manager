@@ -62,3 +62,54 @@ export function shareMinutes(items, minutes, paces) {
     ])
   )
 }
+
+// Ore vere: quanta parte delle ore di studio dell'Orario si studia davvero.
+// Giorni studiati minimi prima di accorciare i prossimi
+const MIN_DAYS = 3
+// I giorni contano come se prima ce ne fosse stato uno intero di questi minuti: uno storto pesa poco
+const TRUST_DAY = 360
+const SHARE_MIN = 0.5
+// Sopra questa parte lo scarto è normale e il piano resta com'è
+const SHARE_FULL = 0.9
+// Un'ora e mezza di studio è seguita da un quarto d'ora di pausa
+const WORK_PART = 90 / 105
+
+// days: i piani dei giorni passati; plannedOn(iso) i minuti di studio dell'Orario; sessions: Map
+// giorno → minuti cronometrati. Un giorno senza niente di segnato non si conta: può essere stato
+// studiato senza sito. Restituisce null finché non si sa, altrimenti { share, real, planned, days }
+// con le medie al giorno.
+export function realHours(days, plannedOn, sessions) {
+  const used = days.flatMap(({ day, items, extras }) => {
+    const planned = plannedOn(day) * WORK_PART
+    const done = [...(items || []), ...(extras || [])].filter((i) => i.done)
+    const ticked = done.reduce((tot, i) => tot + (i.real || i.end - i.start), 0)
+    const real = Math.max(ticked, sessions.get(day) || 0)
+    return planned && real ? [{ planned, real: Math.min(real, planned) }] : []
+  })
+  if (used.length < MIN_DAYS) return null
+  const total = (key) => used.reduce((tot, d) => tot + d[key], 0)
+  const share = Math.max(SHARE_MIN, (total('real') + TRUST_DAY) / (total('planned') + TRUST_DAY))
+  return {
+    share: share >= SHARE_FULL ? 1 : share,
+    real: Math.round(total('real') / used.length),
+    planned: Math.round(total('planned') / used.length),
+    days: used.length,
+  }
+}
+
+// Blocchi di un giorno con solo la parte `share` dello studio. Si tolgono prima i blocchi corti:
+// nei lunghi stanno le simulazioni, che non si possono spezzare.
+export function shortenDay(blocks, share) {
+  const length = (b) => b.end_minutes - b.start_minutes
+  const study = blocks.filter((b) => b.is_study).sort((a, b) => length(b) - length(a))
+  let left = Math.round((study.reduce((tot, b) => tot + length(b), 0) * share) / 5) * 5
+  const kept = new Map()
+  for (const block of study) {
+    const minutes = Math.min(left, length(block))
+    kept.set(block, minutes)
+    left -= minutes
+  }
+  return blocks
+    .filter((b) => kept.get(b) !== 0)
+    .map((b) => (kept.has(b) ? { ...b, end_minutes: b.start_minutes + kept.get(b) } : b))
+}

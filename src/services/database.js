@@ -198,6 +198,23 @@ export async function listStudySessions() {
   )
 }
 
+// Minuti cronometrati di ogni giorno da `from` in poi (Map giorno → minuti)
+export async function listSessionMinutes(from) {
+  const rows = check(
+    await supabase
+      .from('study_sessions')
+      .select('started_at,duration_minutes')
+      .eq('status', 'completed')
+      .gte('started_at', `${from}T00:00:00`)
+  )
+  const byDay = new Map()
+  for (const { started_at, duration_minutes } of rows) {
+    const day = localDate(started_at)
+    byDay.set(day, (byDay.get(day) || 0) + duration_minutes)
+  }
+  return byDay
+}
+
 export async function addStudySession(sessionRow, itemIds = []) {
   const created = check(
     await supabase.from('study_sessions').insert(sessionRow).select().single()
