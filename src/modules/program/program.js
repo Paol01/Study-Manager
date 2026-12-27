@@ -48,8 +48,8 @@ import {
 import {
   kindOptions,
   collectLeafDescendants,
-  loadCollapsed,
-  saveCollapsed,
+  loadOpenNodes,
+  saveOpenNodes,
   subjectTreeHTML,
   subjectModalHTML,
 } from './subject.js'
@@ -121,7 +121,7 @@ export async function renderProgram(root, focusSubjectId = null) {
     showAddSubject: false,
     manageSubjects: false,
     collapsedSubjects: loadCollapsedSubjects(),
-    collapsedNodesBySubject: new Map(),
+    openNodesBySubject: new Map(),
     editingSubjects: new Set(),
     addingRootSubjects: new Set(),
     filter: 'all',
@@ -152,12 +152,13 @@ export async function renderProgram(root, focusSubjectId = null) {
     saveCollapsedSubjects(state.collapsedSubjects)
   }
 
-  const getCollapsedNodes = (sid) => {
-    if (!state.collapsedNodesBySubject.has(sid)) {
-      state.collapsedNodesBySubject.set(sid, loadCollapsed(sid))
-    }
-    return state.collapsedNodesBySubject.get(sid)
+  const openNodes = (sid) => {
+    if (!state.openNodesBySubject.has(sid)) state.openNodesBySubject.set(sid, loadOpenNodes(sid))
+    return state.openNodesBySubject.get(sid)
   }
+  const openNode = (sid, id) => saveOpenNodes(sid, openNodes(sid).add(id))
+  const groupsOf = (sid) => [...state.byIdBySubject.get(sid).values()].filter((n) => n.children.length)
+  const allGroupsOpen = (sid) => groupsOf(sid).every((n) => openNodes(sid).has(n.id))
 
   /* --- Dati: dopo una modifica si ricaricano solo le parti cambiate --- */
 
@@ -420,6 +421,11 @@ export async function renderProgram(root, focusSubjectId = null) {
             ${due ? `<a href="#ripassi" class="badge badge-late">${due} da ripassare</a>` : ''}
             <div class="prog-card-actions">
               ${/^https?:\/\//i.test(s.drive_url || '') ? `<a href="${esc(s.drive_url)}" class="prog-drive-link" target="_blank" rel="noopener noreferrer">Drive</a>` : ''}
+              ${
+                isOpen && !visible && groupsOf(s.id).length
+                  ? `<button type="button" class="ghost sub-top-btn" data-subj-groups="${s.id}" title="Apri o chiudi tutte le lezioni">${allGroupsOpen(s.id) ? 'Comprimi' : 'Espandi'}</button>`
+                  : ''
+              }
               <button type="button" class="ghost sub-top-btn${showAddRoot ? ' active' : ''}" data-subj-add-root="${s.id}">+ Argomento</button>
               <button type="button" class="ghost sub-top-btn${isEditing ? ' active' : ''}" data-subj-edit="${s.id}" title="Riordina, aggiungi ed elimina">${isEditing ? 'Fine' : 'Modifica'}</button>
               ${
@@ -441,7 +447,7 @@ export async function renderProgram(root, focusSubjectId = null) {
                   ...ctx,
                   visible,
                   isEditing,
-                  collapsed: getCollapsedNodes(s.id),
+                  open: openNodes(s.id),
                   addingPointTo: state.addingPointTo,
                 },
               })}</div>`
@@ -550,6 +556,7 @@ export async function renderProgram(root, focusSubjectId = null) {
     const target = byId?.get(targetId)
     if (!dragged || !target) return
     const newParentId = zone === 'inside' ? targetId : target.parent_id ?? null
+    if (newParentId) openNode(subjectId, newParentId)
 
     const list = siblingsOf(subjectId, newParentId).filter((n) => n.id !== dragId)
     let at = list.length
@@ -747,6 +754,7 @@ export async function renderProgram(root, focusSubjectId = null) {
       const title = form.elements.title.value.trim()
       if (!title) return
       lock()
+      if (parentId) openNode(sid, parentId)
       return run(
         () => addItem(sid, parentId, title, form.elements.kind.value, siblingsOf(sid, parentId).length),
         ['items']
@@ -765,6 +773,14 @@ export async function renderProgram(root, focusSubjectId = null) {
     subjToggle(sid) {
       if (!state.collapsedSubjects.delete(sid)) state.collapsedSubjects.add(sid)
       saveCollapsedSubjects(state.collapsedSubjects)
+      renderView()
+    },
+    subjGroups(sid) {
+      const open = openNodes(sid)
+      // Comprimere chiude anche gli elenchi delle voci
+      if (allGroupsOpen(sid)) open.clear()
+      else groupsOf(sid).forEach((n) => open.add(n.id))
+      saveOpenNodes(sid, open)
       renderView()
     },
     subjAddRoot(sid) {
@@ -786,14 +802,16 @@ export async function renderProgram(root, focusSubjectId = null) {
     },
     toggle(id, btn) {
       const sid = btn.closest('[data-subject-card]').dataset.subjectCard
-      const collapsed = getCollapsedNodes(sid)
+      const open = openNodes(sid)
       const isCollapsed = btn.closest('li').classList.toggle('collapsed')
       btn.setAttribute('aria-expanded', String(!isCollapsed))
       const title = nodeOf(id)?.title || ''
       btn.setAttribute('aria-label', `${isCollapsed ? 'Apri' : 'Chiudi'} ${title}`)
-      if (isCollapsed) collapsed.add(id)
-      else collapsed.delete(id)
-      saveCollapsed(sid, collapsed)
+      if (isCollapsed) open.delete(id)
+      else open.add(id)
+      saveOpenNodes(sid, open)
+      const groupsBtn = body.querySelector(`[data-subj-groups="${sid}"]`)
+      if (groupsBtn) groupsBtn.textContent = allGroupsOpen(sid) ? 'Comprimi' : 'Espandi'
     },
     openItem(id) {
       openModal(id, 'notes')
