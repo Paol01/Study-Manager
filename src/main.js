@@ -6,6 +6,7 @@ import { onAuthChange, signOut } from './services/auth.js'
 import { renderLogin } from './modules/auth/login.js'
 import { esc } from './utils/html.js'
 import { connectWidget, disconnectWidget } from './services/widget.js'
+import { watchPauses } from './modules/sessions/timer.js'
 
 // Ogni pagina è un file a parte che il browser scarica la prima volta che la si apre
 const PAGES = {
@@ -222,6 +223,8 @@ onAuthChange((s) => {
     // setTimeout evita di chiamare Supabase dentro il callback di autenticazione
     setTimeout(route, 0)
     if (changed) setTimeout(s ? connectWidget : disconnectWidget, 0)
+    // Le pause delle sessioni che seguono il Piano partono in qualunque pagina
+    if (s) watchPauses()
   }
 })
 

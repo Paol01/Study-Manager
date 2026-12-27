@@ -78,6 +78,8 @@ function toShared(active) {
     sid: active.subjectId || null,
     pid: active.plannedId || null,
     items: active.itemIds || [],
+    // Voce del Piano seguita (modules/sessions/timer.js): i widget la conservano senza usarla
+    ...(active.plan ? { plan: active.plan } : {}),
   }
 }
 
@@ -94,6 +96,7 @@ function fromShared(timer, local) {
     plannedId: timer.pid || null,
     subjectId: timer.sid || null,
     itemIds: timer.items || [],
+    ...(timer.plan ? { plan: timer.plan } : {}),
     startedAt: timer.started || timer.base || now - timer.el,
     segments: timer.base ? [{ start: timer.base, end: null }] : [{ start: now - timer.el, end: now }],
     status: timer.base ? 'running' : 'paused',
