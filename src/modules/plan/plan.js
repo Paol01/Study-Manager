@@ -32,7 +32,8 @@ import {
 import { buildSchedule, mondayOf, mondaysUntil } from '../../utils/timetable.js'
 import { bindOutcomes, outcomeHTML, pendingOutcomes } from '../exams/outcome.js'
 import { formatHours, formatWeekRange } from '../timetable/format.js'
-import { clock, itemsMinutes } from './format.js'
+import { clock, isOnManyNotes, itemsMinutes, kindOf } from './format.js'
+import { bindRatings, reviewHTML } from './review.js'
 import { bindResults, resultsHTML, resultsLine, resultText } from './results.js'
 import { computeRest, nowMinutes, openPlan, recomputeToday, reloadNotes, saveNote, setItemDone } from './state.js'
 
@@ -185,6 +186,7 @@ function chooserHTML(state) {
                       )}</select>`
                     : '<a href="#esami">Aggiungi un appello</a>'
                 }
+                ${chosen ? `<label class="pl-redo"><input type="checkbox" data-redo="${exam.id}" ${exam.plan_redo === false ? '' : 'checked'} />Rifai gli esercizi</label>` : ''}
                 <span class="muted">${chosen ? coverage(state, exam) : dates.length ? 'Fuori dal piano' : 'Nessun appello in programma'}</span>
               </li>`
           })
@@ -232,7 +234,7 @@ function topicsText(state, items) {
     const text = 'Formule, errori tipici e correzioni delle simulazioni'
     return notes.length ? `${text}: ${notes.map((n) => noteLink(n)).join(' · ')}` : text
   }
-  if (item.type === 'ripasso') return notes.map((n) => noteLink(n)).join(' · ')
+  if (['ripasso', 'mescolate', 'rifai'].includes(item.type)) return reviewHTML(state, item)
   if (!notes.length) return ''
   const topics = new Map()
   for (const t of items.flatMap((i) => i.topics || [])) if (!topics.has(t.title)) topics.set(t.title, t)
@@ -249,7 +251,7 @@ function topicsText(state, items) {
 }
 
 function activityTitle(state, item) {
-  if (item.type === 'finale' || item.type === 'ripasso') return KINDS[item.type]
+  if (isOnManyNotes(item)) return kindOf(item)
   const [note] = itemNotes(state, item)
   return note ? noteLink(note) : 'Nota eliminata'
 }
@@ -268,7 +270,7 @@ function activities(items) {
 
 function activityMeta(state, items) {
   const [item] = items
-  const kind = item.type === 'finale' || item.type === 'ripasso' ? '' : `${KINDS[item.type]} · `
+  const kind = isOnManyNotes(item) ? '' : `${KINDS[item.type]} · `
   return `<span class="pl-subject">${esc(subjectOf(state, item.subject_id).name)}</span> · ${kind}${formatHours(itemsMinutes(items))}`
 }
 
@@ -578,6 +580,7 @@ function bind(status, body, state) {
   }
 
   bindResults(body, state, { save, redraw })
+  bindRatings(body, state, save)
   bindOutcomes(body, state.exams, (action) =>
     save(async () => {
       await action()
@@ -621,11 +624,12 @@ function bind(status, body, state) {
       await recomputeToday(state)
     })
   on('[data-include]', 'change', (box) => saveExam(box.dataset.include, { plan_excluded: !box.checked }))
+  on('[data-redo]', 'change', (box) => saveExam(box.dataset.redo, { plan_redo: box.checked }))
   on('[data-exam]', 'change', (sel) => saveExam(sel.dataset.exam, { plan_excluded: false, plan_appointment_id: sel.value }))
   // Un livello nuovo dice quanto manca da adesso: il tempo già contato riparte da zero
   on('[data-level]', 'change', (sel) =>
     save(() =>
-      patchNote(sel.dataset.level, { level: Number(sel.value), minutes_done: 0, finished_on: null, reviews_done: 0 })
+      patchNote(sel.dataset.level, { level: Number(sel.value), minutes_done: 0, finished_on: null, reviews_done: 0, review_on: null })
     )
   )
   on('[data-difficulty]', 'change', (sel) =>

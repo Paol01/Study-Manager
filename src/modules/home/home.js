@@ -418,10 +418,10 @@ function renderStatsBar(root, state) {
   const doneTasks = relevantTasks.filter((t) => t.is_done).length
 
   const today = todayISO()
-  const overdueReviews = state.reviews.filter(
+  const reviewsToday = state.reviews.filter(
     (r) =>
       r.status === 'pending' &&
-      r.due_date < today &&
+      r.due_date === today &&
       (state.selectedSemesterId === 'all' ||
         !r.program_items?.subject_id ||
         semSubjIds.has(r.program_items.subject_id))
@@ -431,7 +431,7 @@ function renderStatsBar(root, state) {
     <span><strong>${formatHours(totalMins)}</strong> studiate</span>
     <span><strong>${avgProg}%</strong> programma</span>
     <span><strong>${doneTasks}/${relevantTasks.length}</strong> cose da fare</span>
-    <span><strong class="${overdueReviews ? 'home-warn' : ''}">${overdueReviews}</strong> ripassi in ritardo</span>
+    <span><strong>${reviewsToday}</strong> ${reviewsToday === 1 ? 'argomento' : 'argomenti'} da ripassare</span>
     <span><strong>${completedSessions.length}</strong> sessioni</span>
   `
 }
@@ -750,9 +750,6 @@ function renderDayDetail(root, state) {
   const meta = getDayMeta(iso, state)
 
   const dayAnnotations = meta.annotations
-  const overdueReviewsForToday =
-    iso === today ? state.reviews.filter((r) => r.status === 'pending' && r.due_date < today) : []
-  const allDayReviews = [...overdueReviewsForToday, ...meta.reviews]
   const overdueTasksForToday =
     iso === today
       ? state.tasks
@@ -767,7 +764,7 @@ function renderDayDetail(root, state) {
     meta.lessons,
     meta.plannedSessions,
     allDayTasks,
-    allDayReviews,
+    meta.reviews,
     meta.completedSessions,
     iso === today ? [] : meta.dailyActivities,
   ].some((list) => list.length)
@@ -890,22 +887,21 @@ function renderDayDetail(root, state) {
           : ''
       }
       ${
-        allDayReviews.length
+        meta.reviews.length
           ? `<div class="day-block">
         <h4>Ripassi previsti</h4>
         <ul class="day-list">
-                ${allDayReviews
-                  .map((r) => {
-                    const overdue = r.status === 'pending' && r.due_date < today
-                    return `
-                      <li class="${overdue ? 'day-overdue' : ''}">
+                ${meta.reviews
+                  .map(
+                    (r) => `
+                      <li>
                         <strong>${esc(r.program_items?.title || 'Argomento')}</strong>
                         ${r.program_items?.subjects ? `<span class="muted">· ${esc(r.program_items.subjects.name)}</span>` : ''}
-                        <span class="badge">${overdue ? 'In ritardo' : r.status === 'completed' ? 'Svolto' : 'Previsto'}</span>
+                        <span class="badge">${r.status === 'completed' ? 'Svolto' : 'Previsto'}</span>
                         <a href="#ripassi">Apri</a>
                       </li>
                     `
-                  })
+                  )
                   .join('')}
               </ul>
       </div>`

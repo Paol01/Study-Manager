@@ -19,6 +19,8 @@ export const KINDS = {
   simulazione: 'Simulazione',
   correzione: 'Correzione',
   ripasso: 'Ripasso',
+  mescolate: 'Carte mescolate',
+  rifai: 'Esercizi da rifare',
   finale: 'Ripasso finale',
 }
 
@@ -35,9 +37,31 @@ const MIN_PIECE = 15
 const ROUNDING = 3
 // La pausa si sposta fino a questi minuti per cadere alla fine di un argomento, invece di spezzarlo
 const BREAK_SHIFT = 15
+// Ripassi di un argomento finito: le sue flashcard subito dopo lo studio (0) e dopo questi giorni. Subito
+// se ne fa una parte, la volta dopo ci sono ancora molte carte nuove. Senza flashcard si rilegge la nota,
+// a partire dal secondo giorno.
+const REVIEW_AFTER_DAYS = [0, 2, 7, 18]
 const REVIEW_MINUTES = 10
-const REVIEW_AFTER_DAYS = [2, 7, 18]
+const REVIEW_TIMES = [
+  { perCard: 0.5, max: 10 },
+  { perCard: 0.4, max: 15 },
+  { perCard: 0.25, max: 10 },
+  { perCard: 0.25, max: 10 },
+]
+const REVIEW_MIN = 5
+// Come va un ripasso: Male torna domani, Così così fra tre giorni, Bene al prossimo della serie
+export const REVIEW_RATINGS = { male: 'Male', cosi: 'Così così', bene: 'Bene' }
+const AGAIN_AFTER_DAYS = { male: 1, cosi: 3 }
+const NO_REVIEWS = { reviews_done: 0, review_on: null }
+// Carte mescolate: ogni giorno un po' di flashcard degli argomenti già studiati di una materia, a turno
+const MIX = { min: 10, max: 20, perCard: 0.25, minCards: 10, minFree: 60 }
+export const CARDS_PER_MINUTE = 2
 const MAX_REVIEWS_PER_DAY = 5
+// Esercizi già fatti: qualche giorno dopo se ne rifanno due senza la soluzione, una volta per capitolo e
+// al massimo un capitolo al giorno. Solo per le materie in cui serve (exams.plan_redo).
+const REDO_KINDS = new Set(['esercizi', 'codice'])
+const REDO_AFTER_DAYS = 4
+const REDO_MINUTES = 20
 const THEORY_SHARE = 0.55
 // Se le simulazioni cadono prima di aver finito questa parte di teoria, la teoria di quella materia
 // va più veloce e le simulazioni si raccolgono negli ultimi giorni
@@ -68,7 +92,7 @@ const CLOSE_SIMULATION_DAYS = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
 const SPREAD_SIMULATION_DAYS = [...new Set([...SIMULATION_DAYS, ...CLOSE_SIMULATION_DAYS])]
 
 const round5 = (n) => Math.round(n / 5) * 5
-const sum = (list, fn) => list.reduce((tot, x) => tot + fn(x), 0)
+const sum = (list, fn) => list.reduce((tot, x, i) => tot + fn(x, i), 0)
 
 // Sotto-argomenti di una nota: quelli del Programma (vedi followProgram) o, senza, i suoi paragrafi
 export const topicsOf = (note) => note.program || note.sections || []
@@ -169,7 +193,7 @@ export function withParts(note, sections, parts, finishedOn) {
     [note.program ? 'topics' : 'sections']: sections,
     minutes_done: complete ? total : Math.min(Math.round(studied), Math.max(0, total - MIN_PIECE)),
     finished_on: complete ? finishedOn : null,
-    ...(complete && note.finished_on ? {} : { reviews_done: 0 }),
+    ...(complete && note.finished_on ? {} : NO_REVIEWS),
   }
 }
 
@@ -180,20 +204,57 @@ export function minutesLeft(note) {
 // Modifica da salvare quando si segna fatta (o si annulla) una voce del piano
 export function progressPatch(note, item, day, done) {
   // Di una simulazione reviews_done dice se è già stata corretta
-  if (item.type === 'finale') return {}
-  if (item.type === 'ripasso' || item.type === 'correzione') {
-    return { reviews_done: Math.max(0, note.reviews_done + (done ? 1 : -1)) }
+  if (item.type === 'finale' || item.type === 'mescolate') return {}
+  if (item.type === 'correzione') return { reviews_done: Math.max(0, note.reviews_done + (done ? 1 : -1)) }
+  if (item.type === 'ripasso' || item.type === 'rifai') {
+    if (done) return reviewPatch(note, day, item.ratings?.[note.id])
+    return item.before?.[note.id] || { reviews_done: Math.max(0, note.reviews_done - 1), review_on: null }
   }
   const minutes = Math.max(0, note.minutes_done + (done ? 1 : -1) * (item.end - item.start))
   const finished = noteMinutes(note) - minutes < ROUNDING
   return {
     minutes_done: minutes,
     finished_on: finished ? note.finished_on || day : null,
-    ...(finished ? {} : { reviews_done: 0 }),
+    ...(REDO_KINDS.has(note.kind) ? redoPatch(note, minutes, day, done) : finished ? {} : NO_REVIEWS),
   }
 }
 
-const RESET = { minutes_done: 0, finished_on: null }
+// Gli esercizi si rifanno qualche giorno dopo l'ultima volta, anche se il capitolo non è finito: il piano
+// può lasciarne fuori una parte. Una volta rifatti basta.
+function redoPatch(note, minutes, day, done) {
+  if (!minutes) return NO_REVIEWS
+  return done && !note.reviews_done ? { review_on: shiftISO(day, REDO_AFTER_DAYS) } : {}
+}
+
+// A che ripasso è arrivato un argomento: senza flashcard si salta quello subito dopo lo studio
+const reviewStep = ({ cards, reviews_done }) => (cards ? reviews_done : Math.max(1, reviews_done))
+
+// Giorno del prossimo ripasso di un argomento finito, o null se non ne ha più
+export function nextReview(note) {
+  if (!note.finished_on || !reviewsLeft(note)) return null
+  return note.review_on || shiftISO(note.finished_on, REVIEW_AFTER_DAYS[reviewStep(note)])
+}
+
+export const reviewsLeft = (note) => Math.max(0, REVIEW_AFTER_DAYS.length - reviewStep(note))
+
+// Modifica da salvare dopo un ripasso fatto il giorno `day` e andato come dice `rating`
+export function reviewPatch(note, day, rating = 'bene') {
+  if (rating === 'bene' && REDO_KINDS.has(note.kind)) return { reviews_done: 1, review_on: null }
+  const n = reviewStep(note)
+  if (rating !== 'bene') return { reviews_done: note.reviews_done, review_on: shiftISO(day, AGAIN_AFTER_DAYS[rating]) }
+  const gap = REVIEW_AFTER_DAYS[n + 1] - REVIEW_AFTER_DAYS[n]
+  return { reviews_done: n + 1, review_on: gap ? shiftISO(day, gap) : null }
+}
+
+function reviewMinutes({ cards, reviews_done }) {
+  if (!cards) return REVIEW_MINUTES
+  const { perCard, max } = REVIEW_TIMES[reviews_done]
+  return Math.min(max, Math.max(REVIEW_MIN, round5(cards * perCard)))
+}
+
+const allReviewMinutes = ({ cards }) => sum(REVIEW_TIMES, (_, i) => (cards || i ? reviewMinutes({ cards, reviews_done: i }) : 0))
+
+const RESET = { minutes_done: 0, finished_on: null, review_on: null }
 const isPractice = (n) => !['teoria', 'simulazione'].includes(n.kind)
 const studied = (n) => n.finished_on || n.level === 3 || n.minutes_done * 2 >= noteMinutes(n)
 const ids = (list) => list.map((n) => n.id)
@@ -208,8 +269,8 @@ export function retakePatches(notes) {
   const simulations = notes.filter((n) => n.kind === 'simulazione' && n.finished_on).slice(-RETAKE_SIMULATIONS)
   return [
     { ids: ids(theory), patch: { ...RESET, level: 2, reviews_done: REVIEW_AFTER_DAYS.length } },
-    { ids: ids(practice.filter((n) => n.level === 0)), patch: { ...RESET, level: 1 } },
-    { ids: ids(practice.filter((n) => n.level > 0)), patch: RESET },
+    { ids: ids(practice.filter((n) => n.level === 0)), patch: { ...RESET, level: 1, reviews_done: 0 } },
+    { ids: ids(practice.filter((n) => n.level > 0)), patch: { ...RESET, reviews_done: 0 } },
     { ids: ids(simulations), patch: { ...RESET, reviews_done: 0 } },
   ].filter((p) => p.ids.length)
 }
@@ -229,18 +290,18 @@ export function weakPatches(notes, weak) {
   const open = [...theory, ...practice].filter((n) => !studied(n))
   return [
     { ids: ids(theory.filter(studied)), patch: { ...RESET, level: 2, reviews_done: REVIEW_AFTER_DAYS.length } },
-    { ids: ids(practice.filter(studied)), patch: { ...RESET, level: 1 } },
+    { ids: ids(practice.filter(studied)), patch: { ...RESET, level: 1, reviews_done: 0 } },
     { ids: ids(open.filter((n) => n.difficulty === 1)), patch: { difficulty: 2 } },
     { ids: ids(open.filter((n) => n.difficulty === 2)), patch: { difficulty: 3 } },
   ].filter((p) => p.ids.length)
 }
 
-// Esami che contano per il piano: { subjectId, date }, dal più vicino
+// Esami che contano per il piano: { subjectId, date, redo }, dal più vicino. redo: si rifanno gli esercizi
 export function planExams(exams, today) {
   return exams
     .map((exam) => ({ exam, appointment: planAppointment(exam, today) }))
     .filter(({ appointment }) => appointment)
-    .map(({ exam, appointment }) => ({ subjectId: exam.subject_id, date: appointment.exam_date }))
+    .map(({ exam, appointment }) => ({ subjectId: exam.subject_id, date: appointment.exam_date, redo: exam.plan_redo !== false }))
     .sort((a, b) => a.date.localeCompare(b.date))
 }
 
@@ -365,9 +426,33 @@ function buildDays({ notes, exams, blocksOn, from, fromMinutes }, simulationDays
 
 const slotMinutes = (d) => sum(d.slots, (s) => s.end - s.start)
 
-function isReviewDue(work, day) {
-  if (!work.finished_on || work.reviews_done >= REVIEW_AFTER_DAYS.length) return false
-  return shiftISO(work.finished_on, REVIEW_AFTER_DAYS[work.reviews_done]) <= day
+const dayNumber = (day) => Math.round(new Date(day + 'T12:00:00').getTime() / 86400000)
+
+// Carte mescolate di un giorno: { subjectId, works, minutes }, o null se non c'è abbastanza da mescolare.
+// Le materie si alternano in base alla data, così ricalcolando il piano il turno non cambia.
+function mixOf(day, free, subjects) {
+  if (free < MIX.minFree) return null
+  const ready = subjects
+    .map(({ subjectId, works }) => ({
+      subjectId,
+      // Le carte già ripassate oggi non si ripetono
+      works: works.filter((w) => w.cards && w.reviewedOn !== day && (w.known || (w.finished_on && w.finished_on < day))),
+    }))
+    .map((s) => ({ ...s, cards: sum(s.works, (w) => w.cards) }))
+    .filter((s) => s.cards >= MIX.minCards)
+  if (!ready.length) return null
+  const { subjectId, works, cards } = ready[dayNumber(day) % ready.length]
+  return { subjectId, works, minutes: Math.min(MIX.max, Math.max(MIX.min, round5(cards * MIX.perCard))) }
+}
+
+// Due tipi di esercizio da rifare fra quelli già fatti di un capitolo, diversi a seconda del giorno
+function redoTopics({ note, target, left }, day) {
+  const isExercise = ({ title }) => /^(tipo|esercizio|esempio|laboratorio) /i.test(title)
+  const spans = sectionSpans(topicsOf(note), target)
+  const seen = topicsBetween(spans, 0, target - left).filter(isExercise)
+  const first = dayNumber(day) % (seen.length || 1)
+  const second = (first + Math.ceil(seen.length / 2)) % (seen.length || 1)
+  return [...new Set([first, second])].filter((i) => seen[i]).map((i) => ({ title: seen[i].title, again: false }))
 }
 
 // Sposta la pausa dopo slots[i] di `minutes` (negativi: prima), con tutto quello che segue nello stesso
@@ -411,6 +496,11 @@ function attempt({ frame, notes, exams, simulationDays }, { shares, othersShare 
         note: n,
         finished_on: n.finished_on,
         reviews_done: n.reviews_done,
+        review_on: n.review_on,
+        cards: theory ? n.cards || 0 : 0,
+        // Argomenti saputi già prima di cominciare: niente da studiare, ma le carte si mescolano
+        known: theory && !n.outside && !full,
+        reviewedOn: null,
         doneOn: null,
       }
     })
@@ -424,7 +514,7 @@ function attempt({ frame, notes, exams, simulationDays }, { shares, othersShare 
     const previous = exams[i - 1]?.date || ''
     const window = frame.days.filter((d) => d.day > previous && d.day < exams[i].date)
     const list = bySubject.get(exams[i].subjectId)
-    const reviews = list.filter((w) => w.theory && w.left > 0).length * REVIEW_MINUTES * REVIEW_AFTER_DAYS.length
+    const reviews = sum(list.filter((w) => w.theory && w.left > 0), allReviewMinutes)
     const free = sum(window, slotMinutes)
     early.set(exams[i].date, free ? Math.min(0.9, Math.max(othersShare, spill / free)) : 0)
     spill = Math.max(0, sum(list, (w) => w.left) + reviews + spill - free)
@@ -446,25 +536,46 @@ function attempt({ frame, notes, exams, simulationDays }, { shares, othersShare 
     const items = [...d.fixed]
     let free = slotMinutes(d)
 
-    // Ripassi: nel primo blocco breve del giorno, altrimenti in fondo
-    const due = upcoming
-      .flatMap((e) => bySubject.get(e.subjectId))
-      .filter((w) => w.theory && isReviewDue(w, d.day))
-      .slice(0, Math.min(MAX_REVIEWS_PER_DAY, Math.floor(free / REVIEW_MINUTES / 2)))
-    for (const e of upcoming) {
-      const own = due.filter((w) => w.subject_id === e.subjectId)
-      if (!own.length) continue
-      const minutes = Math.max(MIN_PIECE, own.length * REVIEW_MINUTES)
-      const short = slots.find((s) => s.end - s.start <= 60 && s.end - s.start >= minutes)
-      const slot = short || [...slots].reverse().find((s) => s.end - s.start >= minutes)
-      if (!slot) continue
+    // Ripassi e carte mescolate: nel primo blocco breve del giorno, altrimenti in fondo
+    const place = (minutes, item) => {
+      const fits = (s) => s.end - s.start >= minutes
+      const short = slots.find((s) => s.end - s.start <= 60 && fits(s))
+      const slot = short || [...slots].reverse().find(fits)
+      if (!slot) return false
       const start = short ? slot.start : slot.end - minutes
-      items.push({ type: 'ripasso', subject_id: e.subjectId, note_ids: own.map((w) => w.id), start, end: start + minutes })
+      items.push({ ...item, start, end: start + minutes })
       if (short) slot.start += minutes
       else slot.end -= minutes
       free -= minutes
-      for (const w of own) w.reviews_done++
+      return true
     }
+    let forReviews = free / 2
+    const due = upcoming
+      .flatMap((e) => bySubject.get(e.subjectId))
+      .filter((w) => {
+        const on = w.theory && nextReview(w)
+        if (!on || on > d.day) return false
+        forReviews -= reviewMinutes(w)
+        return forReviews >= 0
+      })
+      .slice(0, MAX_REVIEWS_PER_DAY)
+    for (const e of upcoming) {
+      const own = due.filter((w) => w.subject_id === e.subjectId)
+      const minutes = Math.max(MIX.min, sum(own, reviewMinutes))
+      if (!own.length || !place(minutes, { type: 'ripasso', subject_id: e.subjectId, note_ids: own.map((w) => w.id) })) continue
+      for (const w of own) Object.assign(w, reviewPatch(w, d.day), { reviewedOn: d.day })
+    }
+    const redo = upcoming
+      .filter((e) => e.redo)
+      .flatMap((e) => bySubject.get(e.subjectId))
+      .filter((w) => REDO_KINDS.has(w.kind) && !w.reviews_done && w.review_on && w.review_on <= d.day)
+      .sort((a, b) => a.review_on.localeCompare(b.review_on))[0]
+    if (redo && free >= MIX.minFree) {
+      const topics = withTopics ? { topics: redoTopics(redo, d.day) } : {}
+      if (place(REDO_MINUTES, { type: 'rifai', subject_id: redo.subject_id, note_ids: [redo.id], ...topics })) redo.reviews_done = 1
+    }
+    const mix = mixOf(d.day, free, upcoming.map((e) => ({ subjectId: e.subjectId, works: bySubject.get(e.subjectId) })))
+    if (mix) place(mix.minutes, { type: 'mescolate', subject_id: mix.subjectId, note_ids: mix.works.map((w) => w.id) })
 
     // La parte degli altri esami si decide giorno per giorno, senza riporti: il piano si
     // ricalcola ogni mattina e un riporto ripartirebbe sempre da zero
@@ -528,7 +639,25 @@ function attempt({ frame, notes, exams, simulationDays }, { shares, othersShare 
       return null
     }
 
+    // Flashcard di un argomento appena finito: subito dopo, o all'inizio del prossimo tratto. Se oggi non
+    // c'è più posto restano fra i ripassi di domani.
+    const justFinished = []
+    const placeCards = (slot) => {
+      while (justFinished.length) {
+        const [work] = justFinished
+        const minutes = reviewMinutes(work)
+        if (slot.end - slot.start < minutes) return
+        justFinished.shift()
+        items.push({ type: 'ripasso', fresh: true, subject_id: work.subject_id, note_ids: [work.id], start: slot.start, end: slot.start + minutes })
+        slot.start += minutes
+        if (main.includes(work)) forMain -= minutes
+        else forOthers -= minutes
+        Object.assign(work, reviewPatch(work, d.day), { reviewedOn: d.day })
+      }
+    }
+
     for (const [i, slot] of slots.entries()) {
+      placeCards(slot)
       while (slot.end - slot.start >= MIN_PIECE) {
         const othersTurn = slot.start >= othersFrom && forOthers >= MIN_PIECE
         let work = forMain >= MIN_PIECE && !othersTurn ? next(main, theoryDone < theoryLimit) : null
@@ -564,6 +693,7 @@ function attempt({ frame, notes, exams, simulationDays }, { shares, othersShare 
         })
         slot.start += minutes
         work.left -= minutes
+        if (REDO_KINDS.has(work.kind) && !work.reviews_done) work.review_on = shiftISO(d.day, REDO_AFTER_DAYS)
         if (work.left > 0) work.left = Math.max(MIN_PIECE, work.left)
         if (secondary) {
           forOthers -= minutes
@@ -574,7 +704,11 @@ function attempt({ frame, notes, exams, simulationDays }, { shares, othersShare 
         }
         if (work.left <= 0) {
           work.doneOn = d.day
-          if (work.theory) work.finished_on = d.day
+          if (work.theory) {
+            work.finished_on = d.day
+            if (work.cards && !work.reviews_done) justFinished.push(work)
+            placeCards(slot)
+          }
           // Finito un argomento a ridosso della pausa, la pausa si anticipa
           const left = slot.end - slot.start
           if (left > 0 && left <= BREAK_SHIFT && moveBreak(slots, i, -left)) break
@@ -732,7 +866,7 @@ export function afterItems(notes, items, day) {
 export function extraPlan({ notes, exams, days, blocksOn }) {
   const planned = new Map()
   for (const { day, items } of days) {
-    for (const item of items.filter((i) => !['ripasso', 'correzione', 'finale'].includes(i.type))) {
+    for (const item of items.filter((i) => !['ripasso', 'mescolate', 'rifai', 'correzione', 'finale'].includes(i.type))) {
       for (const id of item.note_ids) {
         planned.set(id, { minutes: (planned.get(id)?.minutes || 0) + item.end - item.start, last: day })
       }

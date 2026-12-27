@@ -5,6 +5,7 @@ import { Plugin, PluginSettingTab, Setting, Notice, FuzzySuggestModal, Modal, Pl
 import { createClient } from '@supabase/supabase-js'
 import { matchNotes, unlinkedItems } from './auto-link.js'
 import { classifyPdf, pdfChanges } from './course-pdf.js'
+import { countCards, openCards } from './flashcards.js'
 import { classify, noteTitle, planChanges, readNote, subjectOfFolder } from './plan-notes.js'
 
 const SUPABASE_URL = 'https://brqlquwxasnpxfpwvjeu.supabase.co'
@@ -21,7 +22,7 @@ const PLAN_QUIET_MS = 2 * 60 * 1000
 // Al ritorno su Obsidian si cercano argomenti nuovi scritti sul sito, non più spesso di così
 const PLAN_FOCUS_MS = 10 * 60 * 1000
 const PLAN_PAGE = 1000
-const PLAN_COLUMNS = 'id,subject_id,kind,title,chapter,vault_path,words,sections,minutes_done,position'
+const PLAN_COLUMNS = 'id,subject_id,kind,title,chapter,vault_path,words,sections,minutes_done,position,cards'
 
 const STATUS_LABELS = {
   not_started: 'Non iniziato',
@@ -136,6 +137,17 @@ export default class StudyManagerPlugin extends Plugin {
       name: 'Aggiorna gli argomenti del Piano',
       callback: () => this.syncPlan({ manual: true }),
     })
+    const reviewNote = (file) => this.openReview({ materia: file.path.split('/')[0], note: file.basename })
+    this.addCommand({
+      id: 'ripassa-carte-nota',
+      name: 'Ripassa le flashcard di questa nota',
+      checkCallback: (checking) => this.withNote(checking, reviewNote),
+    })
+    this.addRibbonIcon('gallery-vertical-end', 'Ripassa le flashcard di questa nota', () => {
+      if (!this.withNote(false, reviewNote)) new Notice('Apri prima una nota')
+    })
+    // Il sito apre le carte di un ripasso con obsidian://study-manager-carte?materia=…&note=1.1|1.2
+    this.registerObsidianProtocolHandler('study-manager-carte', (params) => this.openReview(params))
     this.register(() => clearTimeout(this.planTimer))
     this.app.workspace.onLayoutReady(() => this.watchPlanNotes())
 
@@ -181,13 +193,43 @@ export default class StudyManagerPlugin extends Plugin {
     }
   }
 
+  // Carte di ogni nota nei mazzi di flashcard: Map «cartella della materia/nome della nota» → numero
+  async readCards() {
+    const cards = new Map()
+    for (const file of this.app.vault.getMarkdownFiles()) {
+      if (/^[_.]/.test(file.path) || !this.app.metadataCache.getFileCache(file)?.tags?.some((t) => /^#flashcards(\/|$)/.test(t.tag))) continue
+      const folder = file.path.split('/')[0]
+      for (const [note, count] of countCards(await this.app.vault.cachedRead(file))) {
+        cards.set(`${folder}/${note}`, (cards.get(`${folder}/${note}`) || 0) + count)
+      }
+    }
+    return cards
+  }
+
+  async openReview({ materia, note, carte, mescola }) {
+    const notes = String(note || '').split('|').filter(Boolean)
+    if (!materia || !notes.length) return
+    const message = await openCards(this.app, {
+      folder: materia,
+      notes,
+      limit: Number.parseInt(carte, 10) || 0,
+      mix: mescola === '1',
+      onEnd: (count) => new Notice(`Ripasso finito: ${count === 1 ? '1 carta' : `${count} carte`}. Segnalo sul sito e scegli com'è andata.`, 10000),
+    }).catch((e) => {
+      console.error('Study Manager: carte non aperte', e)
+      return 'non riesco ad aprire le carte'
+    })
+    if (message) new Notice(`Study Manager: ${message}`, 8000)
+  }
+
   async readPlanFiles() {
     const files = []
+    const cards = await this.readCards()
     for (const file of this.app.vault.getMarkdownFiles()) {
       const info = classify(file.path)
       if (!info) continue
       const text = await this.app.vault.cachedRead(file)
-      files.push({ path: file.path, ...info, ...readNote(info.name, text), text })
+      files.push({ path: file.path, ...info, ...readNote(info.name, text), text, cards: cards.get(`${info.folder}/${info.name}`) || 0 })
     }
     return files
   }

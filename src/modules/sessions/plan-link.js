@@ -11,7 +11,7 @@ import { todayISO } from '../../utils/daily.js'
 import { esc } from '../../utils/html.js'
 import { KINDS, planExams } from '../../utils/plan.js'
 import { buildSchedule } from '../../utils/timetable.js'
-import { clock, itemsMinutes, itemTitle } from '../plan/format.js'
+import { clock, isOnManyNotes, itemsMinutes, itemTitle } from '../plan/format.js'
 import { addRealMinutes, computeRest, openPlan, setItemDone } from '../plan/state.js'
 import { formatHours } from '../timetable/format.js'
 import { elapsedMs, stretchEnds } from './timer.js'
@@ -28,6 +28,8 @@ const ACTIVITY_OF_TYPE = {
   simulazione: 'Esercizi',
   correzione: 'Revisione',
   ripasso: 'Ripasso programmato',
+  mescolate: 'Ripasso programmato',
+  rifai: 'Esercizi',
   finale: 'Ripasso programmato',
 }
 // Una voce vale come studiata anche se mancano questi minuti
@@ -131,7 +133,7 @@ export function planStartHTML(plan, chosen) {
   if (!list.length) return '<p class="muted ses-plan-done">Per oggi nel Piano hai fatto tutto.</p>'
   const current = list.find((a) => a.key === chosen) || list[0]
   const option = (a) => {
-    const kind = a.type === 'finale' || a.type === 'ripasso' ? '' : ` · ${KINDS[a.type]}`
+    const kind = isOnManyNotes(a) ? '' : ` · ${KINDS[a.type]}`
     const time = a.extra ? '' : `${clock(a.items[0].start)} · `
     const subject = plan.subjects.get(a.subjectId)?.name || 'Materia'
     return `<option value="${esc(a.key)}" ${a === current ? 'selected' : ''}>${esc(`${time}${a.title}${kind} · ${subject} · ${formatHours(itemsMinutes(a.items))}`)}</option>`

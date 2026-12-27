@@ -145,10 +145,7 @@ export function renderCalendar(
   function dayDots(meta) {
     const dots = []
     if (meta.plannedSessions.length) dots.push(DOTS.session)
-    if (meta.reviews.length) {
-      const late = meta.reviews.some((r) => r.due_date < todayISO && r.status === 'pending')
-      dots.push(late ? { label: 'Ripasso in ritardo', color: '#ff3b30' } : DOTS.review)
-    }
+    if (meta.reviews.length) dots.push(DOTS.review)
     if (meta.tasks.length) dots.push(DOTS.task)
     if (meta.lessons.length) dots.push(DOTS.lesson)
     if (meta.annotations.length) dots.push(DOTS.note)

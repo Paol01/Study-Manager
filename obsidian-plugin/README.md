@@ -3,8 +3,8 @@
 Collega note (`.md`) e cheatsheet (`.pdf` e `.md`) del vault agli argomenti del programma di Study Manager (`program_items.obsidian_path` e `program_notes`).
 Non fa parte del sito: Vite e il deploy non lo toccano.
 
-- `npm install && npm run build` crea `dist/main.js` e `dist/manifest.json`.
-- Copia i due file in `<vault>/.obsidian/plugins/study-manager-bridge/` e attiva il plugin.
+- `npm install && npm run build` crea `dist/main.js`, `dist/manifest.json` e `dist/styles.css`.
+- Copia i tre file in `<vault>/.obsidian/plugins/study-manager-bridge/` e attiva il plugin.
 - Accesso con email e password dell'account del sito (Impostazioni → Study Manager).
   La password non viene salvata: il plugin tiene solo la sessione di Supabase nel suo `data.json`.
 
@@ -48,3 +48,13 @@ Insieme al Piano, e quando si torna su Obsidian dopo almeno dieci minuti, il plu
 - Se due note sono quasi alla pari l'argomento resta senza nota: si collega con **Collega questa nota a un argomento**.
 - Provato sulle tre materie già collegate: abbina circa 86 argomenti su 100, con la nota giusta 95 volte su 100.
 - Si spegne in Impostazioni → Study Manager.
+
+## Flashcard
+
+Serve il plugin **Spaced Repetition**. Le carte restano nei suoi mazzi e con le sue date: qui si sceglie solo quali aprire (`flashcards.js`).
+
+- Una carta appartiene alla nota del suo ultimo collegamento `→ [[nota#Paragrafo|nota]]`. Il numero di carte di ogni nota arriva sul sito (`plan_notes.cards`) insieme al Piano, che ne ricava la durata dei ripassi.
+- **Ripassa le flashcard di questa nota** (comando e icona nella barra laterale) apre solo le carte della nota aperta.
+- Il sito apre le carte con `obsidian://study-manager-carte?vault=…&materia=<cartella>&note=1.2|1.3`. `note` contiene codici (`1.2`, `T03`) o nomi interi di note; `carte` è il numero massimo, `mescola=1` le mescola.
+- Se nessuna carta è nuova o in scadenza si aprono tutte in modalità ripasso libero, senza cambiare le date.
+- L'aspetto delle carte sta in `styles.css`.

@@ -1,7 +1,7 @@
 import { buildTree, nodeProgress } from './calculations.js'
-import { shiftISO } from './daily.js'
-import { appointmentsToConfirm, futureAppointments } from './exams.js'
-import { daysBetween, localDate, nextExamBySubject } from './reviews.js'
+import { daysBetween, shiftISO } from './daily.js'
+import { localDate } from './dates.js'
+import { appointmentsToConfirm, futureAppointments, nextExamBySubject } from './exams.js'
 
 // Calcoli della sezione Cose da fare: funzioni pure, nessun accesso ai dati.
 

@@ -88,12 +88,7 @@ async function refresh(status, body, session, msg = '') {
     semesters,
     subjectsBySemester,
     profile,
-    settings: settingsRow || {
-      review_interval_low: 1,
-      review_interval_mid: 3,
-      review_interval_high: 7,
-      daily_goal_minutes: 180,
-    },
+    settings: settingsRow || { daily_goal_minutes: 180 },
     msg,
   })
 }
@@ -141,22 +136,10 @@ function draw(status, body, session, state) {
       </div>
     </section>
     <section class="card">
-      <h2>Ripassi e obiettivo giornaliero</h2>
-      <p class="muted">I giorni qui sotto sono la base: con voti buoni l’intervallo si allunga a ogni ripasso, mentre vicino all’esame si accorcia.</p>
+      <h2>Obiettivo giornaliero</h2>
+      <p class="muted">I minuti di studio a cui vuoi arrivare ogni giorno. I ripassi li decide il Piano.</p>
       <form id="set-pref-form" class="stack">
         <div class="set-pref-grid">
-          <label class="ex-date-field">
-            <span class="muted">Valutazione bassa (giorni)</span>
-            <input type="number" name="review_interval_low" min="1" value="${settings.review_interval_low}" required />
-          </label>
-          <label class="ex-date-field">
-            <span class="muted">Valutazione media (giorni)</span>
-            <input type="number" name="review_interval_mid" min="1" value="${settings.review_interval_mid}" required />
-          </label>
-          <label class="ex-date-field">
-            <span class="muted">Valutazione alta (giorni)</span>
-            <input type="number" name="review_interval_high" min="1" value="${settings.review_interval_high}" required />
-          </label>
           <label class="ex-date-field">
             <span class="muted">Obiettivo giornaliero (min)</span>
             <input type="number" name="daily_goal_minutes" min="0" step="15" value="${settings.daily_goal_minutes}" required />
@@ -381,9 +364,6 @@ function draw(status, body, session, state) {
     const f = e.target
     try {
       const saved = await upsertSettings(session.user.id, {
-        review_interval_low: Number(f.review_interval_low.value) || 1,
-        review_interval_mid: Number(f.review_interval_mid.value) || 3,
-        review_interval_high: Number(f.review_interval_high.value) || 7,
         daily_goal_minutes: Number(f.daily_goal_minutes.value) || 0,
       })
       state.settings = saved

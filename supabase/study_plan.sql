@@ -31,6 +31,7 @@ alter table public.plan_notes add column if not exists sections jsonb not null d
 
 -- Piano di un giorno, fissato la prima volta che si apre la pagina: durante la giornata non cambia.
 -- items: [{ id, type, subject_id, note_ids, start, end, done, topics: [{ title, again }], real, base }]
+-- ratings e before: com'è andato un ripasso, nota per nota, e com'erano le note prima (modules/plan/state.js).
 -- real e base: minuti veri delle sessioni che l'hanno seguita e minuti della stima (utils/pace.js).
 create table if not exists public.plan_days (
   id uuid primary key default gen_random_uuid(),
@@ -74,3 +75,11 @@ alter table public.plan_days add column if not exists extras jsonb;
 -- Argomenti del Programma di una nota com'erano all'ultimo studio o spunta:
 -- [{ id, title, status, words, missing, known, part }]. null = nota mai toccata, si ricavano ogni volta.
 alter table public.plan_notes add column if not exists topics jsonb;
+-- Flashcard della nota, contate dal plugin Obsidian, e giorno del prossimo ripasso quando non è
+-- quello normale (subito, poi 2, 7 e 18 giorni dopo la fine), perché dipende da com'è andato l'ultimo.
+alter table public.plan_notes add column if not exists cards smallint not null default 0;
+alter table public.plan_notes add column if not exists review_on date;
+
+-- Qualche giorno dopo si rifanno due esercizi di ogni capitolo già fatto: si sceglie materia per materia.
+-- Per gli esercizi review_on è il giorno in cui rifarli e reviews_done = 1 vuol dire già rifatti.
+alter table public.exams add column if not exists plan_redo boolean not null default true;

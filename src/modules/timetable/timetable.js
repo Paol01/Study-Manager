@@ -11,7 +11,7 @@ import {
 } from '../../services/database.js'
 import { todayISO } from '../../utils/daily.js'
 import { esc } from '../../utils/html.js'
-import { nextExamBySubject } from '../../utils/reviews.js'
+import { nextExamBySubject } from '../../utils/exams.js'
 import { buildSchedule, guessIsStudy, isHoliday, mondayOf, weekStudyMinutes } from '../../utils/timetable.js'
 import { canEdit, canMoveTo, createBlocks, customDayOf, dateOf, removeBlock, saveBlock } from './actions.js'
 import { bindWeekBar, renderKindNoticeHTML, renderToolsHTML, renderWeekBarHTML } from './weeks.js'

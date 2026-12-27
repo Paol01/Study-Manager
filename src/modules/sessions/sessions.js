@@ -10,9 +10,6 @@ import {
   updateTask,
   updateTaskSubitem,
   updateItem,
-  getReviewIntervals,
-  maybeGenerateFirstReview,
-  REVIEW_ELIGIBLE_STATUSES,
 } from '../../services/database.js'
 import { buildTree, flattenTree, progressFromRating } from '../../utils/calculations.js'
 import { MESI, toISO, localDate } from '../../utils/dates.js'
@@ -254,8 +251,7 @@ export async function renderSessions(root) {
   }
 }
 
-// Fa salire l'avanzamento degli argomenti votati nella sessione e, se un argomento
-// diventa "studiato", crea il suo primo ripasso come fa il cambio di stato nel programma
+// Fa salire l'avanzamento degli argomenti votati nella sessione
 async function applySessionProgress(items, itemRows) {
   const byId = new Map(items.map((i) => [i.id, i]))
   const parents = new Set(items.map((i) => i.parent_id).filter(Boolean))
@@ -263,14 +259,7 @@ async function applySessionProgress(items, itemRows) {
     .filter((r) => byId.has(r.id) && !parents.has(r.id))
     .map((r) => ({ id: r.id, patch: progressFromRating(byId.get(r.id), r.rating) }))
     .filter((c) => c.patch)
-  if (!changes.length) return
-  const intervals = await getReviewIntervals().catch(() => ({ low: 1 }))
-  for (const { id, patch } of changes) {
-    await updateItem(id, patch)
-    if (REVIEW_ELIGIBLE_STATUSES.has(patch.status)) {
-      await maybeGenerateFirstReview(id, patch.status, intervals.low).catch(() => null)
-    }
-  }
+  for (const { id, patch } of changes) await updateItem(id, patch)
 }
 
 async function reloadData(state) {

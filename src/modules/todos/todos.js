@@ -13,11 +13,10 @@ import {
   listExams,
   listAnnotations,
 } from '../../services/database.js'
-import { shiftISO, todayISO } from '../../utils/daily.js'
+import { daysBetween, shiftISO, todayISO } from '../../utils/daily.js'
 import { MESI } from '../../utils/dates.js'
 import { esc } from '../../utils/html.js'
 import { subjectOptions, topicOptions } from '../../utils/options.js'
-import { daysBetween } from '../../utils/reviews.js'
 import { BUCKETS, PRIORITIES, agendaEntries, bucketOf, compareEntries, suggestTasks } from '../../utils/todos.js'
 import { askConfirm } from '../../utils/confirm.js'
 
