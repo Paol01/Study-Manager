@@ -1,0 +1,206 @@
+import {
+  getPlanDay,
+  listAllTimetableBlocks,
+  listPlanNotes,
+  listProgramNotes,
+  listTimetableDays,
+  listTimetablePlan,
+} from '../../services/database.js'
+import { todayISO } from '../../utils/daily.js'
+import { esc } from '../../utils/html.js'
+import { KINDS, planExams } from '../../utils/plan.js'
+import { buildSchedule } from '../../utils/timetable.js'
+import { clock, itemsMinutes, itemTitle } from '../plan/format.js'
+import { computeRest, openPlan, setItemDone } from '../plan/state.js'
+import { formatHours } from '../timetable/format.js'
+import { elapsedMs, stretchEnds } from './timer.js'
+
+// Collegamento fra Sessioni e Piano: si sceglie una voce di oggi e il timer segue i suoi tempi.
+
+// Tipo di voce del piano → attività della sessione
+const ACTIVITY_OF_TYPE = {
+  teoria: 'Studio teorico',
+  esercizi: 'Esercizi',
+  codice: 'Esercizi',
+  quesiti: 'Esercizi',
+  domande: 'Riproduzione',
+  simulazione: 'Esercizi',
+  correzione: 'Revisione',
+  ripasso: 'Ripasso programmato',
+  finale: 'Ripasso programmato',
+}
+// Una voce vale come studiata anche se mancano questi minuti
+const TOLERANCE = 5
+
+// Piano di oggi, o null se non c'è nessun esame da programmare
+export async function loadPlan({ exams, subjects, items }) {
+  const today = todayISO()
+  if (!planExams(exams, today).length) return null
+  const [notes, planDay, blocks, plan, days] = await Promise.all([
+    listPlanNotes(),
+    getPlanDay(today),
+    listAllTimetableBlocks(),
+    listTimetablePlan(),
+    listTimetableDays(),
+  ])
+  if (!notes.length) return null
+  const programNotes = await listProgramNotes([...new Set(notes.map((n) => n.subject_id))])
+  return openPlan({
+    today,
+    notes,
+    exams,
+    subjects: new Map(subjects.map((s) => [s.id, s])),
+    schedule: buildSchedule({ blocks, plan, days }),
+    items,
+    programNotes,
+    planDay,
+  })
+}
+
+// Attività di oggi ancora da fare: le voci di fila sulla stessa nota stanno insieme, come nel Piano.
+// [{ key, extra, title, subjectId, type, items, stretches }]
+export function planActivities(plan) {
+  if (!plan?.planDay) return []
+  const out = []
+  const same = (a, b) => a.type === b.type && a.subject_id === b.subject_id && a.note_ids.join() === b.note_ids.join()
+  const items = plan.planDay.items
+  const add = (item, extra, pause) => {
+    const stretch = { id: item.id, start: extra ? null : item.start, min: item.end - item.start, pause }
+    out.push({
+      key: item.id,
+      extra,
+      title: itemTitle(plan.notes, item),
+      subjectId: item.subject_id,
+      type: item.type,
+      items: [item],
+      stretches: [stretch],
+    })
+  }
+  items.forEach((item, i) => {
+    if (item.done) return
+    const pause = Math.max(0, (items[i + 1]?.start ?? item.end) - item.end)
+    const before = items[i - 1]
+    if (before && !before.done && same(before, item)) {
+      const last = out.at(-1)
+      last.items.push(item)
+      last.stretches.push({ id: item.id, start: item.start, min: item.end - item.start, pause })
+    } else add(item, false, pause)
+  })
+  for (const item of plan.planDay.extras || []) if (!item.done) add(item, true, 0)
+  return out
+}
+
+// Argomenti del Programma di un'attività di teoria
+function topicIds(plan, { type, items }) {
+  if (type !== 'teoria') return []
+  const note = plan.notes.find((n) => n.id === items[0].note_ids[0])
+  const titles = new Set(items.flatMap((i) => i.topics || []).map((t) => t.title))
+  return (note?.program || []).filter((t) => titles.has(t.title)).map((t) => t.id)
+}
+
+// Dati con cui avviare il timer
+export function sessionFromPlan(plan, activity) {
+  return {
+    mode: 'guided',
+    subjectId: activity.subjectId,
+    itemIds: topicIds(plan, activity),
+    activityTypes: [ACTIVITY_OF_TYPE[activity.type]].filter(Boolean),
+    notes: `Piano: ${activity.title}`,
+    plan: { day: plan.today, title: activity.title, stretches: activity.stretches, passed: 0, rest: null },
+  }
+}
+
+// «50 min, pausa di 15 min, 1h 35m»
+function rhythm({ stretches }) {
+  return stretches
+    .flatMap(({ min, pause }, i) => {
+      const last = i === stretches.length - 1
+      if (!pause) return [formatHours(min)]
+      if (pause > 30) return [formatHours(min), last ? 'poi stacchi' : 'stacco']
+      return [formatHours(min), `${last ? 'poi ' : ''}pausa di ${pause} min`]
+    })
+    .join(', ')
+}
+
+// Riquadro «Segui il Piano» in cima a Nuova sessione
+export function planStartHTML(plan, chosen) {
+  if (!plan?.planDay?.items.length) return ''
+  const list = planActivities(plan)
+  if (!list.length) return '<p class="muted ses-plan-done">Per oggi nel Piano hai fatto tutto.</p>'
+  const current = list.find((a) => a.key === chosen) || list[0]
+  const option = (a) => {
+    const kind = a.type === 'finale' || a.type === 'ripasso' ? '' : ` · ${KINDS[a.type]}`
+    const time = a.extra ? '' : `${clock(a.items[0].start)} · `
+    const subject = plan.subjects.get(a.subjectId)?.name || 'Materia'
+    return `<option value="${esc(a.key)}" ${a === current ? 'selected' : ''}>${esc(`${time}${a.title}${kind} · ${subject} · ${formatHours(itemsMinutes(a.items))}`)}</option>`
+  }
+  const extras = list.filter((a) => a.extra)
+  return `
+    <div class="ses-plan-start" style="--c:${esc(plan.subjects.get(current.subjectId)?.color || 'var(--home-accent)')}">
+      <h3>Segui il Piano</h3>
+      <select id="ses-plan-pick" aria-label="Voce del Piano di oggi">
+        ${list.filter((a) => !a.extra).map(option).join('')}
+        ${extras.length ? `<optgroup label="In più, per arrivare al 100%">${extras.map(option).join('')}</optgroup>` : ''}
+      </select>
+      <p class="muted">${rhythm(current)}${current.stretches.some((s) => s.pause) ? '. Le pause partono da sole.' : ', senza pause.'}</p>
+      <button type="button" class="bento-primary-btn" id="ses-plan-go">Avvia dal Piano</button>
+    </div>
+    <h3 class="ses-plan-or">Oppure scegli tu</h3>`
+}
+
+// Riga del timer: cosa fare adesso, secondo il piano
+export function planTimerText(active) {
+  const plan = active?.plan
+  if (!plan) return ''
+  const { rest } = plan
+  const finished = plan.passed >= plan.stretches.length
+  if (active.status === 'paused' && rest) {
+    const left = rest.until ? Math.ceil((rest.until - Date.now()) / 1000) : null
+    const text =
+      left === null
+        ? 'Per ora hai finito: stacca un po’'
+        : left > 0
+          ? `Pausa: ancora ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`
+          : 'Pausa finita: quando vuoi, riprendi'
+    return finished ? `Voce del Piano finita. ${text}` : text
+  }
+  const minutes = Math.floor(elapsedMs(active) / 60000)
+  const ends = stretchEnds(plan)
+  const index = plan.stretches.findIndex((s, i) => i >= plan.passed && s.pause > 0)
+  if (minutes >= ends.at(-1)) return 'Tempo previsto dal Piano finito: puoi terminare o andare avanti'
+  if (index >= 0) return `Pausa fra ${formatHours(Math.max(1, ends[index] - minutes))}`
+  return `Fine prevista fra ${formatHours(Math.max(1, ends.at(-1) - minutes))}`
+}
+
+const findItem = (plan, id) => [...(plan?.planDay?.items || []), ...(plan?.planDay?.extras || [])].find((i) => i.id === id)
+
+// Spunte del riepilogo: le voci del piano da segnare fatte, già scelte se il tempo è stato studiato
+export function planSummaryHTML(active, plan) {
+  const open = (active.plan?.stretches || [])
+    .map((s, i) => ({ ...s, end: stretchEnds(active.plan)[i] }))
+    .filter((s) => active.plan.day === plan?.today && findItem(plan, s.id)?.done === false)
+  if (!open.length) return ''
+  const minutes = elapsedMs(active) / 60000
+  const label = (s) => (open.length === 1 ? active.plan.title : `${clock(s.start)}–${clock(s.start + s.min)}`)
+  return `
+    <div class="ses-checklist">
+      <span class="muted">Segna fatto nel Piano${open.length > 1 ? ` (${esc(active.plan.title)})` : ''}:</span>
+      <div class="ses-chips">
+        ${open
+          .map(
+            (s) => `
+          <label class="ses-chip">
+            <input type="checkbox" name="plan_item_id" value="${esc(s.id)}" ${minutes >= s.end - TOLERANCE ? 'checked' : ''} />
+            <span>${esc(label(s))}</span>
+          </label>`
+          )
+          .join('')}
+      </div>
+    </div>`
+}
+
+export async function markPlanItems(plan, itemIds) {
+  if (!plan || !itemIds.length) return
+  for (const id of itemIds) await setItemDone(plan, id, true)
+  computeRest(plan)
+}

@@ -1824,6 +1824,21 @@ textarea {
 .ses-clock { font-size: 3.1rem; font-weight: 800; letter-spacing: 0.04em; margin: 14px 0; font-variant-numeric: tabular-nums; }
 .ses-active-topics { margin: 0 0 14px; }
 .ses-timer-actions { justify-content: center; }
+.ses-plan-line { display: flex; flex-direction: column; gap: 2px; margin: 0 0 14px; }
+.ses-plan-line span { color: var(--home-accent); font-variant-numeric: tabular-nums; }
+.ses-plan-start {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 2px 0 14px 12px;
+  margin-bottom: 14px;
+  border-left: 3px solid var(--c);
+}
+.ses-plan-start h3, .ses-plan-start p { margin: 0; }
+.ses-plan-start h3, .ses-plan-or { font-size: 0.92rem; }
+.ses-plan-or { margin: 0 0 8px; }
+.ses-plan-start select { width: 100%; min-width: 0; text-overflow: ellipsis; }
+.ses-plan-done { margin: 0 0 12px; }
 
 .ses-summary-card { border-color: var(--border-accent); }
 .ses-inline-field { display: flex; flex-direction: column; gap: 4px; flex: 1 1 120px; }

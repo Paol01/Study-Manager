@@ -18,9 +18,25 @@ import { buildTree, flattenTree, progressFromRating } from '../../utils/calculat
 import { MESI, toISO, localDate } from '../../utils/dates.js'
 import { esc } from '../../utils/html.js'
 import { askConfirm } from '../../utils/confirm.js'
-import { pushTimer, pullTimer } from '../../services/widget.js'
-
-const TIMER_KEY = 'sm-active-session'
+import { pullTimer } from '../../services/widget.js'
+import {
+  allowAlerts,
+  elapsedMs,
+  loadActiveTimer,
+  resumeTimer,
+  saveActiveTimer,
+  storeActiveTimer,
+  TIMER_EVENT,
+} from './timer.js'
+import {
+  loadPlan,
+  markPlanItems,
+  planActivities,
+  planStartHTML,
+  planSummaryHTML,
+  planTimerText,
+  sessionFromPlan,
+} from './plan-link.js'
 
 const ACTIVITY_TYPES = [
   'Studio teorico',
@@ -32,33 +48,6 @@ const ACTIVITY_TYPES = [
   'Riproduzione',
   'Ripasso programmato',
 ]
-
-function loadActiveTimer() {
-  try {
-    const raw = localStorage.getItem(TIMER_KEY)
-    return raw ? JSON.parse(raw) : null
-  } catch {
-    return null
-  }
-}
-
-function storeActiveTimer(active) {
-  try {
-    if (active) localStorage.setItem(TIMER_KEY, JSON.stringify(active))
-    else localStorage.removeItem(TIMER_KEY)
-  } catch {}
-}
-
-function saveActiveTimer(active) {
-  storeActiveTimer(active)
-  pushTimer(active)
-}
-
-function elapsedMs(active) {
-  if (!active || !Array.isArray(active.segments)) return 0
-  const now = Date.now()
-  return active.segments.reduce((sum, s) => sum + Math.max(0, (s.end ?? now) - s.start), 0)
-}
 
 function formatHMS(ms) {
   const totalSec = Math.floor(ms / 1000)
@@ -203,6 +192,8 @@ export async function renderSessions(root) {
       tasks: [],
       dismissed: new Set(),
       active: loadActiveTimer(),
+      plan: null, // Piano di oggi: si carica dopo il resto
+      planPick: '',
       guidedSubjectId: '',
       guidedPicker: createPickerState(),
       summaryPicker: null,
@@ -214,10 +205,16 @@ export async function renderSessions(root) {
     updateStatusLine(status, heroStats, state)
     draw(status, heroStats, body, state)
 
-    // Il timer può essere stato avviato, messo in pausa o salvato da un widget
-    const checkShared = async () => {
-      const active = await pullTimer(() => state.active).catch(() => undefined)
-      if (active === undefined || !body.isConnected) return
+    const reloadPlan = async () => {
+      // Il Piano è un di più: se non si carica le sessioni funzionano lo stesso
+      state.plan = await loadPlan(state).catch((err) => {
+        console.warn('Piano non caricato in Sessioni:', err.message)
+        return null
+      })
+    }
+    state.reloadPlan = reloadPlan
+
+    const adopt = async (active) => {
       const ended = state.active && !active
       const summaryChanged =
         state.active?.status !== active?.status ||
@@ -226,15 +223,32 @@ export async function renderSessions(root) {
       state.active = active
       storeActiveTimer(active)
       if (!active || active.status !== 'summary' || summaryChanged) state.summaryPicker = null
-      if (ended) await reloadData(state).catch(() => null)
+      if (ended) {
+        await reloadData(state).catch(() => null)
+        if (state.plan) await reloadPlan()
+      }
       draw(status, heroStats, body, state)
     }
+    // Il timer può essere stato avviato, messo in pausa o salvato da un widget
+    const checkShared = async () => {
+      const active = await pullTimer(() => state.active).catch(() => undefined)
+      if (active !== undefined && body.isConnected) await adopt(active)
+    }
+    // Pause del Piano: le fa partire watchPauses(), qui si ridisegna
+    const onPause = () => {
+      if (!body.isConnected) window.removeEventListener(TIMER_EVENT, onPause)
+      else if (state.active?.status !== 'summary') adopt(loadActiveTimer())
+    }
+    window.addEventListener(TIMER_EVENT, onPause)
     const onVisible = () => {
       if (!body.isConnected) document.removeEventListener('visibilitychange', onVisible)
       else if (document.visibilityState === 'visible') checkShared()
     }
     document.addEventListener('visibilitychange', onVisible)
     await checkShared()
+    await reloadPlan()
+    // Chi sta già compilando un modulo non se lo vede svuotare: il riquadro del Piano entra al suo posto
+    if (state.plan && body.isConnected) showPlan(status, heroStats, body, state)
   } catch (err) {
     status.textContent = 'Errore: ' + err.message
   }
@@ -307,7 +321,7 @@ function updateStatusLine(status, heroStats, state) {
   }
 }
 
-function startTimerState({ plannedId = null, mode = 'guided', subjectId = null, itemIds = [], activityTypes = [], notes = '' }) {
+function startTimerState({ plannedId = null, mode = 'guided', subjectId = null, itemIds = [], activityTypes = [], notes = '', plan = null }) {
   const now = Date.now()
   const active = {
     plannedId,
@@ -319,6 +333,7 @@ function startTimerState({ plannedId = null, mode = 'guided', subjectId = null, 
     startedAt: now,
     segments: [{ start: now, end: null }],
     status: 'running',
+    ...(plan ? { plan } : {}),
   }
   saveActiveTimer(active)
   return active
@@ -612,6 +627,7 @@ function renderActiveSectionHTML(state) {
           <h2>Nuova sessione</h2>
           <button type="button" class="ghost day-mini-btn" id="ses-start-free">Avvio rapido (libera)</button>
         </div>
+        <div id="ses-plan-slot">${planStartHTML(state.plan, state.planPick)}</div>
         <form id="ses-guided-form" class="stack ses-guided-form">
           <select name="subject_id" id="ses-guided-subject" aria-label="Materia">${subjOptions}</select>
           ${renderTopicPickerHTML({
@@ -663,12 +679,14 @@ function renderActiveSectionHTML(state) {
             ? `<p class="muted ses-active-topics">${selectedTitles.map((t) => esc(t)).join(' · ')}</p>`
             : ''
         }
+        ${active.plan ? `<p class="ses-plan-line"><strong>${esc(active.plan.title)}</strong><span id="ses-plan-text">${esc(planTimerText(active))}</span></p>` : ''}
         <div class="row ses-timer-actions">
           ${
             isRunning
               ? `<button type="button" id="ses-pause">Pausa</button>`
               : `<button type="button" id="ses-resume">Riprendi</button>`
           }
+          ${!isRunning && active.plan?.rest?.late ? '<button type="button" class="ghost" id="ses-kept-going">Ho continuato a studiare</button>' : ''}
           <button type="button" class="ghost" id="ses-finish">Termina</button>
           <button type="button" class="ghost" id="ses-cancel">Annulla</button>
         </div>
@@ -740,6 +758,8 @@ function renderActiveSectionHTML(state) {
             ).join('')}
           </div>
         </div>
+
+        <div id="ses-plan-marks">${planSummaryHTML(active, state.plan)}</div>
 
         ${
           (() => {
@@ -966,6 +986,35 @@ function renderArchiveHTML(state) {
   `
 }
 
+// Mette il Piano nella pagina già disegnata
+function showPlan(status, heroStats, body, state) {
+  const slot = body.querySelector('#ses-plan-slot')
+  if (slot) {
+    slot.innerHTML = planStartHTML(state.plan, state.planPick)
+    bindPlanStart(status, heroStats, body, state)
+  }
+  const marks = body.querySelector('#ses-plan-marks')
+  if (marks) marks.innerHTML = planSummaryHTML(state.active, state.plan)
+}
+
+function bindPlanStart(status, heroStats, body, state) {
+  body.querySelector('#ses-plan-pick')?.addEventListener('change', (e) => {
+    state.planPick = e.target.value
+    showPlan(status, heroStats, body, state)
+    body.querySelector('#ses-plan-pick').focus()
+  })
+  body.querySelector('#ses-plan-go')?.addEventListener('click', () => {
+    const activity = planActivities(state.plan).find((a) => a.key === body.querySelector('#ses-plan-pick').value)
+    if (!activity) return
+    allowAlerts()
+    state.planPick = ''
+    state.guidedPicker = createPickerState()
+    state.summaryPicker = null
+    state.active = startTimerState(sessionFromPlan(state.plan, activity))
+    draw(status, heroStats, body, state)
+  })
+}
+
 function draw(status, heroStats, body, state) {
   if (state.tickTimer) {
     clearInterval(state.tickTimer)
@@ -989,8 +1038,10 @@ function draw(status, heroStats, body, state) {
     ${renderArchiveHTML(state)}
   `
 
-  // Live clock tick when timer is running
-  if (state.active?.status === 'running') {
+  bindPlanStart(status, heroStats, body, state)
+
+  // Live clock tick when timer is running (o durante una pausa del Piano)
+  if (state.active?.status === 'running' || (state.active?.status === 'paused' && state.active.plan?.rest?.until)) {
     state.tickTimer = setInterval(() => {
       if (!body.isConnected) {
         clearInterval(state.tickTimer)
@@ -999,6 +1050,8 @@ function draw(status, heroStats, body, state) {
       }
       const clock = body.querySelector('#ses-clock')
       if (clock) clock.textContent = formatHMS(elapsedMs(state.active))
+      const planText = body.querySelector('#ses-plan-text')
+      if (planText) planText.textContent = planTimerText(state.active)
     }, 500)
   }
 
@@ -1060,8 +1113,16 @@ function draw(status, heroStats, body, state) {
   })
 
   body.querySelector('#ses-resume')?.addEventListener('click', () => {
-    state.active.segments.push({ start: Date.now(), end: null })
-    state.active.status = 'running'
+    allowAlerts()
+    resumeTimer(state.active)
+    saveActiveTimer(state.active)
+    draw(status, heroStats, body, state)
+  })
+
+  // La pausa è scattata a sito chiuso, ma si stava ancora studiando: quel tempo conta
+  body.querySelector('#ses-kept-going')?.addEventListener('click', () => {
+    allowAlerts()
+    resumeTimer(state.active, state.active.plan.rest.at)
     saveActiveTimer(state.active)
     draw(status, heroStats, body, state)
   })
@@ -1097,8 +1158,7 @@ function draw(status, heroStats, body, state) {
   }
 
   body.querySelector('#ses-back-timer')?.addEventListener('click', () => {
-    state.active.segments.push({ start: Date.now(), end: null })
-    state.active.status = 'running'
+    resumeTimer(state.active)
     state.summaryPicker = null
     saveActiveTimer(state.active)
     draw(status, heroStats, body, state)
@@ -1181,6 +1241,9 @@ function draw(status, heroStats, body, state) {
       } else {
         await addStudySession(patch, itemRows)
       }
+      // Prima il Piano: se segna «Studiato» un argomento, il voto della sessione non lo riporta indietro
+      const planIds = [...f.querySelectorAll('[name="plan_item_id"]:checked')].map((x) => x.value)
+      await markPlanItems(state.plan, planIds)
       await applySessionProgress(state.items, itemRows)
       const doneTaskIds = [...f.querySelectorAll('[name="done_task_id"]:checked')].map((x) => x.value)
       for (const taskId of doneTaskIds) {
@@ -1195,6 +1258,7 @@ function draw(status, heroStats, body, state) {
       saveActiveTimer(null)
       state.error = ''
       await reloadData(state)
+      if (state.plan) await state.reloadPlan()
       draw(status, heroStats, body, state)
     } catch (err) {
       state.error = 'Errore salvataggio: ' + err.message
