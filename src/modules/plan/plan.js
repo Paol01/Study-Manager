@@ -358,10 +358,10 @@ function todayHTML(state) {
           note: examNote,
           foot: `<div class="pl-foot"><span class="muted">${late ? 'Per spostare più avanti le voci già passate, ricalcola.' : 'Quello che non spunti torna nei prossimi giorni.'}</span>${button}</div>`,
         })}
+        ${next ? `<section class="card pl-next"><div class="pl-day-head"><h2>${longDate(next.day)}</h2><span class="muted">${formatHours(itemsMinutes(next.items))}</span></div>${briefHTML(state, next.items)}</section>` : ''}
       </div>
       <aside>
         ${examsHTML(state)}
-        ${next ? `<section class="card pl-next"><div class="pl-day-head"><h2>${longDate(next.day)}</h2><span class="muted">${formatHours(itemsMinutes(next.items))}</span></div>${briefHTML(state, next.items)}</section>` : ''}
       </aside>
     </div>`
 }

@@ -111,13 +111,13 @@ export async function renderHome(root, session) {
             </section>
 
             <section class="card home-ann-card bento-annotations" id="home-annotations"></section>
+            <section class="card bento-daily" id="home-daily"></section>
           </div>
 
           <div class="bento-col bento-col-right">
             <section class="card bento-day-detail">
               <div id="day-detail" class="day-detail"></div>
             </section>
-            <section class="card bento-daily" id="home-daily"></section>
             <section class="card home-upcoming bento-upcoming" id="home-upcoming"></section>
           </div>
         </div>
