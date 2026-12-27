@@ -1,4 +1,4 @@
-import{Bn as e,Jn as t,Yn as n}from"./index-CjGw1f1h.js";function r(r,i){r.innerHTML=`
+import{Vn as e,Xn as t,Yn as n}from"./index-5L9v9gw_.js";function r(r,i){r.innerHTML=`
     <main class="set-page more-page">
       <div class="bento-grid">
         <section class="card bento-hero">
@@ -9,9 +9,9 @@ import{Bn as e,Jn as t,Yn as n}from"./index-CjGw1f1h.js";function r(r,i){r.inner
         </nav>
         <section class="card">
           <h2>Colore del sito</h2>
-          ${t()}
+          ${n()}
         </section>
         <button type="button" class="ghost more-logout" id="more-logout">Esci</button>
       </div>
     </main>
-  `,n(r),r.querySelector(`#more-logout`).addEventListener(`click`,()=>e())}export{r as renderMore};
+  `,t(r),r.querySelector(`#more-logout`).addEventListener(`click`,()=>e())}export{r as renderMore};
