@@ -204,13 +204,17 @@ html[data-stile='sobrio'] .app-navbar .bento-nav-item.active { background: none;
 @media (max-width: 640px) {
   /* Programma: titolo e stato sulla prima riga, gli altri pulsanti (ripasso, nota, PDF, elenco) sotto */
   html[data-stile='sobrio'] .sub-row-right { display: contents; }
-  html[data-stile='sobrio'] .node-title { flex: 1 1 0; }
+  html[data-stile='sobrio'] .node-title { flex: 1 1 0; hyphens: auto; }
   html[data-stile='sobrio'] .node-row :is(.sub-status-select, .sub-donut, .sub-pct) { order: 1; flex: none; }
   html[data-stile='sobrio'] .node-row { row-gap: 2px; }
   html[data-stile='sobrio'] .node-row select.sub-status-select { width: 116px; max-width: none; padding-inline: 4px 0; }
   html[data-stile='sobrio'] .sub-row-right > :not(.sub-status-select, .sub-donut, .sub-pct) { order: 3; }
   html[data-stile='sobrio'] .node-row:has(.sub-row-right > :not(.sub-status-select, .sub-donut, .sub-pct))::before { content: ''; order: 2; flex: 0 0 100%; }
   html[data-stile='sobrio'] .node-row:has(.sub-row-right > :not(.sub-status-select, .sub-donut, .sub-pct))::after { content: ''; order: 2; flex: 0 0 26px; }
+  /* Con la seconda riga anche la percentuale va sotto, a destra: il titolo ha più posto */
+  html[data-stile='sobrio'] .node-row:has(.sub-row-right > :not(.sub-status-select, .sub-donut, .sub-pct)) .sub-pct { order: 4; margin-left: auto; }
+  html[data-stile='sobrio'] .node-row.is-sub .toggle-spacer { width: 8px; }
+  html[data-stile='sobrio'] .node-row.is-sub:has(> .toggle-spacer)::after { flex-basis: 3px !important; }
   html[data-stile='sobrio'] .prog-tools input[type='search'] { flex: 1 1 100%; }
   html[data-stile='sobrio'] .prog-top-actions { flex: 1 1 100%; }
   html[data-stile='sobrio'] .prog-top-actions > button { flex: 1 1 auto; }
