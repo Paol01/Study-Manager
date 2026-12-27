@@ -179,7 +179,7 @@ function drawCompose(page, state) {
   page.querySelector('#td-compose').innerHTML = `
     <form id="td-form" class="td-form">
       <div class="td-form-main">
-        <input type="text" name="title" value="${esc(d.title)}" placeholder="Cosa devi fare? (es. sistemare appunti lez. 6)" aria-label="Nuova attività" required />
+        <input type="text" name="title" value="${esc(d.title)}" placeholder="Cosa devi fare?" aria-label="Nuova attività" required />
         <button type="submit">Aggiungi</button>
       </div>
       <div class="td-dates">

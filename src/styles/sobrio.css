@@ -202,12 +202,25 @@ html[data-stile='sobrio'] .app-navbar .bento-nav-item.active { background: none;
   html[data-stile='sobrio'] .bento-hero-inner { gap: 12px; }
 }
 @media (max-width: 640px) {
-  /* Tanti pulsanti sullo stesso argomento: vanno a capo invece di uscire dallo schermo */
-  html[data-stile='sobrio'] .sub-row-right { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; }
+  /* Programma: titolo e stato sulla prima riga, gli altri pulsanti (ripasso, nota, PDF, elenco) sotto */
+  html[data-stile='sobrio'] .sub-row-right { display: contents; }
+  html[data-stile='sobrio'] .node-title { flex: 1 1 0; }
+  html[data-stile='sobrio'] .node-row :is(.sub-status-select, .sub-donut, .sub-pct) { order: 1; flex: none; }
+  html[data-stile='sobrio'] .node-row { row-gap: 2px; }
+  html[data-stile='sobrio'] .node-row select.sub-status-select { width: 116px; max-width: none; padding-inline: 4px 0; }
+  html[data-stile='sobrio'] .sub-row-right > :not(.sub-status-select, .sub-donut, .sub-pct) { order: 3; }
+  html[data-stile='sobrio'] .node-row:has(.sub-row-right > :not(.sub-status-select, .sub-donut, .sub-pct))::before { content: ''; order: 2; flex: 0 0 100%; }
+  html[data-stile='sobrio'] .node-row:has(.sub-row-right > :not(.sub-status-select, .sub-donut, .sub-pct))::after { content: ''; order: 2; flex: 0 0 26px; }
+  html[data-stile='sobrio'] .prog-tools input[type='search'] { flex: 1 1 100%; }
+  html[data-stile='sobrio'] .prog-top-actions { flex: 1 1 100%; }
+  html[data-stile='sobrio'] .prog-top-actions > button { flex: 1 1 auto; }
+  html[data-stile='sobrio'] :is(.prog-card-head, .prog-card-body) { padding-inline: 10px; }
+  html[data-stile='sobrio'] .tree { padding-left: 8px; }
   html[data-stile='sobrio'] .bento-date-badge { font-size: 1.5rem; }
   html[data-stile='sobrio'] .bento-hero .stats { width: 100%; justify-content: space-around; }
   html[data-stile='sobrio'] .stats { gap: 10px 14px; }
   html[data-stile='sobrio'] .stats span { flex: 1 1 26%; }
+  html[data-stile='sobrio'] .stats:has(> span:nth-child(4):last-child) span { flex-basis: 40%; }
   /* Orario: comandi della settimana su meno righe, così la griglia si vede prima */
   html[data-stile='sobrio'] .tt-until { flex: 1 1 100%; flex-wrap: nowrap; }
   html[data-stile='sobrio'] .tt-until label { flex: 1 1 auto; min-width: 0; font-size: 0.86rem; }
