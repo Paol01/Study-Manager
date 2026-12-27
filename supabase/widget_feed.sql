@@ -99,8 +99,8 @@ returns json language sql stable security definer set search_path = '' as $$
     -- piano di studio di oggi e di domani (study_plan.sql): fissato dal sito o ancora in bozza
     'plan', coalesce((
       select json_agg(json_build_object('d', d.day, 's', (x.v->>'start')::int, 'e', (x.v->>'end')::int, 'k', x.v->>'type',
-        't', case x.v->>'type' when 'ripasso' then 'Ripasso' when 'finale' then 'Ripasso finale' when 'mescolate' then 'Carte mescolate'
-          else left(case when x.v->>'type' = 'correzione' then 'Correzione: ' else '' end || coalesce(n.title, 'Studio'), 120) end,
+        't', case x.v->>'type' when 'ripasso' then case when x.v->>'fresh' = 'true' then 'Flashcard' else 'Ripasso' end when 'finale' then 'Ripasso finale' when 'mescolate' then 'Carte mescolate'
+          else left(case x.v->>'type' when 'correzione' then 'Correzione: ' when 'rifai' then 'Da rifare: ' else '' end || coalesce(n.title, 'Studio'), 120) end,
         'n', s.name, 'c', s.color, 'ok', coalesce((x.v->>'done')::boolean, false)) order by d.day, (x.v->>'start')::int)
       from public.plan_days d
       cross join lateral jsonb_array_elements(d.items) x(v)
