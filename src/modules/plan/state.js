@@ -1,5 +1,7 @@
 import {
   fixPlanDay,
+  listPlanDays,
+  listPlanNotes,
   savePlanDrafts,
   updateItem,
   updatePlanDay,
@@ -7,6 +9,7 @@ import {
   updatePlanNotes,
 } from '../../services/database.js'
 import { shiftISO, todayISO } from '../../utils/daily.js'
+import { shareMinutes, studyPaces, toSaved, withPace } from '../../utils/pace.js'
 import { afterItems, buildPlan, extraPlan, planExams, planWithMoreTime, progressPatch, weakPatches } from '../../utils/plan.js'
 import {
   followProgram,
@@ -24,6 +27,8 @@ import {
 const EXTRA_MINUTES = [60, 120]
 // Giorni successivi salvati come bozza: li leggono i widget prima che si apra il sito
 const DRAFT_DAYS = 7
+// Giorni passati da cui si ricava il ritmo di studio
+const PACE_DAYS = 60
 
 export const nowMinutes = () => {
   const d = new Date()
@@ -33,16 +38,28 @@ export const nowMinutes = () => {
 // data: { today, notes, exams, subjects (Map), schedule, items, programNotes, planDay }.
 // La prima volta che si apre il sito il piano di oggi si fissa: poi cambia solo a richiesta.
 export async function openPlan({ items, programNotes, planDay, ...data }) {
+  // Il ritmo viene dai giorni passati, così resta fermo per tutta la giornata
+  const paces = studyPaces(await listPlanDays(shiftISO(data.today, -PACE_DAYS), data.today))
+  const notes = data.notes.map((n) => withPace(n, paces))
   const state = {
     ...data,
-    links: programLinks(data.notes, items, programNotes),
+    paces,
+    notes,
+    links: programLinks(notes, items, programNotes),
     planDay: planDay?.draft ? null : planDay,
     rest: null,
     moreTime: [],
   }
   await syncProgram(state)
-  // Il piano di oggi si rifà da adesso se un suo argomento è cambiato nel Programma
-  if (state.planDay?.items.some((i) => isOutdated(i, state.notes))) {
+  if (state.schedule.isHoliday(state.today)) {
+    await clearToday(state, planDay)
+    computeRest(state)
+    return state
+  }
+  // Il piano di oggi si rifà da adesso se un suo argomento è cambiato nel Programma o se oggi non è
+  // più vacanza (vedi clearToday)
+  const cleared = state.planDay && !state.planDay.extras && state.planDay.items.every((i) => i.done)
+  if (cleared || state.planDay?.items.some((i) => isOutdated(i, state.notes))) {
     await recomputeToday(state)
     return state
   }
@@ -57,6 +74,28 @@ export async function openPlan({ items, programNotes, planDay, ...data }) {
   return state
 }
 
+// Oggi è vacanza: restano solo le voci già fatte. Senza extra (null) il giorno si riconosce e, se la
+// vacanza si toglie, si rifà.
+async function clearToday(state, row) {
+  const isOpen = (i) => !i.done
+  if (row?.items.some(isOpen) || row?.extras?.some(isOpen)) {
+    const extras = (row.extras || []).filter((i) => i.done)
+    row = await updatePlanDay(row.id, { items: row.items.filter((i) => i.done), extras: extras.length ? extras : null })
+  }
+  state.planDay = row?.draft ? null : row
+}
+
+// Legge di nuovo le note dal database, con il ritmo di questo piano
+export async function reloadNotes(state) {
+  state.notes = (await listPlanNotes()).map((n) => withPace(n, state.paces))
+}
+
+// Salva una nota sola; `patch` ha i minuti al ritmo di chi studia, come le note in memoria
+export async function saveNote(state, note, patch) {
+  Object.assign(note, withPace(await updatePlanNote(note.id, toSaved(patch, note.pace)), state.paces))
+}
+
+// Stessa modifica per più note: minutes_done può essere solo 0
 const patchNotes = async (state, ids, patch) => {
   await updatePlanNotes(ids, patch)
   for (const note of state.notes) if (ids.includes(note.id)) Object.assign(note, patch)
@@ -75,7 +114,7 @@ async function syncProgram(state) {
   followProgram(state.notes, state.links)
   for (const note of state.notes) {
     const patch = topicsPatch(note, state.today)
-    if (patch) await patchNotes(state, [note.id], patch)
+    if (patch) await saveNote(state, note, patch)
   }
   followProgram(state.notes, state.links)
 }
@@ -95,6 +134,10 @@ function todayItems(state, done, from) {
 
 // Rifà il piano di oggi da adesso, tenendo le voci già fatte
 export async function recomputeToday(state) {
+  if (state.schedule.isHoliday(state.today)) {
+    await clearToday(state, state.planDay)
+    return computeRest(state)
+  }
   followProgram(state.notes, state.links)
   const next = todayItems(state, (state.planDay?.items || []).filter((i) => i.done), nowMinutes())
   const done = (state.planDay?.extras || []).filter((i) => i.done)
@@ -188,13 +231,29 @@ export async function setItemDone(state, id, done) {
   // Gli argomenti si salvano con il loro stato di adesso: un cambio fatto dal piano non va riletto
   followProgram(state.notes, state.links)
   for (const [note, patch] of patches) {
-    Object.assign(note, await updatePlanNote(note.id, { ...patch, ...(note.program ? { topics: note.program } : {}) }))
+    await saveNote(state, note, { ...patch, ...(note.program ? { topics: note.program } : {}) })
   }
   if (!back.length && !changes.length) return
   for (const note of state.notes) {
     const level = levelFromProgram(state.links.get(note.id))
     if (level !== null && level !== note.program_level) await patchNotes(state, [note.id], { program_level: level })
   }
+}
+
+// Aggiunge alle voci di oggi i minuti veri di una sessione che ha seguito il Piano (ids: le sue voci).
+// Se nessuna è stata finita restano sulla prima, e contano quando si finirà.
+export async function addRealMinutes(state, ids, minutes) {
+  const fields = ['items', 'extras']
+  const own = fields.flatMap((f) => state.planDay?.[f] || []).filter((i) => ids.includes(i.id))
+  if (!own.length || !minutes) return
+  const done = own.filter((i) => i.done)
+  const times = shareMinutes(done.length ? done : own.slice(0, 1), minutes, state.paces)
+  const patch = {}
+  for (const f of fields) {
+    const list = state.planDay[f]
+    if (list?.some((i) => times.has(i.id))) patch[f] = list.map((i) => ({ ...i, ...times.get(i.id) }))
+  }
+  state.planDay = await updatePlanDay(state.planDay.id, patch)
 }
 
 async function patchTopics(changes) {

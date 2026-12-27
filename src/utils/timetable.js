@@ -3,12 +3,16 @@ import { isoDow, shiftISO } from './daily.js'
 // Orario a settimane tipo: funzioni pure, nessun accesso ai dati.
 // Un giorno usa i suoi blocchi se è personalizzato, altrimenti quelli della settimana tipo
 // assegnata alla sua settimana. Senza settimana assegnata non c'è nessun blocco.
+// In vacanza (events: i periodi del calendario) restano solo gli impegni: niente lezioni né studio.
 
 export function mondayOf(iso) {
   return shiftISO(iso, -isoDow(iso))
 }
 
-export function buildSchedule({ blocks, plan, days }) {
+export const isHoliday = (events, iso) =>
+  events.some((e) => e.kind === 'holiday' && e.start_date <= iso && e.end_date >= iso)
+
+export function buildSchedule({ blocks, plan, days, events = [] }) {
   const weekByMonday = new Map(plan.map((p) => [p.week_start, p.week_id]))
   const dayByDate = new Map(days.map((d) => [d.day, d]))
   const byStart = (a, b) => a.start_minutes - b.start_minutes
@@ -19,13 +23,15 @@ export function buildSchedule({ blocks, plan, days }) {
     const custom = customDay(iso)
     const weekId = weekIdOn(iso)
     const dow = isoDow(iso)
+    const off = isHoliday(events, iso)
     return blocks
       .filter((b) =>
         custom ? b.day_id === custom.id : weekId != null && b.week_id === weekId && b.day_of_week === dow
       )
+      .filter((b) => !off || !(b.subject_id || b.is_study))
       .sort(byStart)
   }
-  return { weekIdOn, customDay, blocksOn, studyMinutesOn: (iso) => studyMinutes(blocksOn(iso)) }
+  return { weekIdOn, customDay, blocksOn, isHoliday: (iso) => isHoliday(events, iso), studyMinutesOn: (iso) => studyMinutes(blocksOn(iso)) }
 }
 
 // Minuti di studio dei blocchi di un giorno: le sovrapposizioni contano una volta sola

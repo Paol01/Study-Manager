@@ -1,7 +1,8 @@
 import { shiftISO } from './daily.js'
 
 // Calcolo del piano di studio: funzioni pure, nessun accesso ai dati.
-// Il tempo di una nota è parole x minuti ogni 1000 parole x difficoltà x quanto manca (livello).
+// Il tempo di una nota è parole x minuti ogni 1000 parole x difficoltà x quanto manca (livello),
+// corretto con il ritmo vero di chi studia (note.pace, vedi utils/pace.js).
 // Il calendario parte dagli esami: prima si riservano ripasso finale e simulazioni, poi si
 // riempiono i giorni con teoria, esercizi e ripassi. Se le ore non bastano, i capitoli di una
 // materia perdono tutti la stessa parte di esercizi; la teoria resta intera. Fra i piani possibili
@@ -30,6 +31,8 @@ const CORRECTION_MINUTES = 45
 const STUDY_STRETCH = 90 // si studia al massimo un'ora e mezza di fila
 const BREAK = 15
 const MIN_PIECE = 15
+// Minuti persi negli arrotondamenti, quando il ritmo di una nota non è 1: non sono lavoro da fare
+const ROUNDING = 3
 // La pausa si sposta fino a questi minuti per cadere alla fine di un argomento, invece di spezzarlo
 const BREAK_SHIFT = 15
 const REVIEW_MINUTES = 10
@@ -80,7 +83,7 @@ function noteMinutes(note) {
   const part = toStudyPart(note)
   if (!part) return 0
   const minutes = (note.words / 1000) * MINUTES_PER_1000[note.kind] * DIFFICULTY_FACTOR[note.difficulty] * missing * part
-  return Math.max(MIN_PIECE, round5(minutes))
+  return Math.max(MIN_PIECE, round5(minutes * (note.pace || 1)))
 }
 
 // Parole di un sotto-argomento che restano da studiare: nessuna se si sa già
@@ -130,7 +133,8 @@ export function sectionProgress(note) {
     const span = spans.find((s) => s.section === section)
     const length = span ? span.end - span.start : 0
     const part = note.finished_on ? 1 : length ? Math.min(1, Math.max(0, (note.minutes_done - span.start) / length)) : 0
-    return { ...section, part }
+    const complete = span && part > 0 && span.end - note.minutes_done < ROUNDING
+    return { ...section, part: complete ? 1 : part }
   })
 }
 
@@ -181,7 +185,7 @@ export function progressPatch(note, item, day, done) {
     return { reviews_done: Math.max(0, note.reviews_done + (done ? 1 : -1)) }
   }
   const minutes = Math.max(0, note.minutes_done + (done ? 1 : -1) * (item.end - item.start))
-  const finished = noteMinutes(note) - minutes <= 0
+  const finished = noteMinutes(note) - minutes < ROUNDING
   return {
     minutes_done: minutes,
     finished_on: finished ? note.finished_on || day : null,
@@ -351,8 +355,9 @@ function buildDays({ notes, exams, blocksOn, from, fromMinutes }, simulationDays
       d.blocks = rest
       d.fixed.push({ ...slot, type: 'simulazione', subject_id: subjectId, note_ids: [sim.id] })
       taken.add(d.day)
-      correct(sim, d.day, date)
     })
+    // Le correzioni dopo: non devono occupare il posto di un'altra simulazione
+    sims.forEach((sim, i) => chosen[i] && correct(sim, chosen[i].day, date))
   })
   for (const d of days.values()) d.slots = d.blocks.flatMap(stretches)
   return { days: [...days.values()], unplaced }

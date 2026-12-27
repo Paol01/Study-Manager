@@ -9,7 +9,7 @@ import { toISO } from '../../utils/dates.js'
 // Tipi di periodo segnabili sul calendario. Nel database `kind` distingue solo vacanze ed eventi:
 // tipo preciso, colore e stile stanno all'inizio delle note, es. "[color:#5fd0d0] [type:session] [style:outline] testo"
 export const PERIOD_TYPES = [
-  { key: 'holiday', label: 'Vacanza', color: '#c5c9d3', style: 'fill', hint: 'Le lezioni di questi giorni sono sospese.' },
+  { key: 'holiday', label: 'Vacanza', color: '#c5c9d3', style: 'fill', hint: 'Niente lezioni: il Piano sposta lo studio negli altri giorni.' },
   { key: 'session', label: 'Sessione', color: '#5fd0d0', style: 'outline', hint: 'Periodo di esami: le lezioni restano in calendario.' },
   { key: 'event', label: 'Impegno', color: '#b69cff', style: 'outline', hint: 'Viaggi, visite e simili: le lezioni restano in calendario.' },
 ]

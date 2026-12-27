@@ -1243,7 +1243,7 @@ function draw(status, heroStats, body, state) {
       }
       // Prima il Piano: se segna «Studiato» un argomento, il voto della sessione non lo riporta indietro
       const planIds = [...f.querySelectorAll('[name="plan_item_id"]:checked')].map((x) => x.value)
-      await markPlanItems(state.plan, planIds)
+      await markPlanItems(state.plan, state.active, planIds, patch.duration_minutes)
       await applySessionProgress(state.items, itemRows)
       const doneTaskIds = [...f.querySelectorAll('[name="done_task_id"]:checked')].map((x) => x.value)
       for (const taskId of doneTaskIds) {

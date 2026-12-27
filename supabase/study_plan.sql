@@ -30,7 +30,8 @@ create index if not exists plan_notes_subject_idx on public.plan_notes (subject_
 alter table public.plan_notes add column if not exists sections jsonb not null default '[]'::jsonb;
 
 -- Piano di un giorno, fissato la prima volta che si apre la pagina: durante la giornata non cambia.
--- items: [{ id, type, subject_id, note_ids, start, end, done, topics: [{ title, again }] }]
+-- items: [{ id, type, subject_id, note_ids, start, end, done, topics: [{ title, again }], real, base }]
+-- real e base: minuti veri delle sessioni che l'hanno seguita e minuti della stima (utils/pace.js).
 create table if not exists public.plan_days (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
