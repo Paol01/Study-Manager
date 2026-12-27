@@ -1,0 +1,2 @@
+function e(e){return String(e||``).split(`
+`).map(e=>e.replace(/^\s*(?:[•*–-]|\d+[.)])\s+/,``).trim()).filter(Boolean)}function t(e){let t=new Map;for(let n of e)t.has(n.item_id)||t.set(n.item_id,[]),t.get(n.item_id).push(n);return t}export{e as n,t};
