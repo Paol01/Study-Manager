@@ -15,6 +15,7 @@ export const KINDS = {
   quesiti: 'Quesiti',
   domande: 'Domande di teoria',
   simulazione: 'Simulazione',
+  correzione: 'Correzione',
   ripasso: 'Ripasso',
   finale: 'Ripasso finale',
 }
@@ -23,6 +24,7 @@ const MISSING = [1, 0.5, 0.2, 0]
 const DIFFICULTY_FACTOR = { 1: 0.75, 2: 1, 3: 1.35 }
 const MINUTES_PER_1000 = { teoria: 120, esercizi: 45, codice: 60, quesiti: 30, domande: 30 }
 const SIMULATION_MINUTES = 180
+const CORRECTION_MINUTES = 45
 const STUDY_STRETCH = 90 // si studia al massimo un'ora e mezza di fila
 const BREAK = 15
 const MIN_PIECE = 15
@@ -43,6 +45,10 @@ const FAR_SHARE = 0.3
 const FAR_MIN = 30
 const SHARE_STEP = 5
 const RETAKE_SIMULATIONS = 2
+// Extra per arrivare al 100%: un pezzo dura al massimo un tratto di studio; le simulazioni che non
+// trovano posto nel piano si propongono solo negli ultimi giorni utili
+const EXTRA_MIN = 5
+const EXTRA_SIMULATION_DAYS = 10
 // Giorni prima dell'esame in cui cadono le simulazioni, dalla più vicina
 const SIMULATION_DAYS = [2, 3, 5, 7, 8, 10, 12, 14]
 
@@ -135,7 +141,8 @@ export function minutesLeft(note) {
 
 // Modifica da salvare quando si segna fatta (o si annulla) una voce del piano
 export function progressPatch(note, item, day, done) {
-  if (item.type === 'ripasso') {
+  // Di una simulazione reviews_done dice se è già stata corretta
+  if (item.type === 'ripasso' || item.type === 'correzione') {
     return { reviews_done: Math.max(0, note.reviews_done + (done ? 1 : -1)) }
   }
   const minutes = Math.max(0, note.minutes_done + (done ? 1 : -1) * (item.end - item.start))
@@ -163,7 +170,8 @@ export function retakePatches(notes) {
   return [
     { ids: ids(theory), patch: { ...RESET, level: 2, reviews_done: REVIEW_AFTER_DAYS.length } },
     { ids: ids(practice.filter((n) => n.level === 0)), patch: { ...RESET, level: 1 } },
-    { ids: ids([...practice.filter((n) => n.level > 0), ...simulations]), patch: RESET },
+    { ids: ids(practice.filter((n) => n.level > 0)), patch: RESET },
+    { ids: ids(simulations), patch: { ...RESET, reviews_done: 0 } },
   ].filter((p) => p.ids.length)
 }
 
@@ -239,6 +247,18 @@ function placeSimulation(blocks) {
   }
 }
 
+// Riserva il tempo per correggere una simulazione nel primo blocco con abbastanza posto:
+// day.fixed riceve la voce e il blocco si accorcia. false se quel giorno non ci sta.
+function placeCorrection(day, sim) {
+  const last = Math.max(0, ...day.fixed.filter((f) => f.note_ids.includes(sim.id)).map((f) => f.end))
+  const block = day.blocks.find((b) => b.start >= last && b.end - b.start >= CORRECTION_MINUTES)
+  if (!block) return false
+  const end = block.start + CORRECTION_MINUTES
+  day.fixed.push({ type: 'correzione', subject_id: sim.subject_id, note_ids: [sim.id], start: block.start, end })
+  day.blocks = day.blocks.map((b) => (b === block ? { start: end, end: b.end } : b))
+  return true
+}
+
 // Struttura dei giorni: tratti liberi, simulazioni e ripassi finali già al loro posto
 function buildDays({ notes, exams, blocksOn, from, fromMinutes }) {
   const last = exams.at(-1).date
@@ -259,7 +279,13 @@ function buildDays({ notes, exams, blocksOn, from, fromMinutes }) {
     eve.blocks = []
   }
   const unplaced = []
+  const correct = (sim, since, date) =>
+    [...days.values()].some((d) => d.day >= since && d.day < shiftISO(date, -1) && placeCorrection(d, sim))
   exams.forEach(({ subjectId, date }) => {
+    // Simulazioni già fatte e non ancora corrette
+    notes
+      .filter((n) => n.kind === 'simulazione' && n.subject_id === subjectId && n.finished_on && !n.reviews_done)
+      .forEach((n) => correct(n, from, date))
     const sims = notes.filter((n) => n.kind === 'simulazione' && n.subject_id === subjectId && minutesLeft(n) > 0)
     const free = SIMULATION_DAYS.map((d) => days.get(shiftISO(date, -d))).filter(
       (d) => d && !taken.has(d.day) && placeSimulation(d.blocks)
@@ -273,6 +299,7 @@ function buildDays({ notes, exams, blocksOn, from, fromMinutes }) {
       d.blocks = rest
       d.fixed.push({ ...slot, type: 'simulazione', subject_id: subjectId, note_ids: [sim.id] })
       taken.add(d.day)
+      correct(sim, d.day, date)
     })
   })
   for (const d of days.values()) d.slots = d.blocks.flatMap(stretches)
@@ -557,3 +584,67 @@ export function afterItems(notes, items, day) {
   }
   return [...byId.values()]
 }
+
+// Lavoro in più per arrivare al 100%: quello che il piano lascia fuori (esercizi, teoria e
+// simulazioni), diviso fra i giorni di studio di ogni esame. days: [{ day, items }] con le voci
+// ancora da fare. Un esercizio si propone quando il piano ne ha finito la sua parte e la teoria del
+// capitolo è stata studiata. Restituisce una Map giorno → voci: contano come durata, senza orario
+// (start è sempre 0).
+export function extraPlan({ notes, exams, days, blocksOn }) {
+  const planned = new Map()
+  for (const { day, items } of days) {
+    for (const item of items.filter((i) => i.type !== 'ripasso' && i.type !== 'correzione')) {
+      for (const id of item.note_ids) {
+        planned.set(id, { minutes: (planned.get(id)?.minutes || 0) + item.end - item.start, last: day })
+      }
+    }
+  }
+  const examDays = new Set(exams.map((e) => e.date))
+  const out = new Map()
+  for (const { subjectId, date } of exams) {
+    const window = days.filter(
+      (d) => d.day < shiftISO(date, -1) && !examDays.has(d.day) && blocksOn(d.day).some((b) => b.is_study)
+    )
+    const own = notes.filter((n) => n.subject_id === subjectId)
+    const tasks = own
+      .map((note) => ({
+        note,
+        left: minutesLeft(note) - (planned.get(note.id)?.minutes || 0),
+        last: planned.get(note.id)?.last || '',
+      }))
+      .filter((t) => t.left >= EXTRA_MIN)
+      // Prima i capitoli finiti da più tempo, e fra questi la teoria e gli esercizi
+      .sort((a, b) => rank(a.note) - rank(b.note) || a.last.localeCompare(b.last))
+    const theoryDone = new Map(
+      own
+        .filter((n) => n.kind === 'teoria')
+        .map((n) => [n, tasks.some((t) => t.note === n) ? '9999' : planned.get(n.id)?.last || ''])
+    )
+    window.forEach(({ day }, i) => {
+      const isReady = ({ note, left, last }) => {
+        if (left < EXTRA_MIN || last > day) return false
+        if (note.kind === 'teoria') return true
+        if (note.kind === 'simulazione') return window.length - i <= EXTRA_SIMULATION_DAYS
+        return ![...theoryDone].some(([t, done]) => t.chapter === note.chapter && done >= day)
+      }
+      let quota = sum(tasks, (t) => t.left) / (window.length - i)
+      while (quota >= EXTRA_MIN) {
+        const task = tasks.find(isReady)
+        if (!task) break
+        const { note, left } = task
+        let minutes = note.kind === 'simulazione' ? left : Math.min(left, STUDY_STRETCH, Math.max(MIN_PIECE, round5(quota)))
+        if (left - minutes < MIN_PIECE) minutes = left
+        const from = noteMinutes(note) - left
+        const topics = topicsBetween(sectionSpans(note.sections, noteMinutes(note)), from, from + minutes)
+        const item = { type: note.kind, subject_id: subjectId, note_ids: [note.id], start: 0, end: minutes, topics }
+        out.set(day, [...(out.get(day) || []), item])
+        task.left -= minutes
+        quota -= minutes
+        if (task.left < EXTRA_MIN && theoryDone.has(note)) theoryDone.set(note, day)
+      }
+    })
+  }
+  return out
+}
+
+const rank = (note) => (note.kind === 'teoria' ? 0 : note.kind === 'simulazione' ? 2 : 1)

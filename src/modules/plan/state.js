@@ -7,7 +7,7 @@ import {
   updatePlanNotes,
 } from '../../services/database.js'
 import { shiftISO, todayISO } from '../../utils/daily.js'
-import { afterItems, buildPlan, planExams, planWithMoreTime, progressPatch, weakPatches } from '../../utils/plan.js'
+import { afterItems, buildPlan, extraPlan, planExams, planWithMoreTime, progressPatch, weakPatches } from '../../utils/plan.js'
 import { itemsToMark, levelFromProgram, levelPatch, programLinks } from '../../utils/plan-program.js'
 
 // Stato del piano e salvataggi: li usano la pagina Piano e il riquadro della Home
@@ -36,9 +36,11 @@ export async function openPlan({ items, programNotes, planDay, ...data }) {
   if (!state.planDay) {
     // Una bozza può essere già stata seguita dal widget: si tiene la giornata intera
     const planned = todayItems(state, [], planDay?.items.length ? 0 : nowMinutes())
-    if (planned.length) state.planDay = await fixPlanDay(state.today, planned)
+    if (planned.length) state.planDay = await fixPlanDay(state.today, planned, null)
   }
   computeRest(state)
+  // Gli extra di oggi si fissano come il piano; null = mai calcolati per questo giorno
+  if (state.planDay && !state.planDay.extras) await fixExtras(state, [])
   return state
 }
 
@@ -75,8 +77,32 @@ function todayItems(state, done, from) {
 // Rifà il piano di oggi da adesso, tenendo le voci già fatte
 export async function recomputeToday(state) {
   const next = todayItems(state, (state.planDay?.items || []).filter((i) => i.done), nowMinutes())
-  if (state.planDay) state.planDay = await updatePlanDay(state.planDay.id, next)
-  else if (next.length) state.planDay = await fixPlanDay(state.today, next)
+  const done = (state.planDay?.extras || []).filter((i) => i.done)
+  if (state.planDay) state.planDay = await updatePlanDay(state.planDay.id, { items: next })
+  else if (next.length) state.planDay = await fixPlanDay(state.today, next, null)
+  computeRest(state)
+  if (state.planDay) await fixExtras(state, done)
+}
+
+// Calcola e salva gli extra di oggi, tenendo quelli già fatti
+async function fixExtras(state, done) {
+  const open = extrasByDay(state, done).get(state.today) || []
+  const extras = [...done, ...open.map((i) => ({ ...i, id: crypto.randomUUID(), done: false }))]
+  state.planDay = await updatePlanDay(state.planDay.id, { extras })
+  state.extras = extrasByDay(state, extras)
+}
+
+// Extra di ogni giorno: today sono quelli già fissati per oggi, che gli altri giorni non ripetono
+function extrasByDay(state, today) {
+  const open = (state.planDay?.items || []).filter((i) => !i.done)
+  const fixed = today.filter((i) => !i.done)
+  const days = [{ day: state.today, items: [...open, ...fixed] }, ...state.rest.days]
+  return extraPlan({
+    notes: state.notes,
+    exams: planExams(state.exams, state.today),
+    days,
+    blocksOn: state.schedule.blocksOn,
+  })
 }
 
 export function computeRest(state) {
@@ -90,6 +116,7 @@ export function computeRest(state) {
   state.rest = buildPlan(options)
   // Se non entra tutto, dice quanto servirebbe studiare in più
   state.moreTime = state.rest.share < 100 ? EXTRA_MINUTES.map((m) => planWithMoreTime(options, m)) : []
+  state.extras = extrasByDay(state, state.planDay?.extras || [])
   saveDrafts(state)
 }
 
@@ -109,7 +136,9 @@ function saveDrafts(state) {
 // Segna fatta (o annulla) una voce di oggi. Una nota di teoria finita segna come studiati anche i
 // suoi argomenti nel Programma: item.program ricorda com'erano, per poterlo annullare.
 export async function setItemDone(state, id, done) {
-  const item = state.planDay.items.find((i) => i.id === id)
+  const field = state.planDay.items.some((i) => i.id === id) ? 'items' : 'extras'
+  const list = state.planDay[field] || []
+  const item = list.find((i) => i.id === id)
   if (!item || item.done === done) return
   const patches = state.notes
     .filter((n) => item.note_ids.includes(n.id))
@@ -127,7 +156,7 @@ export async function setItemDone(state, id, done) {
   if (done && changes.length) {
     next.program = changes.map(([t]) => ({ id: t.id, status: t.status, completion_pct: t.completion_pct }))
   }
-  state.planDay = await updatePlanDay(state.planDay.id, state.planDay.items.map((i) => (i === item ? next : i)))
+  state.planDay = await updatePlanDay(state.planDay.id, { [field]: list.map((i) => (i === item ? next : i)) })
   for (const [note, patch] of patches) Object.assign(note, await updatePlanNote(note.id, patch))
   if (!changes.length) return
   for (const [topic, patch] of changes) {

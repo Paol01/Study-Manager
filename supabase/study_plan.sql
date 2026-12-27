@@ -67,3 +67,6 @@ alter table public.plan_notes add column if not exists result jsonb;
 -- Bozza dei giorni successivi, riscritta a ogni calcolo: la leggono i widget. Quando si apre il
 -- sito il piano del giorno si fissa e draft diventa false.
 alter table public.plan_days add column if not exists draft boolean not null default false;
+-- Extra di oggi per arrivare al 100%: voci come items, con start = 0 e end = durata, perché non
+-- hanno un orario. null = non ancora calcolati. I widget non li leggono.
+alter table public.plan_days add column if not exists extras jsonb;
