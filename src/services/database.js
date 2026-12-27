@@ -958,6 +958,19 @@ export async function getPlanDay(day) {
   return rows[0] || null
 }
 
+// Piani dei giorni passati da `from` a prima di `until`: servono i minuti veri delle voci fatte
+export async function listPlanDays(from, until) {
+  return check(
+    await supabase
+      .from('plan_days')
+      .select('day,items,extras')
+      .eq('draft', false)
+      .gte('day', from)
+      .lt('day', until)
+      .order('day')
+  )
+}
+
 // Fissa il piano di oggi, al posto di un'eventuale bozza. Se un altro dispositivo l'ha già
 // fissato vale il suo.
 export async function fixPlanDay(day, items, extras) {

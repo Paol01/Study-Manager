@@ -1,6 +1,6 @@
 import { DOW_SHORT, shiftISO, todayISO } from '../../utils/daily.js'
 import { MESI } from '../../utils/dates.js'
-import { monthMondays } from '../../utils/timetable.js'
+import { isHoliday, monthMondays } from '../../utils/timetable.js'
 import { formatHours, formatWeekRange } from './format.js'
 import { assign, modelOptions } from './weeks.js'
 
@@ -12,7 +12,8 @@ function weekRowHTML(state, monday, month) {
   let total = 0
   const cells = DOW_SHORT.map((label, i) => {
     const iso = shiftISO(monday, i)
-    const minutes = schedule.studyMinutesOn(iso)
+    const holiday = isHoliday(state.periods, iso)
+    const minutes = holiday ? 0 : schedule.studyMinutesOn(iso)
     const custom = schedule.customDay(iso)
     const others = schedule.blocksOn(iso).filter((b) => !b.is_study).length
     total += minutes
@@ -20,9 +21,9 @@ function weekRowHTML(state, monday, month) {
     if (iso === today) cls.push('today')
     if (iso.slice(0, 7) !== month) cls.push('is-out')
     if (custom) cls.push('is-custom')
-    return `<span class="${cls.join(' ')}" title="${label} ${Number(iso.slice(8))}${custom ? ', diverso dal modello' : ''}${others ? `, ${others} ${others === 1 ? 'impegno' : 'impegni'}` : ''}">
+    return `<span class="${cls.join(' ')}" title="${label} ${Number(iso.slice(8))}${holiday ? ', vacanza' : ''}${custom ? ', diverso dal modello' : ''}${others ? `, ${others} ${others === 1 ? 'impegno' : 'impegni'}` : ''}">
       <small>${Number(iso.slice(8))}</small>
-      <b>${minutes ? formatHours(minutes) : '–'}</b>
+      <b>${holiday ? 'vac.' : minutes ? formatHours(minutes) : '–'}</b>
     </span>`
   }).join('')
   const weekId = schedule.weekIdOn(monday)

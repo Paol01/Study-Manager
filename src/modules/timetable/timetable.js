@@ -3,6 +3,7 @@ import {
   getOrCreateSemester,
   listSubjects,
   listAllTimetableBlocks,
+  listCalendarEvents,
   listTimetableWeeks,
   listTimetablePlan,
   listTimetableDays,
@@ -11,7 +12,7 @@ import {
 import { todayISO } from '../../utils/daily.js'
 import { esc } from '../../utils/html.js'
 import { nextExamBySubject } from '../../utils/reviews.js'
-import { buildSchedule, guessIsStudy, mondayOf, weekStudyMinutes } from '../../utils/timetable.js'
+import { buildSchedule, guessIsStudy, isHoliday, mondayOf, weekStudyMinutes } from '../../utils/timetable.js'
 import { canEdit, canMoveTo, createBlocks, customDayOf, dateOf, removeBlock, saveBlock } from './actions.js'
 import { bindWeekBar, renderKindNoticeHTML, renderToolsHTML, renderWeekBarHTML } from './weeks.js'
 import { bindMonth, renderMonthHTML } from './month.js'
@@ -178,13 +179,14 @@ export async function renderTimetable(root) {
     const semester = await getOrCreateSemester(year.id)
     status.textContent = `${semester.name} · Anno accademico ${year.label}`
 
-    const [subjects, blocks, weeks, plan, days, exams] = await Promise.all([
+    const [subjects, blocks, weeks, plan, days, exams, periods] = await Promise.all([
       listSubjects(semester.id),
       listAllTimetableBlocks(),
       listTimetableWeeks(),
       listTimetablePlan(),
       listTimetableDays(),
       listExams(),
+      listCalendarEvents(),
     ])
     if (!body.isConnected) return
 
@@ -195,6 +197,8 @@ export async function renderTimetable(root) {
       weeks,
       plan,
       days,
+      // L'Orario mostra i blocchi anche in vacanza, per poterli modificare: le ore però non contano
+      periods,
       schedule: null,
       tab: 'week',
       monday: mondayOf(todayISO()),
@@ -294,6 +298,7 @@ export async function renderTimetable(root) {
 
 // Ore di studio sotto il nome del giorno: un blocco del tipo sbagliato si nota subito
 function studyLabel(state, dow) {
+  if (isHoliday(state.periods, dateOf(state, dow))) return 'vacanza'
   const minutes = state.schedule.studyMinutesOn(dateOf(state, dow))
   return minutes ? `${formatHours(minutes)}<i> studio</i>` : '–'
 }
@@ -581,9 +586,10 @@ function updateStats(body, state) {
   const other = blocks
     .filter((b) => !b.is_study)
     .reduce((sum, b) => sum + b.end_minutes - b.start_minutes, 0)
-  const studyDays = new Set(blocks.filter((b) => b.is_study).map((b) => b.day_of_week)).size
+  const study = blocks.filter((b) => b.is_study && !isHoliday(state.periods, dateOf(state, b.day_of_week)))
+  const studyDays = new Set(study.map((b) => b.day_of_week)).size
   stats.innerHTML = `
-    <span><strong>${formatHours(weekStudyMinutes(blocks))}</strong> di studio</span>
+    <span><strong>${formatHours(weekStudyMinutes(study))}</strong> di studio</span>
     <span><strong>${formatHours(other)}</strong> di lezioni e impegni</span>
     <span><strong>${7 - studyDays}</strong> ${7 - studyDays === 1 ? 'giorno' : 'giorni'} senza studio</span>
   `

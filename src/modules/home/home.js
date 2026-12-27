@@ -151,7 +151,16 @@ export async function renderHome(root, session) {
   }
 
   if (!(await loadAll(root, state))) return
-  await renderPlanCard(root.querySelector('#home-plan'), state)
+  await drawPlan(root, state)
+}
+
+// Un caricamento alla volta: aprire il piano può salvare quello di oggi
+function drawPlan(root, state) {
+  state.planQueue = (state.planQueue || Promise.resolve()).then(() => {
+    const el = root.querySelector('#home-plan')
+    return el && renderPlanCard(el, state)
+  })
+  return state.planQueue
 }
 
 // true quando gli esami e l'Orario, da cui dipende il piano, sono caricati
@@ -212,7 +221,7 @@ async function loadAll(root, state) {
   state.reviews = reviews
   state.annotations = annotations
   state.events = events.map(parsePeriod)
-  state.schedule = buildSchedule({ blocks: timetable, plan: timetablePlan, days: timetableDays })
+  state.schedule = buildSchedule({ blocks: timetable, plan: timetablePlan, days: timetableDays, events: state.events })
   state.dailyActivities = dailyActivities
   state.dailyLogs = dailyLogs
   state.dailyLogMap = buildLogMap(dailyLogs)
@@ -243,7 +252,8 @@ async function loadAll(root, state) {
         try {
           return await action()
         } finally {
-          await loadAll(root, state)
+          // Una vacanza cambia anche il Piano
+          if (await loadAll(root, state)) drawPlan(root, state)
         }
       },
     })
@@ -312,10 +322,7 @@ function getDayMeta(iso, state) {
   const reviews = state.reviews.filter((r) => r.due_date === iso)
   const tasks = state.tasks.filter((t) => t.due_date === iso)
   const annotations = state.annotations.filter((a) => a.note_date === iso)
-  // In vacanza spariscono le lezioni, non lo studio e gli altri impegni messi nell'Orario
-  const lessons = state.schedule
-    .blocksOn(iso)
-    .filter((b) => !holidays.length || !b.subject_id || b.is_study)
+  const lessons = state.schedule.blocksOn(iso)
   const dailyActivities = state.dailyActivities.filter(
     (a) => isActivityScheduledOn(a, iso) || isLogDone(state.dailyLogMap, a.id, iso)
   )

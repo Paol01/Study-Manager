@@ -35,6 +35,7 @@ export async function renderPlanCard(el, home) {
 function draw(el, state) {
   const items = state.planDay?.items || []
   const next = state.rest.days.find((d) => d.items.length)
+  el.hidden = true
   if (!items.length && !next) return
   const extras = (state.planDay?.extras || []).filter((i) => !i.done)
   el.hidden = false
@@ -49,7 +50,7 @@ function draw(el, state) {
     ${
       items.length
         ? `<ul class="home-plan-list">${items.map((i) => rowHTML(state, i)).join('')}</ul>`
-        : `<p class="muted home-ov-empty">Oggi non c’è niente nel piano. ${nextText(state, next)}</p>`
+        : `<p class="muted home-ov-empty">${state.schedule.isHoliday(state.today) ? 'Oggi è vacanza: lo studio passa agli altri giorni.' : 'Oggi non c’è niente nel piano.'} ${nextText(state, next)}</p>`
     }
     ${extras.length ? `<a class="home-plan-extra" href="#piano">In più per arrivare al 100%: ${formatHours(itemsMinutes(extras))}, se ti avanza tempo ›</a>` : ''}
   `

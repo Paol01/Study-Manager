@@ -1,6 +1,7 @@
 import {
   getPlanDay,
   listAllTimetableBlocks,
+  listCalendarEvents,
   listPlanNotes,
   listProgramNotes,
   listTimetableDays,
@@ -11,7 +12,7 @@ import { esc } from '../../utils/html.js'
 import { KINDS, planExams } from '../../utils/plan.js'
 import { buildSchedule } from '../../utils/timetable.js'
 import { clock, itemsMinutes, itemTitle } from '../plan/format.js'
-import { computeRest, openPlan, setItemDone } from '../plan/state.js'
+import { addRealMinutes, computeRest, openPlan, setItemDone } from '../plan/state.js'
 import { formatHours } from '../timetable/format.js'
 import { elapsedMs, stretchEnds } from './timer.js'
 
@@ -36,12 +37,13 @@ const TOLERANCE = 5
 export async function loadPlan({ exams, subjects, items }) {
   const today = todayISO()
   if (!planExams(exams, today).length) return null
-  const [notes, planDay, blocks, plan, days] = await Promise.all([
+  const [notes, planDay, blocks, plan, days, events] = await Promise.all([
     listPlanNotes(),
     getPlanDay(today),
     listAllTimetableBlocks(),
     listTimetablePlan(),
     listTimetableDays(),
+    listCalendarEvents(),
   ])
   if (!notes.length) return null
   const programNotes = await listProgramNotes([...new Set(notes.map((n) => n.subject_id))])
@@ -50,7 +52,7 @@ export async function loadPlan({ exams, subjects, items }) {
     notes,
     exams,
     subjects: new Map(subjects.map((s) => [s.id, s])),
-    schedule: buildSchedule({ blocks, plan, days }),
+    schedule: buildSchedule({ blocks, plan, days, events }),
     items,
     programNotes,
     planDay,
@@ -196,11 +198,14 @@ export function planSummaryHTML(active, plan) {
           )
           .join('')}
       </div>
+      <small class="muted">I minuti di questa sessione regolano le durate delle prossime voci.</small>
     </div>`
 }
 
-export async function markPlanItems(plan, itemIds) {
-  if (!plan || !itemIds.length) return
+// Segna fatte le voci scelte nel riepilogo e ci scrive i minuti veri della sessione
+export async function markPlanItems(plan, active, itemIds, minutes) {
+  if (!plan || active.plan?.day !== plan.today) return
   for (const id of itemIds) await setItemDone(plan, id, true)
-  computeRest(plan)
+  await addRealMinutes(plan, active.plan.stretches.map((s) => s.id), minutes)
+  if (itemIds.length) computeRest(plan)
 }
