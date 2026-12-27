@@ -8,6 +8,7 @@ import { classifyPdf, pdfChanges } from './course-pdf.js'
 import { pageText, readExam, weightChanges } from './exam-weights.js'
 import { countCards, openCards } from './flashcards.js'
 import { classify, noteTitle, planChanges, readNote, subjectOfFolder } from './plan-notes.js'
+import { newSubjectFolders } from './subject-folders.js'
 
 const SUPABASE_URL = 'https://brqlquwxasnpxfpwvjeu.supabase.co'
 // Chiave pubblica (la stessa del sito): i dati sono protetti dalle policy RLS e dal login.
@@ -83,7 +84,7 @@ function sleep(ms) {
 
 export default class StudyManagerPlugin extends Plugin {
   async onload() {
-    this.data = Object.assign({ autoPlan: true, autoLink: true, autoLinked: [], autoPdfs: [], planFolders: {} }, await this.loadData())
+    this.data = Object.assign({ autoPlan: true, autoLink: true, autoLinked: [], autoPdfs: [], autoFolders: true, foldersMade: [], foldersStarted: [], planFolders: {} }, await this.loadData())
     this.items = []
     this.subjects = new Map()
     this.recentFolderRenames = []
@@ -250,11 +251,12 @@ export default class StudyManagerPlugin extends Plugin {
     try {
       if (!(manual ? await this.requireLogin() : await this.isLoggedIn())) return
       const [subjects, rows, files] = await Promise.all([
-        this.db.from('subjects').select('id,name'),
+        this.db.from('subjects').select('id,name').order('created_at'),
         this.loadRows('plan_notes', PLAN_COLUMNS),
         this.readPlanFiles(),
       ])
       if (subjects.error) throw subjects.error
+      if (this.data.autoFolders) await this.makeSubjectFolders(subjects.data, rows)
       const changes = planChanges({ files, rows, subjects: subjects.data, folders: this.data.planFolders })
       await this.savePlanChanges(changes)
       const names = new Map(subjects.data.map((s) => [s.id, s.name]))
@@ -279,6 +281,35 @@ export default class StudyManagerPlugin extends Plugin {
       else console.warn('Study Manager: aggiornamento del Piano non riuscito', e)
     } finally {
       this.planSyncing = false
+    }
+  }
+
+  // Prepara le cartelle delle materie aggiunte sul sito. Crea soltanto: non sposta e non riscrive niente
+  async makeSubjectFolders(subjects, rows) {
+    if (!Platform.isDesktopApp) return
+    const { vault } = this.app
+    const roots = vault
+      .getRoot()
+      .children.filter((f) => f instanceof TFolder && !/^[_.]/.test(f.name))
+      .map((f) => ({ name: f.name, children: f.children.filter((c) => c instanceof TFolder).map((c) => c.name) }))
+    const { planFolders, foldersMade, foldersStarted } = this.data
+    const found = newSubjectFolders({ roots, subjects, rows, folders: planFolders, made: foldersMade, started: foldersStarted })
+    for (const { id, name, folder, folders, index } of found) {
+      planFolders[folder] = id
+      if (!foldersStarted.includes(id)) foldersStarted.push(id)
+      await this.saveData(this.data)
+      try {
+        for (const path of folders) if (!(await vault.adapter.exists(path))) await vault.createFolder(path)
+        if (!(await vault.adapter.exists(index.path))) await vault.create(index.path, index.text)
+      } catch (e) {
+        // Il Piano si aggiorna lo stesso; le cartelle mancanti si creano la prossima volta
+        console.warn(`Study Manager: cartelle di ${name} non create`, e)
+        new Notice(`Study Manager: non riesco a creare le cartelle di ${name} (${e.message})`)
+        continue
+      }
+      foldersMade.push(id)
+      await this.saveData(this.data)
+      new Notice(`Study Manager: ho preparato le cartelle di ${name} in «${folder}».`, 10000)
     }
   }
 
@@ -698,6 +729,13 @@ export default class StudyManagerPlugin extends Plugin {
 
     // Registra subito prima di ogni await per bloccare gli eventi dei singoli file figli
     this.recentFolderRenames.push({ oldPrefix, newPrefix, expiresAt: Date.now() + FOLDER_RENAME_TTL_MS })
+    // La cartella di una materia resta della sua materia anche con un altro nome
+    const { planFolders } = this.data
+    if (planFolders[oldPath]) {
+      planFolders[folder.path] = planFolders[oldPath]
+      delete planFolders[oldPath]
+      await this.saveData(this.data)
+    }
     if (!(await this.isLoggedIn())) return
 
     const pattern = `${escapeLike(oldPrefix)}%`
@@ -1212,6 +1250,15 @@ class StudyManagerSettingTab extends PluginSettingTab {
             this.plugin.data.autoPlan = value
             await this.plugin.saveData(this.plugin.data)
             this.plugin.schedulePlanSync(PLAN_QUIET_MS)
+          })
+        )
+      new Setting(containerEl)
+        .setName('Prepara le cartelle delle materie nuove')
+        .setDesc('Una materia aggiunta sul sito riceve la sua cartella con le sottocartelle per note e materiale. Quelle già organizzate non cambiano. Solo su PC.')
+        .addToggle((t) =>
+          t.setValue(this.plugin.data.autoFolders).onChange(async (value) => {
+            this.plugin.data.autoFolders = value
+            await this.plugin.saveData(this.plugin.data)
           })
         )
       new Setting(containerEl)
