@@ -36,12 +36,17 @@ const MIN_PIECE = 15
 const ROUNDING = 3
 // La pausa si sposta fino a questi minuti per cadere alla fine di un argomento, invece di spezzarlo
 const BREAK_SHIFT = 15
-// Ripasso di un argomento finito: le sue flashcard, dopo questi giorni. La prima volta sono tutte nuove
-// e ci vuole il doppio; senza flashcard si rilegge la nota
-const REVIEW_AFTER_DAYS = [2, 7, 18]
+// Ripassi di un argomento finito: le sue flashcard subito dopo lo studio (0) e dopo questi giorni. Subito
+// se ne fa una parte, la volta dopo ci sono ancora molte carte nuove. Senza flashcard si rilegge la nota,
+// a partire dal secondo giorno.
+const REVIEW_AFTER_DAYS = [0, 2, 7, 18]
 const REVIEW_MINUTES = 10
-const FIRST_REVIEW = { perCard: 0.5, max: 20 }
-const NEXT_REVIEWS = { perCard: 0.25, max: 10 }
+const REVIEW_TIMES = [
+  { perCard: 0.5, max: 10 },
+  { perCard: 0.4, max: 15 },
+  { perCard: 0.25, max: 10 },
+  { perCard: 0.25, max: 10 },
+]
 const REVIEW_MIN = 5
 // Come va un ripasso: Male torna domani, Così così fra tre giorni, Bene al prossimo della serie
 export const REVIEW_RATINGS = { male: 'Male', cosi: 'Così così', bene: 'Bene' }
@@ -208,32 +213,32 @@ export function progressPatch(note, item, day, done) {
   }
 }
 
-// Quanti ripassi ha ogni argomento
-export const REVIEW_COUNT = REVIEW_AFTER_DAYS.length
+// A che ripasso è arrivato un argomento: senza flashcard si salta quello subito dopo lo studio
+const reviewStep = ({ cards, reviews_done }) => (cards ? reviews_done : Math.max(1, reviews_done))
 
 // Giorno del prossimo ripasso di un argomento finito, o null se non ne ha più
 export function nextReview(note) {
-  if (!note.finished_on || note.reviews_done >= REVIEW_AFTER_DAYS.length) return null
-  return note.review_on || shiftISO(note.finished_on, REVIEW_AFTER_DAYS[note.reviews_done])
+  if (!note.finished_on || !reviewsLeft(note)) return null
+  return note.review_on || shiftISO(note.finished_on, REVIEW_AFTER_DAYS[reviewStep(note)])
 }
 
-export const reviewsLeft = (note) => Math.max(0, REVIEW_AFTER_DAYS.length - note.reviews_done)
+export const reviewsLeft = (note) => Math.max(0, REVIEW_AFTER_DAYS.length - reviewStep(note))
 
 // Modifica da salvare dopo un ripasso fatto il giorno `day` e andato come dice `rating`
 export function reviewPatch(note, day, rating = 'bene') {
-  const { reviews_done: n } = note
-  if (rating !== 'bene') return { reviews_done: n, review_on: shiftISO(day, AGAIN_AFTER_DAYS[rating]) }
+  const n = reviewStep(note)
+  if (rating !== 'bene') return { reviews_done: note.reviews_done, review_on: shiftISO(day, AGAIN_AFTER_DAYS[rating]) }
   const gap = REVIEW_AFTER_DAYS[n + 1] - REVIEW_AFTER_DAYS[n]
   return { reviews_done: n + 1, review_on: gap ? shiftISO(day, gap) : null }
 }
 
-function reviewMinutes({ cards, reviews_done: n }) {
+function reviewMinutes({ cards, reviews_done }) {
   if (!cards) return REVIEW_MINUTES
-  const { perCard, max } = n ? NEXT_REVIEWS : FIRST_REVIEW
+  const { perCard, max } = REVIEW_TIMES[reviews_done]
   return Math.min(max, Math.max(REVIEW_MIN, round5(cards * perCard)))
 }
 
-const allReviewMinutes = (work) => sum(REVIEW_AFTER_DAYS, (_, i) => reviewMinutes({ ...work, reviews_done: i }))
+const allReviewMinutes = ({ cards }) => sum(REVIEW_TIMES, (_, i) => (cards || i ? reviewMinutes({ cards, reviews_done: i }) : 0))
 
 const RESET = { minutes_done: 0, finished_on: null, review_on: null }
 const isPractice = (n) => !['teoria', 'simulazione'].includes(n.kind)
@@ -601,7 +606,25 @@ function attempt({ frame, notes, exams, simulationDays }, { shares, othersShare 
       return null
     }
 
+    // Flashcard di un argomento appena finito: subito dopo, o all'inizio del prossimo tratto. Se oggi non
+    // c'è più posto restano fra i ripassi di domani.
+    const justFinished = []
+    const placeCards = (slot) => {
+      while (justFinished.length) {
+        const [work] = justFinished
+        const minutes = reviewMinutes(work)
+        if (slot.end - slot.start < minutes) return
+        justFinished.shift()
+        items.push({ type: 'ripasso', fresh: true, subject_id: work.subject_id, note_ids: [work.id], start: slot.start, end: slot.start + minutes })
+        slot.start += minutes
+        if (main.includes(work)) forMain -= minutes
+        else forOthers -= minutes
+        Object.assign(work, reviewPatch(work, d.day), { reviewedOn: d.day })
+      }
+    }
+
     for (const [i, slot] of slots.entries()) {
+      placeCards(slot)
       while (slot.end - slot.start >= MIN_PIECE) {
         const othersTurn = slot.start >= othersFrom && forOthers >= MIN_PIECE
         let work = forMain >= MIN_PIECE && !othersTurn ? next(main, theoryDone < theoryLimit) : null
@@ -647,7 +670,11 @@ function attempt({ frame, notes, exams, simulationDays }, { shares, othersShare 
         }
         if (work.left <= 0) {
           work.doneOn = d.day
-          if (work.theory) work.finished_on = d.day
+          if (work.theory) {
+            work.finished_on = d.day
+            if (work.cards && !work.reviews_done) justFinished.push(work)
+            placeCards(slot)
+          }
           // Finito un argomento a ridosso della pausa, la pausa si anticipa
           const left = slot.end - slot.start
           if (left > 0 && left <= BREAK_SHIFT && moveBreak(slots, i, -left)) break

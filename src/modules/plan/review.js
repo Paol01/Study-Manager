@@ -33,7 +33,9 @@ export function reviewHTML(state, item) {
     return `${Math.min(limit, total)} carte a caso da ${from}. ${cardsLink(flashcardsUrl(notes, { limit, mix: true }), 'Apri le carte')}`
   }
   const withCards = notes.filter((n) => n.cards)
-  const link = withCards.length ? ` ${cardsLink(flashcardsUrl(withCards), 'Apri le carte')}` : ''
+  // Subito dopo lo studio solo una parte: le altre arrivano al primo ripasso
+  const limit = item.fresh ? (item.end - item.start) * CARDS_PER_MINUTE : 0
+  const link = withCards.length ? ` ${cardsLink(flashcardsUrl(withCards, { limit }), 'Apri le carte')}` : ''
   if (!item.id || !item.done || !item.before) return notes.map(noteLink).join(' · ') + link
   return `
     <ul class="pl-rates">${notes.map((n) => `<li><span>${noteLink(n)}</span>${ratingHTML(item, n)}</li>`).join('')}</ul>

@@ -2,8 +2,8 @@ import { listAllProgramItems, listAllSubjects, listExams, listReviews } from '..
 import { shiftISO } from '../../utils/daily.js'
 import { esc } from '../../utils/html.js'
 import { obsidianUrl } from '../../utils/obsidian.js'
-import { KINDS, nextReview, planExams, REVIEW_COUNT } from '../../utils/plan.js'
-import { clock, isOnManyNotes, itemsMinutes } from '../plan/format.js'
+import { nextReview, planExams, reviewsLeft } from '../../utils/plan.js'
+import { clock, isOnManyNotes, itemsMinutes, kindOf } from '../plan/format.js'
 import { bindRatings, reviewHTML } from '../plan/review.js'
 import { computeRest, setItemDone } from '../plan/state.js'
 import { loadPlan } from '../sessions/plan-link.js'
@@ -90,7 +90,7 @@ function todayHTML(plan, items) {
       ${
         items.length
           ? `<ul class="pl-acts">${items.map((i) => itemHTML(plan, i)).join('')}</ul>`
-          : `<p class="muted">Ogni argomento finito nel Piano torna qui dopo 2, 7 e 18 giorni.</p>`
+          : `<p class="muted">Ogni argomento finito nel Piano arriva qui subito con le sue flashcard, poi dopo 2, 7 e 18 giorni.</p>`
       }
     </section>`
 }
@@ -98,7 +98,7 @@ function todayHTML(plan, items) {
 function itemHTML(plan, item) {
   return `
     <li class="pl-act${item.done ? ' is-done' : ''}" style="${colorOf(plan, item.subject_id)}">
-      <h3>${KINDS[item.type]}</h3>
+      <h3>${kindOf(item)}</h3>
       <p class="pl-meta">${esc(subjectOf(plan, item.subject_id).name)} · ${formatHours(itemsMinutes([item]))}</p>
       <ul class="pl-rows">
         <li class="pl-row${item.done ? ' is-done' : ''}">
@@ -112,7 +112,7 @@ function itemHTML(plan, item) {
 // Ripassi dei prossimi giorni, come li prevede il Piano
 function nextHTML(plan) {
   const days = plan.rest.days
-    .map(({ day, items }) => ({ day, items: items.filter((i) => i.type === 'ripasso') }))
+    .map(({ day, items }) => ({ day, items: items.filter((i) => i.type === 'ripasso' && !i.fresh) }))
     .filter((d) => d.items.length)
   if (!days.length) return ''
   const row = ({ day, items }) => `
@@ -143,8 +143,9 @@ function topicsHTML(plan) {
   }))
   const text = (n) => {
     const next = nextReview(n)
-    if (!next) return `${REVIEW_COUNT} ripassi fatti`
-    return `${n.reviews_done} di ${REVIEW_COUNT} fatti, ${next <= plan.today ? 'da ripassare' : `poi il ${shortDate(next)}`}`
+    if (!next) return 'ripassi finiti'
+    const left = reviewsLeft(n)
+    return `${left === 1 ? 'ultimo ripasso' : `${left} ripassi, il prossimo`} ${next <= plan.today ? 'da fare adesso' : `il ${shortDate(next)}`}`
   }
   return `
     <section class="card rev-topics">

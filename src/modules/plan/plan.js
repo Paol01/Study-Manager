@@ -32,7 +32,7 @@ import {
 import { buildSchedule, mondayOf, mondaysUntil } from '../../utils/timetable.js'
 import { bindOutcomes, outcomeHTML, pendingOutcomes } from '../exams/outcome.js'
 import { formatHours, formatWeekRange } from '../timetable/format.js'
-import { clock, isOnManyNotes, itemsMinutes } from './format.js'
+import { clock, isOnManyNotes, itemsMinutes, kindOf } from './format.js'
 import { bindRatings, reviewHTML } from './review.js'
 import { bindResults, resultsHTML, resultsLine, resultText } from './results.js'
 import { computeRest, nowMinutes, openPlan, recomputeToday, reloadNotes, saveNote, setItemDone } from './state.js'
@@ -250,7 +250,7 @@ function topicsText(state, items) {
 }
 
 function activityTitle(state, item) {
-  if (isOnManyNotes(item)) return KINDS[item.type]
+  if (isOnManyNotes(item)) return kindOf(item)
   const [note] = itemNotes(state, item)
   return note ? noteLink(note) : 'Nota eliminata'
 }
