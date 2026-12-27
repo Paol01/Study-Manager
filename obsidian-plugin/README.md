@@ -31,6 +31,15 @@ Le regole stanno in `plan-notes.js`:
 
 Livello, difficoltà, minuti fatti e spunte «so già» non cambiano mai. Una nota già finita resta finita anche se si allunga. Se una nota sparisce dal vault resta nel piano finché non la si toglie dalla finestra del comando.
 
+## PDF del corso automatici
+
+I PDF in `<Materia>/Materiale del corso` arrivano da soli sul sito (`program_files`, regole in `course-pdf.js`) e si aprono in Obsidian, quindi solo sul PC:
+- **Lezioni**: i file nella cartella `Lezioni` o che si chiamano `Lezione N …`. Vanno sull'argomento «Lezione N» del Programma. Se il Programma non è diviso in lezioni conta il titolo. Finché l'argomento non c'è, il PDF sta nel Materiale d'esame e si sposta da solo quando compare.
+- **Gli altri** vanno nel Materiale d'esame, divisi per cartella o nome: esercizi, esami, domande di teoria, formulari e guide.
+- **Esclusi**: cartelle `Libri` e `Versione …`, raccolte `Lezioni …`, cheatsheet.
+
+I PDF già collegati, anche con un link OneDrive, non cambiano. **Controlla i collegamenti rotti** trova anche i PDF spariti dal vault.
+
 ## Collegamento automatico del Programma
 
 Insieme al Piano, e quando si torna su Obsidian dopo almeno dieci minuti, il plugin collega gli argomenti del Programma che non hanno una nota (né loro né il gruppo sopra) alla nota di teoria più adatta della stessa materia. Confronta il titolo dell'argomento con titolo, paragrafi e testo delle note e guarda anche gli argomenti vicini (`auto-link.js`).

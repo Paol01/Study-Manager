@@ -196,6 +196,13 @@ function placeNew(files, rows) {
   return placed
 }
 
+// Materia di una cartella principale: scelta a mano, già usata nel piano o con lo stesso nome
+export function subjectOfFolder(folder, { rows, subjects, folders = {} }) {
+  const known = rows.find((r) => r.vault_path.startsWith(`${folder}/`))
+  const id = folders[folder] || known?.subject_id || subjects.find((s) => normalizeName(s.name) === normalizeName(folder))?.id
+  return subjects.some((s) => s.id === id) ? id : null
+}
+
 // Differenze fra vault e piano.
 // files: [{ path, name, folder, group, kind, words, sections, links }], rows: righe di plan_notes,
 // subjects: [{ id, name }], folders: scelte fatte a mano { cartella: id materia }.
@@ -203,18 +210,13 @@ function placeNew(files, rows) {
 export function planChanges({ files, rows, subjects, folders = {} }) {
   const byPath = new Map(rows.map((r) => [r.vault_path, r]))
   const paths = new Set(files.map((f) => f.path))
-  const subjectOf = (folder) => {
-    const known = rows.find((r) => r.vault_path.startsWith(`${folder}/`))
-    const id = folders[folder] || known?.subject_id || subjects.find((s) => normalizeName(s.name) === normalizeName(folder))?.id
-    return subjects.some((s) => s.id === id) ? id : null
-  }
   let missing = rows.filter((r) => !paths.has(r.vault_path))
   const updates = []
   const fresh = new Map()
   const unknown = new Set()
 
   for (const file of files) {
-    const subjectId = subjectOf(file.folder)
+    const subjectId = subjectOfFolder(file.folder, { rows, subjects, folders })
     let row = byPath.get(file.path)
     const moved = {}
     if (!row) {

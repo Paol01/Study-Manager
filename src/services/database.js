@@ -758,14 +758,14 @@ function toPoint(row) {
   return { id: row.id, item_id: row.program_item_id, text: row.content, is_known: row.is_known }
 }
 
-// PDF del materiale (link OneDrive): accanto agli argomenti o nel Materiale d'esame.
+// PDF del materiale (link OneDrive o, se url è vuoto, file del vault): accanto agli argomenti o nel Materiale d'esame.
 // Solo le materie aperte, così il limite di 1000 righe per richiesta non si raggiunge.
 // Finché la tabella non esiste il Programma funziona come prima, senza PDF.
 export async function listProgramFiles(subjectIds) {
   if (!subjectIds.length) return []
   const { data, error } = await supabase
     .from('program_files')
-    .select('id,subject_id,program_item_id,title,url,category,position')
+    .select('id,subject_id,program_item_id,title,url,vault_path,category,position')
     .in('subject_id', subjectIds)
     .order('position')
     .order('title')

@@ -4,7 +4,8 @@
 import { Plugin, PluginSettingTab, Setting, Notice, FuzzySuggestModal, Modal, Platform, TFile, TFolder } from 'obsidian'
 import { createClient } from '@supabase/supabase-js'
 import { matchNotes, unlinkedItems } from './auto-link.js'
-import { classify, noteTitle, planChanges, readNote } from './plan-notes.js'
+import { classifyPdf, pdfChanges } from './course-pdf.js'
+import { classify, noteTitle, planChanges, readNote, subjectOfFolder } from './plan-notes.js'
 
 const SUPABASE_URL = 'https://brqlquwxasnpxfpwvjeu.supabase.co'
 // Chiave pubblica (la stessa del sito): i dati sono protetti dalle policy RLS e dal login.
@@ -75,7 +76,7 @@ function sleep(ms) {
 
 export default class StudyManagerPlugin extends Plugin {
   async onload() {
-    this.data = Object.assign({ auth: {}, autoPlan: true, autoLink: true, autoLinked: [], planFolders: {} }, await this.loadData())
+    this.data = Object.assign({ auth: {}, autoPlan: true, autoLink: true, autoLinked: [], autoPdfs: [], planFolders: {} }, await this.loadData())
     this.items = []
     this.subjects = new Map()
     this.recentFolderRenames = []
@@ -152,7 +153,7 @@ export default class StudyManagerPlugin extends Plugin {
     if (!Platform.isDesktopApp) return
     this.schedulePlanSync(PLAN_START_MS)
     const onChange = (file) => {
-      if (file instanceof TFile && classify(file.path)) this.schedulePlanSync(PLAN_QUIET_MS)
+      if (file instanceof TFile && (classify(file.path) || classifyPdf(file.path))) this.schedulePlanSync(PLAN_QUIET_MS)
     }
     for (const event of ['create', 'modify', 'rename']) this.registerEvent(this.app.vault.on(event, onChange))
     this.registerDomEvent(window, 'focus', () => {
@@ -210,7 +211,13 @@ export default class StudyManagerPlugin extends Plugin {
       const changes = planChanges({ files, rows, subjects: subjects.data, folders: this.data.planFolders })
       await this.savePlanChanges(changes)
       const names = new Map(subjects.data.map((s) => [s.id, s.name]))
-      if (this.data.autoLink) await this.linkProgram([...rows, ...changes.inserts], files, names)
+      if (this.data.autoLink) {
+        // Gli argomenti servono a tutti e due i collegamenti
+        const items = await this.loadRows('program_items', 'id,subject_id,parent_id,title,position,obsidian_path')
+        items.sort((a, b) => a.position - b.position)
+        await this.linkProgram(items, [...rows, ...changes.inserts], files, names)
+        await this.linkPdfs(items, { rows, subjects: subjects.data, folders: this.data.planFolders }, names)
+      }
       this.lastPlanSync = Date.now()
       if (manual) new PlanSyncModal(this, changes, names).open()
       else this.notifyPlanChanges(changes, names)
@@ -225,12 +232,8 @@ export default class StudyManagerPlugin extends Plugin {
 
   // Collega gli argomenti del Programma senza nota alla nota di teoria più adatta della loro materia.
   // I collegamenti già fatti non cambiano; quelli incerti restano da fare a mano.
-  async linkProgram(rows, files, names) {
-    const [items, programNotes] = await Promise.all([
-      this.loadRows('program_items', 'id,subject_id,parent_id,title,position,obsidian_path'),
-      this.loadRows('program_notes', 'id,program_item_id,kind'),
-    ])
-    items.sort((a, b) => a.position - b.position)
+  async linkProgram(items, rows, files, names) {
+    const programNotes = await this.loadRows('program_notes', 'id,program_item_id,kind')
     const linked = programNotes.filter((n) => n.kind === 'nota' && n.program_item_id)
     const open = unlinkedItems(items, linked, new Set(this.data.autoLinked))
     const byPath = new Map(files.map((f) => [f.path, f]))
@@ -264,6 +267,44 @@ export default class StudyManagerPlugin extends Plugin {
           10000
         )
       }
+    }
+  }
+
+  // Aggiunge al sito i PDF nuovi di «Materiale del corso»: le lezioni sul loro argomento, gli altri
+  // nel Materiale d'esame. Quelli già collegati, anche con un link OneDrive, non cambiano.
+  async linkPdfs(items, plan, names) {
+    const saved = await this.loadRows('program_files', 'id,subject_id,program_item_id,url,vault_path')
+    const bySubject = new Map()
+    for (const { path } of this.app.vault.getFiles()) {
+      const info = classifyPdf(path)
+      const subjectId = info && subjectOfFolder(info.folder, plan)
+      if (subjectId) bySubject.set(subjectId, [...(bySubject.get(subjectId) || []), { path, ...info }])
+    }
+    for (const [subjectId, files] of bySubject) {
+      const inSubject = (x) => x.subject_id === subjectId
+      const { inserts, moves } = pdfChanges({
+        subjectId,
+        files,
+        rows: saved.filter(inSubject),
+        items: items.filter(inSubject),
+        skip: new Set(this.data.autoPdfs),
+      })
+      if (inserts.length) {
+        const { error } = await this.db.from('program_files').insert(inserts)
+        if (error) throw error
+        this.data.autoPdfs.push(...inserts.map((f) => f.vault_path))
+        await this.saveData(this.data)
+      }
+      for (const { id, program_item_id } of moves) {
+        const { error } = await this.db.from('program_files').update({ program_item_id }).eq('id', id)
+        if (error) throw error
+      }
+      const lessons = inserts.filter((f) => f.program_item_id).length + moves.length
+      const others = inserts.filter((f) => !f.program_item_id).length
+      const parts = []
+      if (lessons) parts.push(`${lessons} nelle lezioni`)
+      if (others) parts.push(`${others} nel Materiale d'esame`)
+      if (parts.length) new Notice(`Study Manager: PDF di ${names.get(subjectId) || 'una materia'} collegati: ${parts.join(' e ')}.`, 10000)
     }
   }
 
@@ -606,6 +647,11 @@ export default class StudyManagerPlugin extends Plugin {
       .order('position')
       .order('created_at')
     if (error) return new Notice(`Study Manager: errore nel caricamento (${error.message})`)
+    const { data: fileRows, error: filesError } = await this.db
+      .from('program_files')
+      .select('id,subject_id,program_item_id,title,vault_path')
+      .is('url', null)
+    if (filesError) return new Notice(`Study Manager: errore nel caricamento (${filesError.message})`)
 
     const itemsById = new Map(this.items.map((i) => [i.id, i]))
     const entries = []
@@ -648,6 +694,21 @@ export default class StudyManagerPlugin extends Plugin {
       })
     }
 
+    // Solo i PDF senza link OneDrive: gli altri si aprono anche se il file non è più nel vault
+    for (const file of fileRows) {
+      const item = itemsById.get(file.program_item_id)
+      entries.push({
+        source: 'program_files',
+        id: file.id,
+        subjectId: file.subject_id,
+        subjectName: this.subjects.get(file.subject_id) || 'Materia sconosciuta',
+        argomento: item ? this.label(item) : `Materiale d'esame › ${file.title}`,
+        noteTitle: item ? file.title : null,
+        tipo: 'PDF',
+        path: file.vault_path,
+      })
+    }
+
     // Indicizza i file del vault per nome (con estensione) per suggerire spostamenti in un'altra cartella
     const filesByName = new Map()
     for (const f of this.app.vault.getFiles()) {
@@ -676,7 +737,7 @@ export default class StudyManagerPlugin extends Plugin {
     if (entry.source === 'program_items') {
       return this.setPath([entry.id], newPath)
     }
-    const { error } = await this.db.from('program_notes').update({ vault_path: newPath }).eq('id', entry.id)
+    const { error } = await this.db.from(entry.source).update({ vault_path: newPath }).eq('id', entry.id)
     if (error) {
       this.notifySaveError(error)
       return false
@@ -688,7 +749,7 @@ export default class StudyManagerPlugin extends Plugin {
     if (entry.source === 'program_items') {
       return this.setPath([entry.id], null)
     }
-    const { error } = await this.db.from('program_notes').delete().eq('id', entry.id)
+    const { error } = await this.db.from(entry.source).delete().eq('id', entry.id)
     if (error) {
       this.notifySaveError(error)
       return false
@@ -1023,8 +1084,8 @@ class StudyManagerSettingTab extends PluginSettingTab {
           })
         )
       new Setting(containerEl)
-        .setName('Collega da solo il Programma alle note')
-        .setDesc('Insieme al Piano: gli argomenti senza nota ricevono la nota di teoria più adatta. Quelli già collegati non cambiano.')
+        .setName('Collega da solo note e PDF al Programma')
+        .setDesc('Insieme al Piano: gli argomenti senza nota ricevono la nota di teoria più adatta e i PDF di «Materiale del corso» vanno sulla loro lezione. Quelli già collegati non cambiano.')
         .addToggle((t) =>
           t.setValue(this.plugin.data.autoLink).onChange(async (value) => {
             this.plugin.data.autoLink = value
