@@ -31,6 +31,14 @@ Le regole stanno in `plan-notes.js`:
 
 Livello, difficoltà, minuti fatti e spunte «so già» non cambiano mai. Una nota già finita resta finita anche se si allunga. Se una nota sparisce dal vault resta nel piano finché non la si toglie dalla finestra del comando.
 
+## Cartelle delle materie nuove
+
+Insieme al Piano, una materia aggiunta sul sito che non ha ancora una cartella nel vault ne riceve una con il numero successivo, per esempio `4 Fisica 1` (regole e modello in `subject-folders.js`): `Note` con `4.0 Teoria` (e `Cheatsheet`), `4.1 Esercizi per tipologia`, `4.2 Quesiti`, `4.3 Domande di teoria`, `4.4 Ripasso`, `4.5 Simulazioni d'esame`; `Materiale del corso` con `Lezioni`, `Esercitazioni`, `Esami`, `Libri`; una nota `00 Indice …` che dice cosa va dove.
+
+- Una cartella vuota fatta a mano con il nome della materia viene completata; una che ha già `Note` o `Materiale del corso` non cambia.
+- Le cartelle si preparano una volta sola (`foldersMade` nel `data.json`): se le togli non tornano.
+- Funziona solo su PC e si spegne in Impostazioni → Study Manager.
+
 ## Peso degli argomenti nei temi d'esame
 
 Insieme al Piano, il plugin legge i PDF dei temi d'esame (cartelle o nomi con «esami», «temi d'esame», «appello»… in `Materiale del corso`) e calcola quanto pesa ogni capitolo (`exam-weights.js`, colonna `plan_notes.exam_weight`). Vale da solo anche per le materie nuove; serve soltanto:
