@@ -51,9 +51,10 @@ function ciambellinaSVG(pct) {
   `
 }
 
-const storeKey = (id) => `sm-collapsed-${id}`
+// Nodi aperti di una materia. Di base lezioni ed elenchi sono chiusi: la pagina resta corta.
+const storeKey = (id) => `sm-open-${id}`
 
-export function loadCollapsed(subjectId) {
+export function loadOpenNodes(subjectId) {
   try {
     return new Set(JSON.parse(localStorage.getItem(storeKey(subjectId)) || '[]'))
   } catch {
@@ -61,7 +62,7 @@ export function loadCollapsed(subjectId) {
   }
 }
 
-export function saveCollapsed(subjectId, set) {
+export function saveOpenNodes(subjectId, set) {
   try {
     localStorage.setItem(storeKey(subjectId), JSON.stringify([...set]))
   } catch {}
@@ -269,7 +270,7 @@ function rowHTML(n, ctx, depth = 0) {
   const points = ctx.pointsByItem.get(n.id) || []
   const { personalNote, extraNotes } = splitNotes(ctx.annotationsByItem.get(n.id) || [])
   const hasDetails = points.length > 0 || !!personalNote || extraNotes.length > 0
-  const isCollapsed = !ctx.visible && ctx.addingPointTo !== n.id && ctx.collapsed.has(n.id)
+  const isCollapsed = !ctx.visible && ctx.addingPointTo !== n.id && !ctx.open.has(n.id)
   const known = points.filter((p) => p.is_known).length
   const countText = points.length ? (known ? `${known}/${points.length}` : points.length) : '+'
 
@@ -284,6 +285,7 @@ function rowHTML(n, ctx, depth = 0) {
         }
         <button type="button" class="node-title" data-open-item="${n.id}">
           ${esc(n.title)}${n.kind !== 'topic' ? ` <small>${esc(kindLabel(n.kind))}</small>` : ''}
+          ${isGroup ? `<span class="node-summary">${esc(n.children.map((c) => c.title).join(' · '))}</span>` : ''}
         </button>
         <div class="sub-row-right">
           ${reviewChipHTML(n, ctx)}

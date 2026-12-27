@@ -215,6 +215,10 @@ html[data-stile='sobrio'] .app-navbar .bento-nav-item.active { background: none;
   html[data-stile='sobrio'] .node-row:has(.sub-row-right > :not(.sub-status-select, .sub-donut, .sub-pct)) .sub-pct { order: 4; margin-left: auto; }
   html[data-stile='sobrio'] .node-row.is-sub .toggle-spacer { width: 8px; }
   html[data-stile='sobrio'] .node-row.is-sub:has(> .toggle-spacer)::after { flex-basis: 3px !important; }
+  /* Le lezioni restano su una riga: nota, PDF e cheatsheet accanto alla percentuale */
+  html[data-stile='sobrio'] .node-row:has(.sub-donut)::before,
+  html[data-stile='sobrio'] .node-row:has(.sub-donut)::after { content: none !important; }
+  html[data-stile='sobrio'] .node-row:has(.sub-donut) .sub-row-right > :not(.sub-donut) { order: 0; }
   html[data-stile='sobrio'] .prog-tools input[type='search'] { flex: 1 1 100%; }
   html[data-stile='sobrio'] .prog-top-actions { flex: 1 1 100%; }
   html[data-stile='sobrio'] .prog-top-actions > button { flex: 1 1 auto; }
