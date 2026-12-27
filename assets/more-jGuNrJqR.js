@@ -1,4 +1,4 @@
-import{Jn as e,qn as t,zn as n}from"./index-f9FE3Rh0.js";function r(r,i){r.innerHTML=`
+import{Bn as e,Jn as t,Yn as n}from"./index-CjGw1f1h.js";function r(r,i){r.innerHTML=`
     <main class="set-page more-page">
       <div class="bento-grid">
         <section class="card bento-hero">
@@ -14,4 +14,4 @@ import{Jn as e,qn as t,zn as n}from"./index-f9FE3Rh0.js";function r(r,i){r.inner
         <button type="button" class="ghost more-logout" id="more-logout">Esci</button>
       </div>
     </main>
-  `,e(r),r.querySelector(`#more-logout`).addEventListener(`click`,()=>n())}export{r as renderMore};
+  `,n(r),r.querySelector(`#more-logout`).addEventListener(`click`,()=>e())}export{r as renderMore};

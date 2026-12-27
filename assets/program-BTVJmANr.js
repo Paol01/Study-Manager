@@ -1,4 +1,4 @@
-import{$ as e,A as t,At as n,B as r,Bt as i,En as a,It as o,J as s,L as c,Nn as l,R as u,Rn as d,S as f,St as ee,Y as te,_t as ne,d as re,dt as ie,gt as ae,ot as oe,ut as se,v as ce,vt as le,y as ue,yt as de}from"./index-f9FE3Rh0.js";import{a as p,l as m,n as h,o as g,r as fe,s as _,t as v}from"./calculations-BiiBCiSM.js";import{n as pe,t as me}from"./points-DH3goV85.js";import{i as he}from"./exams-qZTXNSzg.js";import{n as y}from"./obsidian-DHUaQ9iF.js";import{t as b}from"./confirm-guJeu356.js";function x(e){return v.map(t=>`<option value="${t.id}" ${t.id===e?`selected`:``}>${t.label}</option>`).join(``)}function S(e){return v.find(t=>t.id===e)?.label||``}function C(e){return h.map(t=>`<option value="${t.id}" ${t.id===e?`selected`:``}>${t.label}</option>`).join(``)}function w(e){return e.children?.length?e.children.flatMap(w):[e]}function T(e){let t=Math.max(0,Math.min(100,e??0)),n=_(t);return`
+import{$ as e,A as t,At as n,B as r,Bt as i,Dn as a,It as o,J as s,L as c,Pn as l,R as u,S as d,St as ee,Y as te,_t as ne,d as re,dt as ie,gt as ae,ot as oe,ut as se,v as ce,vt as le,y as ue,yt as de,zn as f}from"./index-CjGw1f1h.js";import{a as p,l as m,n as h,o as g,r as fe,s as _,t as v}from"./calculations-BiiBCiSM.js";import{n as pe,t as me}from"./points-DH3goV85.js";import{i as he}from"./exams-CYA1liGG.js";import{n as y}from"./obsidian-DHUaQ9iF.js";import{t as b}from"./confirm-B8yMesck.js";function x(e){return v.map(t=>`<option value="${t.id}" ${t.id===e?`selected`:``}>${t.label}</option>`).join(``)}function S(e){return v.find(t=>t.id===e)?.label||``}function C(e){return h.map(t=>`<option value="${t.id}" ${t.id===e?`selected`:``}>${t.label}</option>`).join(``)}function w(e){return e.children?.length?e.children.flatMap(w):[e]}function T(e){let t=Math.max(0,Math.min(100,e??0)),n=_(t);return`
     <svg class="sub-donut" viewBox="0 0 36 36" role="img" aria-label="${t}%">
       <circle cx="18" cy="18" r="14" fill="none" stroke="${n}" stroke-opacity="0.24" stroke-width="5" />
       ${t>0?`<circle
@@ -19,7 +19,7 @@ import{$ as e,A as t,At as n,B as r,Bt as i,En as a,It as o,J as s,L as c,Nn as 
         <li class="${e.is_known?`known`:``}">
           <label title="Spunta quando la sai">
             <input type="checkbox" data-point-known="${e.id}" ${e.is_known?`checked`:``} />
-            <span>${d(e.text)}</span>
+            <span>${f(e.text)}</span>
           </label>
         </li>`).join(``)}
       ${r?`<li>
@@ -30,51 +30,51 @@ import{$ as e,A as t,At as n,B as r,Bt as i,En as a,It as o,J as s,L as c,Nn as 
               </form>
             </li>`:``}
     </ul>
-  `}var j=e=>/^https:\/\//i.test(String(e)),M=e=>(e||[]).filter(e=>j(e.url)||!e.url&&e.vault_path).map(e=>({...e,href:e.url||y(e.vault_path),external:!!e.url})),N=e=>e.external?` target="_blank" rel="noopener noreferrer"`:``;function P(e){return e.map(e=>`<li><a href="${d(e.href)}"${N(e)}>${d(e.title)}</a></li>`).join(``)}function F({icon:e,cls:t,what:n,n:r,links:i}){if(!i.length)return``;if(i.length===1){let r=i[0];return`<a class="sub-pdf-direct ${t}" href="${d(r.href)}"${N(r)} title="Apri ${n}: ${d(r.title)}" aria-label="Apri ${n} ${d(r.title)}">${e}</a>`}return`
+  `}var j=e=>/^https:\/\//i.test(String(e)),M=e=>(e||[]).filter(e=>j(e.url)||!e.url&&e.vault_path).map(e=>({...e,href:e.url||y(e.vault_path),external:!!e.url})),N=e=>e.external?` target="_blank" rel="noopener noreferrer"`:``;function P(e){return e.map(e=>`<li><a href="${f(e.href)}"${N(e)}>${f(e.title)}</a></li>`).join(``)}function F({icon:e,cls:t,what:n,n:r,links:i}){if(!i.length)return``;if(i.length===1){let r=i[0];return`<a class="sub-pdf-direct ${t}" href="${f(r.href)}"${N(r)} title="Apri ${n}: ${f(r.title)}" aria-label="Apri ${n} ${f(r.title)}">${e}</a>`}return`
     <details class="sub-pdf ${t}">
-      <summary title="${i.length} link: ${n}" aria-label="${n} di ${d(r.title)} (${i.length})">${e}<small>${i.length}</small></summary>
-      <ul class="sub-pdf-list">${i.map(e=>`<li><a href="${d(e.href)}"${N(e)}>${d(e.title)}</a></li>`).join(``)}</ul>
+      <summary title="${i.length} link: ${n}" aria-label="${n} di ${f(r.title)} (${i.length})">${e}<small>${i.length}</small></summary>
+      <ul class="sub-pdf-list">${i.map(e=>`<li><a href="${f(e.href)}"${N(e)}>${f(e.title)}</a></li>`).join(``)}</ul>
     </details>`}function I(e,t){let n=M(t);return F({icon:`📄`,cls:`is-pdf`,what:n.some(e=>e.external)?`il PDF`:`il PDF in Obsidian`,n:e,links:n})}function L(e,t){let n=new Set,r=[],i=(e,t)=>{t&&!n.has(t)&&(n.add(t),r.push({title:e,href:y(t)}))};i(z(e.obsidian_path),e.obsidian_path);for(let e of t||[])e.kind===`nota`&&i(e.title,e.vault_path);return F({icon:`◆`,cls:`is-obsidian`,what:`la nota in Obsidian`,n:e,links:r})}function R(e,t){return F({icon:`🗒`,cls:`is-cheatsheet`,what:`il cheatsheet in Obsidian`,n:e,links:(t||[]).filter(e=>e.kind===`cheatsheet`).map(e=>({title:e.title,href:y(e.vault_path)}))})}var z=e=>String(e||``).split(`/`).pop().replace(/\.(md|pdf)$/i,``),B=[{id:`teoria`,label:`Domande di teoria e quesiti`},{id:`esercizi`,label:`Esercizi`},{id:`esami`,label:`Esami`},{id:`guide`,label:`Formulari e guide`},{id:null,label:`Lezioni e altro`}];function V(e){if(!e.length)return``;let t=new Map;for(let n of e){let e=n.group_label||`Note`;t.has(e)||t.set(e,[]),t.get(e).push(n)}return`
     <section class="prog-study-notes">
       <h4>◆ Note di studio <span class="muted">(si aprono in Obsidian)</span></h4>
       ${[...t].map(([e,t])=>`
-        <h5>${d(e)}</h5>
-        <ul class="sub-pdf-list">${t.map(e=>`<li><a href="${d(y(e.vault_path))}">${d(e.title)}</a></li>`).join(``)}</ul>`).join(``)}
+        <h5>${f(e)}</h5>
+        <ul class="sub-pdf-list">${t.map(e=>`<li><a href="${f(y(e.vault_path))}">${f(e.title)}</a></li>`).join(``)}</ul>`).join(``)}
     </section>`}function H(e,t){if(e=M(e),t||=[],!e.length&&!t.length)return``;let n=new Set(B.map(e=>e.id).filter(Boolean)),r=B.map(t=>({...t,files:e.filter(e=>t.id?e.category===t.id:!n.has(e.category))})).filter(e=>e.files.length);return`
     <details class="prog-material">
       <summary>📄 Materiale d'esame <span class="muted">${e.length+t.length}</span></summary>
       <div class="prog-material-groups">
         ${r.map(e=>`
           <section>
-            <h4>${d(e.label)}</h4>
+            <h4>${f(e.label)}</h4>
             <ul class="sub-pdf-list">${P(e.files)}</ul>
           </section>`).join(``)}
       </div>
       ${V(t)}
-    </details>`}function U(e,t,n=0){if(t.visible&&!t.visible.has(e.id))return``;let r=e.children.length>0,i=r?g(e):p(e),a=t.pointsByItem.get(e.id)||[],{personalNote:o,extraNotes:s}=O(t.annotationsByItem.get(e.id)||[]),c=a.length>0||!!o||s.length>0,l=!t.visible&&t.addingPointTo!==e.id&&!t.open.has(e.id),u=a.filter(e=>e.is_known).length,f=a.length?u?`${u}/${a.length}`:a.length:`+`;return`
+    </details>`}function U(e,t,n=0){if(t.visible&&!t.visible.has(e.id))return``;let r=e.children.length>0,i=r?g(e):p(e),a=t.pointsByItem.get(e.id)||[],{personalNote:o,extraNotes:s}=O(t.annotationsByItem.get(e.id)||[]),c=a.length>0||!!o||s.length>0,l=!t.visible&&t.addingPointTo!==e.id&&!t.open.has(e.id),u=a.filter(e=>e.is_known).length,d=a.length?u?`${u}/${a.length}`:a.length:`+`;return`
     <li class="${l?`collapsed`:``}">
       <div class="node-row${n?` is-sub`:``}" ${t.isEditing?`draggable="true"`:``} data-id="${e.id}">
         ${t.isEditing?`<span class="grip" title="Trascina per spostare">⠿</span>`:``}
-        ${r||c?`<button type="button" class="ghost toggle" data-toggle="${e.id}" aria-expanded="${!l}" aria-label="${l?`Apri`:`Chiudi`} ${d(e.title)}">▾</button>`:`<span class="toggle-spacer"></span>`}
+        ${r||c?`<button type="button" class="ghost toggle" data-toggle="${e.id}" aria-expanded="${!l}" aria-label="${l?`Apri`:`Chiudi`} ${f(e.title)}">▾</button>`:`<span class="toggle-spacer"></span>`}
         <button type="button" class="node-title" data-open-item="${e.id}">
-          ${d(e.title)}${e.kind===`topic`?``:` <small>${d(S(e.kind))}</small>`}
-          ${r?`<span class="node-summary">${d(e.children.map(e=>e.title).join(` · `))}</span>`:``}
+          ${f(e.title)}${e.kind===`topic`?``:` <small>${f(S(e.kind))}</small>`}
+          ${r?`<span class="node-summary">${f(e.children.map(e=>e.title).join(` · `))}</span>`:``}
         </button>
         <div class="sub-row-right">
           ${L(e,t.notesByItem?.get(e.id))}
           ${I(e,t.filesByItem?.get(e.id))}
           ${R(e,t.notesByItem?.get(e.id))}
-          ${t.isEditing?`<button type="button" class="sub-count${a.length?` has-points`:``}" data-add-point="${e.id}" title="${a.length?`${a.length} voci nell’elenco, ${u} già sapute. Aggiungine un’altra`:`Crea un elenco (es. le definizioni)`}" aria-label="Aggiungi voce all’elenco di ${d(e.title)}">☰ ${f}</button>`:a.length?`<span class="sub-count has-points" title="${a.length} voci nell’elenco, ${u} già sapute. Per aggiungerne usa Modifica">☰ ${f}</span>`:``}
+          ${t.isEditing?`<button type="button" class="sub-count${a.length?` has-points`:``}" data-add-point="${e.id}" title="${a.length?`${a.length} voci nell’elenco, ${u} già sapute. Aggiungine un’altra`:`Crea un elenco (es. le definizioni)`}" aria-label="Aggiungi voce all’elenco di ${f(e.title)}">☰ ${d}</button>`:a.length?`<span class="sub-count has-points" title="${a.length} voci nell’elenco, ${u} già sapute. Per aggiungerne usa Modifica">☰ ${d}</span>`:``}
           ${r?T(i):`${e.completion_pct==null?``:`<span class="sub-pct" title="Percentuale impostata a mano o dal voto di una sessione">${i}%</span>`}
-                <select class="sub-status-select" data-status="${e.id}" style="--sc:${_(i)}" aria-label="Stato di ${d(e.title)}">${C(e.status)}</select>`}
+                <select class="sub-status-select" data-status="${e.id}" style="--sc:${_(i)}" aria-label="Stato di ${f(e.title)}">${C(e.status)}</select>`}
           ${t.isEditing?`<button type="button" class="ghost sub-row-btn" data-add="${e.id}" title="Aggiungi sotto-argomento">+</button>
                  <button type="button" class="ghost sub-row-btn" data-del="${e.id}" title="Elimina">✕</button>`:``}
         </div>
       </div>
       <div class="sub-details">
-        ${o?`<button type="button" class="sub-note" data-open-item="${e.id}" title="Modifica la nota">${d(o.content.trim())}</button>`:``}
+        ${o?`<button type="button" class="sub-note" data-open-item="${e.id}" title="Modifica la nota">${f(o.content.trim())}</button>`:``}
         ${A(e,a,t)}
-        ${s.map(e=>`<a class="sub-note${e.is_resolved?` done`:``}" href="#annotazioni" title="Apri le annotazioni"><span class="badge">${k[e.kind]}</span> ${d(e.content)}</a>`).join(``)}
+        ${s.map(e=>`<a class="sub-note${e.is_resolved?` done`:``}" href="#annotazioni" title="Apri le annotazioni"><span class="badge">${k[e.kind]}</span> ${f(e.content)}</a>`).join(``)}
       </div>
       ${r?`<ul class="tree">${e.children.map(e=>U(e,t,n+1)).join(``)}</ul>`:``}
     </li>`}function _e({subject:e,roots:t,showAddRoot:n,ctx:r}){let i=t.map(e=>U(e,r)).join(``);return`
@@ -91,14 +91,14 @@ import{$ as e,A as t,At as n,B as r,Bt as i,En as a,It as o,J as s,L as c,Nn as 
       ${t.length?`<ul class="sub-checklist">
               ${t.map(e=>n===e.id?`<li class="sub-check-item">
                         <form class="row sub-inline-edit-form" data-edit-point-form="${e.id}">
-                          <input type="text" name="text" value="${d(e.text)}" required aria-label="Modifica voce" />
+                          <input type="text" name="text" value="${f(e.text)}" required aria-label="Modifica voce" />
                           <button type="submit" class="day-mini-btn">Salva</button>
                           <button type="button" class="ghost day-mini-btn" data-cancel-edit>Annulla</button>
                         </form>
                       </li>`:`<li class="sub-check-item${e.is_known?` known`:``}">
                         <label title="Spunta quando la sai">
                           <input type="checkbox" data-point-known="${e.id}" ${e.is_known?`checked`:``} />
-                          <span>${d(e.text)}</span>
+                          <span>${f(e.text)}</span>
                         </label>
                         <button type="button" class="ghost day-mini-btn" data-edit="${e.id}" aria-label="Modifica voce">✎</button>
                         <button type="button" class="ghost day-mini-btn" data-del-point="${e.id}" aria-label="Elimina voce">✕</button>
@@ -112,7 +112,7 @@ import{$ as e,A as t,At as n,B as r,Bt as i,En as a,It as o,J as s,L as c,Nn as 
   `}function G(e,t,n){return`
     <form id="sub-personal-note-form" class="stack" data-note-item="${e.id}" data-note-id="${t?.id||``}">
       <label class="sub-field-lbl" for="sub-personal-note-input">Nota personale</label>
-      <textarea id="sub-personal-note-input" name="content" rows="3" placeholder="Scrivi qui le tue note per questo argomento…">${d(t?.content||``)}</textarea>
+      <textarea id="sub-personal-note-input" name="content" rows="3" placeholder="Scrivi qui le tue note per questo argomento…">${f(t?.content||``)}</textarea>
       <div class="row"><button type="submit">Salva nota</button></div>
     </form>
     ${n.length?`<div class="sub-list-box">
@@ -120,7 +120,7 @@ import{$ as e,A as t,At as n,B as r,Bt as i,En as a,It as o,J as s,L as c,Nn as 
             <ul class="sub-checklist">
               ${n.map(e=>`
                 <li class="sub-check-item${e.is_resolved?` known`:``}">
-                  <span class="sub-extra-text"><span class="badge">${k[e.kind]}</span> ${d(e.content)}</span>
+                  <span class="sub-extra-text"><span class="badge">${k[e.kind]}</span> ${f(e.content)}</span>
                   ${e.kind===`deepen`?`<button type="button" class="ghost day-mini-btn" data-resolve="${e.id}" data-resolved="${e.is_resolved?`1`:``}">${e.is_resolved?`Risolto ✓`:`Risolvi`}</button>`:``}
                 </li>`).join(``)}
             </ul>
@@ -128,7 +128,7 @@ import{$ as e,A as t,At as n,B as r,Bt as i,En as a,It as o,J as s,L as c,Nn as 
           </div>`:``}
   `}function K(e,t,n){let r=e.children.length>0,i=h.find(t=>t.id===e.status)?.pct??0;return`
     <form id="sub-rename-form" class="row" data-rename="${e.id}">
-      <input type="text" name="title" value="${d(e.title)}" placeholder="Titolo argomento" aria-label="Titolo" required />
+      <input type="text" name="title" value="${f(e.title)}" placeholder="Titolo argomento" aria-label="Titolo" required />
       <select name="kind" aria-label="Tipo">${x(e.kind)}</select>
       <button type="submit">Salva</button>
     </form>
@@ -136,7 +136,7 @@ import{$ as e,A as t,At as n,B as r,Bt as i,En as a,It as o,J as s,L as c,Nn as 
     ${r?`<div class="sub-list-box">
             <span class="sub-field-lbl">Segna tutti i sotto-argomenti come (ora ${n}%)</span>
             <div class="sub-quick-pills">
-              ${h.map(t=>`<button type="button" class="ghost sub-qpill" data-bulk-status="${e.id}" data-val="${t.id}" style="--qc:${_(t.pct)}">${d(t.label)}</button>`).join(``)}
+              ${h.map(t=>`<button type="button" class="ghost sub-qpill" data-bulk-status="${e.id}" data-val="${t.id}" style="--qc:${_(t.pct)}">${f(t.label)}</button>`).join(``)}
             </div>
           </div>`:`<div class="sub-status-grid">
             <label class="sub-field-col">
@@ -165,12 +165,12 @@ import{$ as e,A as t,At as n,B as r,Bt as i,En as a,It as o,J as s,L as c,Nn as 
     </div>
   `}var q=[{id:`notes`,label:`Elenco e note`},{id:`settings`,label:`Modifica e stato`}];function ve({node:e,subject:t,modalTab:n,editingId:r,ctx:i}){if(!e||!t)return``;let a=e.children.length?g(e):p(e),{personalNote:o,extraNotes:s}=O(i.annotationsByItem.get(e.id)||[]),c=n===`settings`?K(e,t,a):W(e,i.pointsByItem.get(e.id)||[],r)+G(e,o,s);return`
     <div class="sub-modal-backdrop" data-modal-backdrop>
-      <div class="sub-modal card" role="dialog" aria-modal="true" aria-labelledby="sub-modal-title" tabindex="-1" style="--subj:${d(t.color)};border-color:${d(t.color)}">
+      <div class="sub-modal card" role="dialog" aria-modal="true" aria-labelledby="sub-modal-title" tabindex="-1" style="--subj:${f(t.color)};border-color:${f(t.color)}">
         <div class="sub-modal-head">
           <div class="sub-modal-title-wrap">
-            <h2 id="sub-modal-title">${d(e.title)}</h2>
-            <span class="badge">${d(S(e.kind))}</span>
-            <span class="badge" style="border-color:${d(t.color)}">${d(t.name)}</span>
+            <h2 id="sub-modal-title">${f(e.title)}</h2>
+            <span class="badge">${f(S(e.kind))}</span>
+            <span class="badge" style="border-color:${f(t.color)}">${f(t.name)}</span>
           </div>
           <div class="sub-modal-head-right">
             ${T(a)}
@@ -180,7 +180,7 @@ import{$ as e,A as t,At as n,B as r,Bt as i,En as a,It as o,J as s,L as c,Nn as 
         <div class="sub-tabs">
           ${q.map(e=>`<button type="button" class="ghost sub-tab${n===e.id?` active`:``}" data-tab="${e.id}" aria-pressed="${n===e.id}">${e.label}</button>`).join(``)}
         </div>
-        ${i.error?`<p class="tt-err" role="alert">${d(i.error)}</p>`:``}
+        ${i.error?`<p class="tt-err" role="alert">${f(i.error)}</p>`:``}
         <div class="sub-modal-body stack">${c}</div>
       </div>
     </div>
@@ -234,27 +234,27 @@ import{$ as e,A as t,At as n,B as r,Bt as i,En as a,It as o,J as s,L as c,Nn as 
           <button type="submit">Aggiungi materia</button>
         </form>
       </section>
-    `}function H(e){let t=C.rootsBySubject.get(e.id)||[],n=R(t),r=!!n||!C.collapsedSubjects.has(e.id),i=C.editingSubjects.has(e.id),o=C.addingRootSubjects.has(e.id),s=m(t),c=L.dueBySubject.get(e.id),l=L.examDates.get(e.id),u=l?a(L.today,l):null,f=[e.cfu&&`${e.cfu} CFU`,l&&(u===0?`esame oggi`:u===1?`esame domani`:`esame tra ${u} g`)].filter(Boolean);return`
+    `}function H(e){let t=C.rootsBySubject.get(e.id)||[],n=R(t),r=!!n||!C.collapsedSubjects.has(e.id),i=C.editingSubjects.has(e.id),o=C.addingRootSubjects.has(e.id),s=m(t),c=L.dueBySubject.get(e.id),l=L.examDates.get(e.id),u=l?a(L.today,l):null,d=[e.cfu&&`${e.cfu} CFU`,l&&(u===0?`esame oggi`:u===1?`esame domani`:`esame tra ${u} g`)].filter(Boolean);return`
       <article
         class="card prog-card${r?` is-open`:``}${i?` is-editing`:``}"
         id="prog-card-${e.id}"
         data-subject-card="${e.id}"
-        style="--subj:${d(e.color)}; border-color: color-mix(in srgb, ${d(e.color)} 55%, var(--border))"
+        style="--subj:${f(e.color)}; border-color: color-mix(in srgb, ${f(e.color)} 55%, var(--border))"
       >
         <div class="prog-card-head">
           <div class="prog-card-head-top">
             <button type="button" class="prog-card-toggle" data-subj-toggle="${e.id}" aria-expanded="${r}">
               <span class="prog-chevron" aria-hidden="true">▾</span>
-              <span class="dot" style="background:${d(e.color)}"></span>
-              <span class="prog-card-title">${d(e.name)}</span>
+              <span class="dot" style="background:${f(e.color)}"></span>
+              <span class="prog-card-title">${f(e.name)}</span>
             </button>
             <span class="pct" style="color:${s==null?`var(--muted)`:_(s)}">${s==null?`—`:s+`%`}</span>
           </div>
           <div class="prog-card-sub">
-            <span class="muted">${d(f.join(` · `))}</span>
+            <span class="muted">${f(d.join(` · `))}</span>
             ${c?`<a href="#ripassi" class="badge">${c} da ripassare oggi</a>`:``}
             <div class="prog-card-actions">
-              ${/^https?:\/\//i.test(e.drive_url||``)?`<a href="${d(e.drive_url)}" class="prog-drive-link" target="_blank" rel="noopener noreferrer">Drive</a>`:``}
+              ${/^https?:\/\//i.test(e.drive_url||``)?`<a href="${f(e.drive_url)}" class="prog-drive-link" target="_blank" rel="noopener noreferrer">Drive</a>`:``}
               ${r&&!n&&O(e.id).length?`<button type="button" class="ghost sub-top-btn" data-subj-groups="${e.id}" title="Apri o chiudi tutte le lezioni">${k(e.id)?`Comprimi`:`Espandi`}</button>`:``}
               <button type="button" class="ghost sub-top-btn${o?` active`:``}" data-subj-add-root="${e.id}">+ Argomento</button>
               <button type="button" class="ghost sub-top-btn${i?` active`:``}" data-subj-edit="${e.id}" title="Riordina, aggiungi ed elimina">${i?`Fine`:`Modifica`}</button>
@@ -267,10 +267,10 @@ import{$ as e,A as t,At as n,B as r,Bt as i,En as a,It as o,J as s,L as c,Nn as 
       </article>
     `}let U=null;function W({preserveScroll:e=!0}={}){if(!S.isConnected)return;let t=window.scrollY,n=S.querySelector(`.sub-modal`),r=n?.scrollTop||0,i=S.querySelector(`#sub-personal-note-input`),a=i&&i.value!==i.defaultValue?{item:i.form.dataset.noteItem,text:i.value}:null;L=I(),z();let o=C.subjects.find(e=>e.id===C.modalSubjectId);if(S.innerHTML=`
       ${C.showAddSubject?V():``}
-      ${C.error?`<p class="tt-err" role="alert">${d(C.error)}</p>`:``}
+      ${C.error?`<p class="tt-err" role="alert">${f(C.error)}</p>`:``}
       ${C.subjects.length?`<div class="prog-grid">${C.subjects.map(H).join(``)}</div>`:`<section class="card"><p class="muted">Nessuna materia. Premi <strong>+ Materia</strong> in alto per aggiungere la prima.</p></section>`}
       ${ve({node:C.modalItemId?F(C.modalItemId):null,subject:o,modalTab:C.modalTab,editingId:C.editingId,ctx:{...L,error:C.error}})}
-    `,a&&a.item===C.modalItemId){let e=S.querySelector(`#sub-personal-note-input`);e&&(e.value=a.text)}let s=S.querySelector(`.sub-modal`);s&&(s.scrollTop=r),e&&window.scrollTo(0,t),s&&!n?(U=C.modalItemId,s.focus({preventScroll:!0})):!s&&n&&U&&(S.querySelector(`[data-open-item="${U}"]`)?.focus({preventScroll:!0}),U=null)}let G=async(e,t)=>{C.error=``;try{await e(),await M(t)}catch(e){C.error=`Errore: `+e.message}return W(),!C.error};function K(e,t){C.modalSubjectId=F(e)?.subject_id||null,C.modalItemId=e,C.modalTab=t,C.editingId=null,C.error=``,W()}function q(){C.modalItemId=null,C.modalSubjectId=null,C.editingId=null}let J=(e,t)=>t?C.byIdBySubject.get(e)?.get(t)?.children||[]:C.rootsBySubject.get(e)||[],Se=(e,t,n)=>{let r=C.byIdBySubject.get(e);if(!r)return!1;for(let e=r.get(t);e;e=r.get(e.parent_id))if(e.id===n)return!0;return!1};async function Ce(e,t,n,r){let i=C.byIdBySubject.get(e),a=i?.get(t),s=i?.get(n);if(!a||!s)return;let c=r===`inside`?n:s.parent_id??null;c&&E(e,c);let l=J(e,c).filter(e=>e.id!==t),u=l.length;r!==`inside`&&(u=l.findIndex(e=>e.id===n)+ +(r===`after`)),l.splice(u,0,a),await Promise.all(l.map((e,n)=>e.id===t?o(e.id,{parent_id:c,position:n}):e.position===n?null:o(e.id,{position:n})))}async function we(e){await c(e.id)}async function Te(e){await r(e),C.collapsedSubjects.delete(e),C.editingSubjects.delete(e),C.addingRootSubjects.delete(e),Y(C.collapsedSubjects),await N()}async function Ee(e,t){await o(e,{status:t,completion_pct:null})}v.querySelector(`#prog-search`).oninput=e=>{C.search=e.target.value,W()},v.querySelector(`#prog-filters`).onclick=e=>{let t=e.target.closest(`[data-filter]`);t&&(C.filter=t.dataset.filter,W())},v.querySelector(`#prog-add-toggle`).onclick=()=>{C.showAddSubject=!C.showAddSubject,W(),C.showAddSubject&&S.querySelector(`#subject-form input[name="name"]`)?.focus()},v.querySelector(`#prog-manage-toggle`).onclick=()=>{C.manageSubjects=!C.manageSubjects,W()},v.querySelector(`#prog-toggle-all`).onclick=()=>{B()?C.subjects.forEach(e=>C.collapsedSubjects.add(e.id)):C.collapsedSubjects.clear(),Y(C.collapsedSubjects),W()};async function De(e,t,n){let r=pe(t);r.length&&await G(()=>ue(e,r),[`points`])&&S.querySelector(n)?.focus({preventScroll:!0})}S.onsubmit=e=>{e.preventDefault();let r=e.target,a=r.querySelector(`[type="submit"]`),s=()=>{a&&(a.disabled=!0)};if(r.id===`subject-form`)return s(),G(async()=>{let e=await f(C.semesterId,{name:r.name.value.trim(),color:r.color.value,cfu:r.cfu.value?Number(r.cfu.value):null,drive_url:r.drive_url.value.trim()||null});e?.id&&(C.collapsedSubjects.delete(e.id),Y(C.collapsedSubjects)),C.showAddSubject=!1,await N()},[`items`]);if(r.id===`sub-personal-note-form`){let{noteItem:e,noteId:i}=r.dataset,a=r.elements.content.value.trim();return s(),G(async()=>{a?i?await n(i,{content:a}):await re({note_date:l(),subject_id:F(e).subject_id,program_item_id:e,kind:`general`,content:a}):i&&await t(i),r.elements.content.defaultValue=r.elements.content.value},[`annotations`])}if(r.dataset.addPointForm)return s(),De(r.dataset.addPointForm,r.elements.text.value,`[data-add-point-form] input`);if(r.id===`sub-points-form`)return s(),De(r.dataset.item,r.elements.text.value,`#sub-points-form textarea`);if(r.dataset.editPointForm){let e=r.elements.text.value.trim();return e?G(async()=>{await i(r.dataset.editPointForm,{text:e}),C.editingId=null},[`points`]):void 0}if(r.id===`sub-rename-form`){let e=r.elements.title.value.trim();return e?G(()=>o(r.dataset.rename,{title:e,kind:r.elements.kind.value}),[`items`]):void 0}if(r.dataset.parent!==void 0){let e=r.dataset.parent||null,t=r.dataset.subjectId,n=r.elements.title.value.trim();return n?(s(),e&&E(t,e),G(()=>ce(t,e,n,r.elements.kind.value,J(t,e).length),[`items`]).then(()=>{let n=e?`.sub-modal [data-parent="${e}"] input`:`[data-subject-card="${t}"] .prog-add-root input`;S.querySelector(n)?.focus({preventScroll:!0})})):void 0}};let Oe={subjToggle(e){C.collapsedSubjects.delete(e)||C.collapsedSubjects.add(e),Y(C.collapsedSubjects),W()},subjGroups(e){let t=T(e);k(e)?t.clear():O(e).forEach(e=>t.add(e.id)),D(e,t),W()},subjAddRoot(e){let t=C.collapsedSubjects.delete(e);t&&Y(C.collapsedSubjects),(t||!C.addingRootSubjects.delete(e))&&C.addingRootSubjects.add(e),W(),S.querySelector(`[data-subject-card="${e}"] .prog-add-root input`)?.focus()},subjEdit(e){let t=C.collapsedSubjects.delete(e);t&&Y(C.collapsedSubjects),(t||!C.editingSubjects.delete(e))&&C.editingSubjects.add(e),W()},async delSubject(e){await b(`Eliminare la materia? Verranno eliminati anche argomenti, elenchi e dati collegati.`)&&G(()=>Te(e),[`items`,`annotations`,`points`,`exams`,`reviews`])},toggle(e,t){let n=t.closest(`[data-subject-card]`).dataset.subjectCard,r=T(n),i=t.closest(`li`).classList.toggle(`collapsed`);t.setAttribute(`aria-expanded`,String(!i));let a=F(e)?.title||``;t.setAttribute(`aria-label`,`${i?`Apri`:`Chiudi`} ${a}`),i?r.delete(e):r.add(e),D(n,r);let o=S.querySelector(`[data-subj-groups="${n}"]`);o&&(o.textContent=k(n)?`Comprimi`:`Espandi`)},openItem(e){K(e,`notes`)},addPoint(e){C.addingPointTo=C.addingPointTo===e?null:e,W(),S.querySelector(`[data-add-point-form] input`)?.focus({preventScroll:!0})},addPointClose(){C.addingPointTo=null,W()},tab(e){C.modalTab=e,W()},edit(e){C.editingId=e,W(),S.querySelector(`[data-edit-point-form] input`)?.focus()},cancelEdit(){C.editingId=null,W()},delPoint(e){G(()=>u([e]),[`points`])},resolve(e,t){G(()=>n(e,{is_resolved:!t.dataset.resolved}),[`annotations`])},bulkStatus(e,t){let n=w(F(e));G(()=>Promise.all(n.map(e=>Ee(e.id,t.dataset.val))),[`items`])},async del(e){await b(`Eliminare questo argomento con i suoi sotto-argomenti e i loro elenchi?`)&&G(()=>we(F(e)),[`items`,`annotations`,`points`])},add(e,t){let n=t.closest(`li`);if(n.querySelector(`:scope > .inline-add`))return;let r=document.createElement(`form`);r.className=`row inline-add`,r.dataset.parent=e,r.dataset.subjectId=F(e).subject_id,r.innerHTML=`
+    `,a&&a.item===C.modalItemId){let e=S.querySelector(`#sub-personal-note-input`);e&&(e.value=a.text)}let s=S.querySelector(`.sub-modal`);s&&(s.scrollTop=r),e&&window.scrollTo(0,t),s&&!n?(U=C.modalItemId,s.focus({preventScroll:!0})):!s&&n&&U&&(S.querySelector(`[data-open-item="${U}"]`)?.focus({preventScroll:!0}),U=null)}let G=async(e,t)=>{C.error=``;try{await e(),await M(t)}catch(e){C.error=`Errore: `+e.message}return W(),!C.error};function K(e,t){C.modalSubjectId=F(e)?.subject_id||null,C.modalItemId=e,C.modalTab=t,C.editingId=null,C.error=``,W()}function q(){C.modalItemId=null,C.modalSubjectId=null,C.editingId=null}let J=(e,t)=>t?C.byIdBySubject.get(e)?.get(t)?.children||[]:C.rootsBySubject.get(e)||[],Se=(e,t,n)=>{let r=C.byIdBySubject.get(e);if(!r)return!1;for(let e=r.get(t);e;e=r.get(e.parent_id))if(e.id===n)return!0;return!1};async function Ce(e,t,n,r){let i=C.byIdBySubject.get(e),a=i?.get(t),s=i?.get(n);if(!a||!s)return;let c=r===`inside`?n:s.parent_id??null;c&&E(e,c);let l=J(e,c).filter(e=>e.id!==t),u=l.length;r!==`inside`&&(u=l.findIndex(e=>e.id===n)+ +(r===`after`)),l.splice(u,0,a),await Promise.all(l.map((e,n)=>e.id===t?o(e.id,{parent_id:c,position:n}):e.position===n?null:o(e.id,{position:n})))}async function we(e){await c(e.id)}async function Te(e){await r(e),C.collapsedSubjects.delete(e),C.editingSubjects.delete(e),C.addingRootSubjects.delete(e),Y(C.collapsedSubjects),await N()}async function Ee(e,t){await o(e,{status:t,completion_pct:null})}v.querySelector(`#prog-search`).oninput=e=>{C.search=e.target.value,W()},v.querySelector(`#prog-filters`).onclick=e=>{let t=e.target.closest(`[data-filter]`);t&&(C.filter=t.dataset.filter,W())},v.querySelector(`#prog-add-toggle`).onclick=()=>{C.showAddSubject=!C.showAddSubject,W(),C.showAddSubject&&S.querySelector(`#subject-form input[name="name"]`)?.focus()},v.querySelector(`#prog-manage-toggle`).onclick=()=>{C.manageSubjects=!C.manageSubjects,W()},v.querySelector(`#prog-toggle-all`).onclick=()=>{B()?C.subjects.forEach(e=>C.collapsedSubjects.add(e.id)):C.collapsedSubjects.clear(),Y(C.collapsedSubjects),W()};async function De(e,t,n){let r=pe(t);r.length&&await G(()=>ue(e,r),[`points`])&&S.querySelector(n)?.focus({preventScroll:!0})}S.onsubmit=e=>{e.preventDefault();let r=e.target,a=r.querySelector(`[type="submit"]`),s=()=>{a&&(a.disabled=!0)};if(r.id===`subject-form`)return s(),G(async()=>{let e=await d(C.semesterId,{name:r.name.value.trim(),color:r.color.value,cfu:r.cfu.value?Number(r.cfu.value):null,drive_url:r.drive_url.value.trim()||null});e?.id&&(C.collapsedSubjects.delete(e.id),Y(C.collapsedSubjects)),C.showAddSubject=!1,await N()},[`items`]);if(r.id===`sub-personal-note-form`){let{noteItem:e,noteId:i}=r.dataset,a=r.elements.content.value.trim();return s(),G(async()=>{a?i?await n(i,{content:a}):await re({note_date:l(),subject_id:F(e).subject_id,program_item_id:e,kind:`general`,content:a}):i&&await t(i),r.elements.content.defaultValue=r.elements.content.value},[`annotations`])}if(r.dataset.addPointForm)return s(),De(r.dataset.addPointForm,r.elements.text.value,`[data-add-point-form] input`);if(r.id===`sub-points-form`)return s(),De(r.dataset.item,r.elements.text.value,`#sub-points-form textarea`);if(r.dataset.editPointForm){let e=r.elements.text.value.trim();return e?G(async()=>{await i(r.dataset.editPointForm,{text:e}),C.editingId=null},[`points`]):void 0}if(r.id===`sub-rename-form`){let e=r.elements.title.value.trim();return e?G(()=>o(r.dataset.rename,{title:e,kind:r.elements.kind.value}),[`items`]):void 0}if(r.dataset.parent!==void 0){let e=r.dataset.parent||null,t=r.dataset.subjectId,n=r.elements.title.value.trim();return n?(s(),e&&E(t,e),G(()=>ce(t,e,n,r.elements.kind.value,J(t,e).length),[`items`]).then(()=>{let n=e?`.sub-modal [data-parent="${e}"] input`:`[data-subject-card="${t}"] .prog-add-root input`;S.querySelector(n)?.focus({preventScroll:!0})})):void 0}};let Oe={subjToggle(e){C.collapsedSubjects.delete(e)||C.collapsedSubjects.add(e),Y(C.collapsedSubjects),W()},subjGroups(e){let t=T(e);k(e)?t.clear():O(e).forEach(e=>t.add(e.id)),D(e,t),W()},subjAddRoot(e){let t=C.collapsedSubjects.delete(e);t&&Y(C.collapsedSubjects),(t||!C.addingRootSubjects.delete(e))&&C.addingRootSubjects.add(e),W(),S.querySelector(`[data-subject-card="${e}"] .prog-add-root input`)?.focus()},subjEdit(e){let t=C.collapsedSubjects.delete(e);t&&Y(C.collapsedSubjects),(t||!C.editingSubjects.delete(e))&&C.editingSubjects.add(e),W()},async delSubject(e){await b(`Eliminare la materia? Verranno eliminati anche argomenti, elenchi e dati collegati.`)&&G(()=>Te(e),[`items`,`annotations`,`points`,`exams`,`reviews`])},toggle(e,t){let n=t.closest(`[data-subject-card]`).dataset.subjectCard,r=T(n),i=t.closest(`li`).classList.toggle(`collapsed`);t.setAttribute(`aria-expanded`,String(!i));let a=F(e)?.title||``;t.setAttribute(`aria-label`,`${i?`Apri`:`Chiudi`} ${a}`),i?r.delete(e):r.add(e),D(n,r);let o=S.querySelector(`[data-subj-groups="${n}"]`);o&&(o.textContent=k(n)?`Comprimi`:`Espandi`)},openItem(e){K(e,`notes`)},addPoint(e){C.addingPointTo=C.addingPointTo===e?null:e,W(),S.querySelector(`[data-add-point-form] input`)?.focus({preventScroll:!0})},addPointClose(){C.addingPointTo=null,W()},tab(e){C.modalTab=e,W()},edit(e){C.editingId=e,W(),S.querySelector(`[data-edit-point-form] input`)?.focus()},cancelEdit(){C.editingId=null,W()},delPoint(e){G(()=>u([e]),[`points`])},resolve(e,t){G(()=>n(e,{is_resolved:!t.dataset.resolved}),[`annotations`])},bulkStatus(e,t){let n=w(F(e));G(()=>Promise.all(n.map(e=>Ee(e.id,t.dataset.val))),[`items`])},async del(e){await b(`Eliminare questo argomento con i suoi sotto-argomenti e i loro elenchi?`)&&G(()=>we(F(e)),[`items`,`annotations`,`points`])},add(e,t){let n=t.closest(`li`);if(n.querySelector(`:scope > .inline-add`))return;let r=document.createElement(`form`);r.className=`row inline-add`,r.dataset.parent=e,r.dataset.subjectId=F(e).subject_id,r.innerHTML=`
         <input name="title" placeholder="Nuovo sotto-argomento" aria-label="Nuovo sotto-argomento" required />
         <select name="kind" aria-label="Tipo">${x(`topic`)}</select>
         <button type="submit">Aggiungi</button>
