@@ -10,7 +10,18 @@ import {
 } from '../../services/database.js'
 import { shiftISO, todayISO } from '../../utils/daily.js'
 import { shareMinutes, studyPaces, toSaved, withPace } from '../../utils/pace.js'
-import { afterItems, buildPlan, extraPlan, planExams, planWithMoreTime, progressPatch, reviewPatch, weakPatches } from '../../utils/plan.js'
+import {
+  afterItems,
+  buildPlan,
+  extraPlan,
+  minutesLeft,
+  PIN_MINUTES,
+  planExams,
+  planWithMoreTime,
+  progressPatch,
+  reviewPatch,
+  weakPatches,
+} from '../../utils/plan.js'
 import {
   followProgram,
   isOutdated,
@@ -140,17 +151,19 @@ export async function recomputeToday(state) {
   }
   followProgram(state.notes, state.links)
   const next = todayItems(state, (state.planDay?.items || []).filter((i) => i.done), nowMinutes())
-  const done = (state.planDay?.extras || []).filter((i) => i.done)
+  // Restano anche le voci aggiunte a mano che non hanno trovato posto fra le ore di oggi
+  const isPlanned = (i) => next.some((x) => !x.done && x.note_ids.includes(i.note_ids[0]))
+  const kept = (state.planDay?.extras || []).filter((i) => i.done || (i.added && !isPlanned(i)))
   if (state.planDay) state.planDay = await updatePlanDay(state.planDay.id, { items: next })
   else if (next.length) state.planDay = await fixPlanDay(state.today, next, null)
   computeRest(state)
-  if (state.planDay) await fixExtras(state, done)
+  if (state.planDay) await fixExtras(state, kept)
 }
 
-// Calcola e salva gli extra di oggi, tenendo quelli già fatti
-async function fixExtras(state, done) {
-  const open = extrasByDay(state, done).get(state.today) || []
-  const extras = [...done, ...open.map((i) => ({ ...i, id: crypto.randomUUID(), done: false }))]
+// Calcola e salva gli extra di oggi, tenendo quelli già fatti o aggiunti a mano
+async function fixExtras(state, kept) {
+  const open = extrasByDay(state, kept).get(state.today) || []
+  const extras = [...kept, ...open.map((i) => ({ ...i, id: crypto.randomUUID(), done: false }))]
   state.planDay = await updatePlanDay(state.planDay.id, { extras })
   state.extras = extrasByDay(state, extras)
 }
@@ -292,4 +305,45 @@ export async function saveResult(state, simulation, { score, max, weak }) {
     await patchNotes(state, ids, patch)
   }
   await patchNotes(state, [simulation.id], { result: { score, max, weak, day: state.today } })
+}
+
+// Sposta una voce in un altro giorno (day) oppure soltanto via da oggi (day nullo): il piano rimette a
+// posto il resto. Restituisce com'erano le note, per annullare; le carte mescolate si tolgono e basta.
+export async function moveItem(state, item, day) {
+  if (item.type === 'mescolate') {
+    state.planDay = await updatePlanDay(state.planDay.id, { items: state.planDay.items.filter((i) => i.id !== item.id) })
+    return null
+  }
+  const from = day || shiftISO(state.today, 1)
+  const isReview = item.type === 'ripasso' || item.type === 'rifai'
+  const patch = isReview ? { review_on: from } : { plan_from: from, plan_pin: Boolean(day) }
+  const before = state.notes
+    .filter((n) => item.note_ids.includes(n.id))
+    .map((n) => [n.id, Object.fromEntries(Object.keys(patch).map((key) => [key, n[key]]))])
+  await patchNotes(state, item.note_ids, patch)
+  if (item.id || day === state.today) await recomputeToday(state)
+  return before
+}
+
+export async function undoMove(state, before) {
+  for (const [id, patch] of before) await patchNotes(state, [id], patch)
+  const ids = before.map(([id]) => id)
+  if (state.planDay?.extras) {
+    state.planDay.extras = state.planDay.extras.filter((i) => i.done || !i.added || !ids.includes(i.note_ids[0]))
+  }
+  await recomputeToday(state)
+}
+
+// Mette una nota nel piano di oggi, da adesso. Se le ore di studio sono finite sta fra le cose in più.
+export async function addToToday(state, note) {
+  const type = note.kind
+  const before = await moveItem(state, { type, note_ids: [note.id] }, state.today)
+  const isOpen = (i) => !i.done && i.type === type && i.note_ids[0] === note.id
+  if (state.planDay?.items.some(isOpen)) return before
+  const minutes = Math.min(PIN_MINUTES, minutesLeft(note))
+  const added = { id: crypto.randomUUID(), type, subject_id: note.subject_id, note_ids: [note.id], start: 0, end: minutes, done: false, added: true }
+  if (!state.planDay) state.planDay = await fixPlanDay(state.today, [], null)
+  const others = (state.planDay.extras || []).filter((i) => !isOpen(i))
+  state.planDay = await updatePlanDay(state.planDay.id, { extras: [added, ...others] })
+  return before
 }

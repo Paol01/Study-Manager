@@ -1,10 +1,11 @@
 // Plugin Obsidian "Study Manager": collega note e cheatsheet del vault agli argomenti del programma.
 // I collegamenti stanno in program_items.obsidian_path e nella tabella program_notes.
 // Tiene anche aggiornati gli argomenti del piano di studio (plan_notes) con le note del vault.
-import { Plugin, PluginSettingTab, Setting, Notice, FuzzySuggestModal, Modal, Platform, TFile, TFolder } from 'obsidian'
+import { Plugin, PluginSettingTab, Setting, Notice, FuzzySuggestModal, Modal, Platform, TFile, TFolder, loadPdfJs } from 'obsidian'
 import { createClient } from '@supabase/supabase-js'
 import { matchNotes, unlinkedItems } from './auto-link.js'
 import { classifyPdf, pdfChanges } from './course-pdf.js'
+import { pageText, readExam, weightChanges } from './exam-weights.js'
 import { countCards, openCards } from './flashcards.js'
 import { classify, noteTitle, planChanges, readNote, subjectOfFolder } from './plan-notes.js'
 
@@ -22,7 +23,11 @@ const PLAN_QUIET_MS = 2 * 60 * 1000
 // Al ritorno su Obsidian si cercano argomenti nuovi scritti sul sito, non più spesso di così
 const PLAN_FOCUS_MS = 10 * 60 * 1000
 const PLAN_PAGE = 1000
-const PLAN_COLUMNS = 'id,subject_id,kind,title,chapter,vault_path,words,sections,minutes_done,position,cards'
+const PLAN_COLUMNS = 'id,subject_id,kind,title,chapter,vault_path,words,sections,minutes_done,position,cards,exam_weight,needs'
+// Temi d'esame già letti: stanno in questo PC, non nel vault. Un PDF si rilegge solo se cambia
+const EXAMS_KEY = 'study-manager-temi'
+// Un PDF più lungo è una raccolta, non un tema
+const MAX_EXAM_PAGES = 40
 
 const STATUS_LABELS = {
   not_started: 'Non iniziato',
@@ -253,6 +258,11 @@ export default class StudyManagerPlugin extends Plugin {
       const changes = planChanges({ files, rows, subjects: subjects.data, folders: this.data.planFolders })
       await this.savePlanChanges(changes)
       const names = new Map(subjects.data.map((s) => [s.id, s.name]))
+      await this.weighChapters(changes.inserts.length ? await this.loadRows('plan_notes', PLAN_COLUMNS) : rows, files, {
+        rows,
+        subjects: subjects.data,
+        folders: this.data.planFolders,
+      }, names)
       if (this.data.autoLink) {
         // Gli argomenti servono a tutti e due i collegamenti
         const items = await this.loadRows('program_items', 'id,subject_id,parent_id,title,position,obsidian_path')
@@ -269,6 +279,85 @@ export default class StudyManagerPlugin extends Plugin {
       else console.warn('Study Manager: aggiornamento del Piano non riuscito', e)
     } finally {
       this.planSyncing = false
+    }
+  }
+
+  // Tema d'esame letto da un PDF; senza quesiti se è una scansione o una raccolta
+  async loadExam(file) {
+    const pdfjs = await loadPdfJs()
+    const task = pdfjs.getDocument({ data: new Uint8Array(await this.app.vault.readBinary(file)) })
+    try {
+      const doc = await task.promise
+      let text = ''
+      for (let n = 1; doc.numPages <= MAX_EXAM_PAGES && n <= doc.numPages; n++) {
+        const page = await doc.getPage(n)
+        text += `${pageText((await page.getTextContent()).items)}\n`
+      }
+      return readExam(file.path, text)
+    } finally {
+      await task.destroy()
+    }
+  }
+
+  // Temi d'esame del vault: Map cartella della materia → temi
+  async readExams() {
+    let saved = {}
+    try {
+      saved = JSON.parse(window.localStorage.getItem(EXAMS_KEY)) || {}
+    } catch {
+      // Copia rovinata: si rileggono tutti
+    }
+    const kept = {}
+    const byFolder = new Map()
+    for (const file of this.app.vault.getFiles()) {
+      const info = classifyPdf(file.path)
+      if (info?.category !== 'esami') continue
+      const version = `${file.stat.mtime}-${file.stat.size}`
+      let entry = saved[file.path]
+      if (entry?.version !== version) {
+        try {
+          entry = { version, exam: await this.loadExam(file) }
+        } catch (e) {
+          console.warn(`Study Manager: tema d'esame non letto (${file.path})`, e)
+          continue
+        }
+      }
+      kept[file.path] = entry
+      byFolder.set(info.folder, [...(byFolder.get(info.folder) || []), entry.exam])
+    }
+    try {
+      window.localStorage.setItem(EXAMS_KEY, JSON.stringify(kept))
+    } catch {
+      // Senza spazio si rileggono la prossima volta
+    }
+    return byFolder
+  }
+
+  // Scrive nel piano quanto pesa ogni capitolo nei temi d'esame e quali capitoli servono prima
+  async weighChapters(rows, files, plan, names) {
+    if (!Platform.isDesktopApp) return
+    const byPath = new Map(files.map((f) => [f.path, f]))
+    const bySubject = new Map()
+    for (const [folder, exams] of await this.readExams()) {
+      const subjectId = subjectOfFolder(folder, plan)
+      if (subjectId) bySubject.set(subjectId, [...(bySubject.get(subjectId) || []), ...exams])
+    }
+    for (const subjectId of new Set(rows.map((r) => r.subject_id))) {
+      const own = rows.filter((r) => r.subject_id === subjectId)
+      const { updates, exams } = weightChanges(own, byPath, bySubject.get(subjectId) || [])
+      // Le note di un capitolo hanno lo stesso peso: una richiesta sola
+      const groups = new Map()
+      for (const { id, patch } of updates) {
+        const key = JSON.stringify(patch)
+        groups.set(key, [...(groups.get(key) || []), id])
+      }
+      for (const [patch, ids] of groups) {
+        const { error } = await this.db.from('plan_notes').update(JSON.parse(patch)).in('id', ids)
+        if (error) throw error
+      }
+      if (exams && own.every((r) => r.exam_weight === null)) {
+        new Notice(`Study Manager: ${names.get(subjectId) || 'una materia'}, peso degli argomenti calcolato da ${exams} temi d'esame.`, 10000)
+      }
     }
   }
 

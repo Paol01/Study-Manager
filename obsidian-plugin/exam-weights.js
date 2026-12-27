@@ -24,7 +24,8 @@ const SAME_EXAM = 0.8
 // Di un quesito bastano le prime parole: dopo ci sono risposte e soluzioni
 const WORDS_KEPT = 80
 const WORDS_USED = 40
-const MIN_WORDS = 3
+const MIN_WORDS = 2
+const MIN_RARITY = 0.2
 const TITLE_BONUS = 20
 const SMOOTHING = 300
 // Una piccola oscillazione dopo la correzione di una nota non merita un salvataggio
@@ -112,8 +113,17 @@ function countWords(text, title) {
 
 const total = (words) => [...words.values()].reduce((a, b) => a + b, 0)
 
+// Quanto conta ogni parola nei quesiti, da 0 a 1: quelle che ci sono quasi sempre («nessuna delle
+// altre risposte è corretta») non dicono di che cosa parlano
+function rarity(questions) {
+  const spread = new Map()
+  for (const { words } of questions) for (const w of words) spread.set(w, (spread.get(w) || 0) + 1)
+  return (w) => Math.log(questions.length / (spread.get(w) || 1)) / Math.log(questions.length)
+}
+
 // chapters: [{ chapter, title, text }]. Restituisce la funzione che dà il capitolo di un quesito, o null
-function classifier(chapters) {
+function classifier(chapters, questions) {
+  const weightOf = rarity(questions)
   const docs = chapters.map(({ chapter, title, text }) => {
     const words = countWords(text, title)
     return { chapter, words, length: total(words) }
@@ -122,13 +132,13 @@ function classifier(chapters) {
   for (const { words } of docs) for (const [w, n] of words) all.set(w, (all.get(w) || 0) + n)
   const size = total(all)
   return (question) => {
-    const known = question.words.filter((w) => all.has(w)).slice(0, WORDS_USED)
+    const known = question.words.filter((w) => all.has(w) && weightOf(w) >= MIN_RARITY).slice(0, WORDS_USED)
     if (known.length < MIN_WORDS) return null
     let best = null
     for (const { chapter, words, length } of docs) {
       const score = known.reduce((tot, w) => {
         const usual = all.get(w) / size
-        return tot + Math.log(((words.get(w) || 0) + SMOOTHING * usual) / (length + SMOOTHING) / usual)
+        return tot + weightOf(w) * Math.log(((words.get(w) || 0) + SMOOTHING * usual) / (length + SMOOTHING) / usual)
       }, 0)
       if (!best || score > best.score) best = { chapter, score }
     }
@@ -140,7 +150,7 @@ function classifier(chapters) {
 export function examWeights(chapters, exams) {
   const chosen = chooseExams(exams)
   if (chosen.length < MIN_EXAMS || chapters.length < 2) return null
-  const chapterOf = classifier(chapters)
+  const chapterOf = classifier(chapters, chosen.flatMap((e) => e.questions))
   const weights = new Map(chapters.map((c) => [c.chapter, 0]))
   for (const { questions } of chosen) {
     const placed = questions.map((q) => ({ chapter: chapterOf(q), points: q.points ?? 1 })).filter((q) => q.chapter !== null)
@@ -164,7 +174,13 @@ export function chapterNeeds(theory) {
       .filter((c) => c !== undefined && c !== t.chapter)
     return [t.chapter, [...new Set(chapters)]]
   })
-  if (found.some(([, needs]) => needs.length)) return new Map(found)
+  if (found.some(([, needs]) => needs.length)) {
+    // Due note che si richiamano a vicenda: vale l'ordine delle lezioni
+    const needs = new Map(found)
+    const order = theory.map((t) => t.chapter)
+    const isLoop = (c, base) => order.indexOf(base) > order.indexOf(c) && needs.get(base).includes(c)
+    return new Map(found.map(([c, list]) => [c, list.filter((base) => !isLoop(c, base))]))
+  }
   return new Map(theory.map((t, i) => [t.chapter, i ? [theory[i - 1].chapter] : []]))
 }
 

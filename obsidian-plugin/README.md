@@ -31,6 +31,14 @@ Le regole stanno in `plan-notes.js`:
 
 Livello, difficoltà, minuti fatti e spunte «so già» non cambiano mai. Una nota già finita resta finita anche se si allunga. Se una nota sparisce dal vault resta nel piano finché non la si toglie dalla finestra del comando.
 
+## Peso degli argomenti nei temi d'esame
+
+Insieme al Piano, il plugin legge i PDF dei temi d'esame (cartelle o nomi con «esami», «temi d'esame», «appello»… in `Materiale del corso`) e calcola quanto pesa ogni capitolo (`exam-weights.js`, colonna `plan_notes.exam_weight`). Vale da solo anche per le materie nuove; serve soltanto:
+- almeno tre temi con il testo selezionabile. Scansioni, programmi e raccolte si saltano, le prove parziali contano solo se mancano gli appelli completi, e valgono gli ultimi due anni;
+- le note di teoria divise in capitoli. Ogni quesito va al capitolo che usa le sue stesse parole, con i punti scritti accanto.
+
+Senza temi il Piano segue l'ordine delle lezioni. I capitoli da studiare prima (`needs`) vengono dai collegamenti dopo «Prerequisiti:» in fondo alla nota, oppure da «Prima:» e «Usa:»; se la materia non ne ha, vale il capitolo precedente. I temi già letti restano in memoria sul PC: un PDF si rilegge solo se cambia.
+
 ## PDF del corso automatici
 
 I PDF in `<Materia>/Materiale del corso` arrivano da soli sul sito (`program_files`, regole in `course-pdf.js`) e si aprono in Obsidian, quindi solo sul PC:

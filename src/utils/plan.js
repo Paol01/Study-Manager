@@ -93,7 +93,7 @@ const FOCUS_MIN = 0.5
 const FOCUS_MAX = 1.8
 const LEAST_PRACTICE = 30
 // Una nota scelta a mano per un giorno (plan_pin) ne prende al massimo un tratto di studio
-const PIN_MINUTES = STUDY_STRETCH
+export const PIN_MINUTES = STUDY_STRETCH
 // Giorni prima dell'esame in cui cadono le simulazioni, dalla più vicina
 const SIMULATION_DAYS = [2, 3, 5, 7, 8, 10, 12, 14]
 const CLOSE_SIMULATION_DAYS = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
@@ -142,14 +142,15 @@ function studyOrder(works) {
   const value = (w) => (group(w) === 2 ? weight(w) * missing(w) * DIFFICULTY_FACTOR[w.note.difficulty] : weight(w))
   const theory = works.filter((w) => w.theory).sort((a, b) => group(a) - group(b) || value(b) - value(a))
   const out = new Set()
-  const add = (w, visiting = []) => {
+  // Una base già vista basta riguardarla: di quello che serve a lei si anticipa solo il primo passo
+  const add = (w, visiting = [], seen = false) => {
     if (out.has(w) || visiting.includes(w)) return
     for (const chapter of w.note.needs || []) {
       const base = theory.find((x) => x.chapter === chapter)
       if (!base?.left) continue
-      // Una base già vista basta riguardarla: quello che serve a lei non si anticipa
-      if (missing(base) > NEW_TOPIC) add(base, [...visiting, w])
-      else out.add(base)
+      const known = missing(base) <= NEW_TOPIC
+      if (known && seen) out.add(base)
+      else add(base, [...visiting, w], known)
     }
     out.add(w)
   }
@@ -435,6 +436,9 @@ function finalReview(notes, subjectId, slots) {
 
 // Struttura dei giorni: tratti liberi, simulazioni e ripassi finali già al loro posto.
 // simulationDays: Map materia → giorni prima dell'esame in cui provare le simulazioni (vedi bestPlan).
+// Se in un giorno c'è un blocco abbastanza lungo per una simulazione
+export const fitsSimulation = (blocks) => Boolean(placeSimulation(studyBlocks(blocks, 0)))
+
 function buildDays({ notes, exams, blocksOn, from, fromMinutes }, simulationDays) {
   const last = exams.at(-1).date
   const examDays = new Set(exams.map((e) => e.date))
@@ -553,7 +557,9 @@ function attempt({ frame, notes, exams, simulationDays }, { shares, othersShare 
       const share = shares.get(n.subject_id) / 100
       // Un capitolo che esce all'esame non resta mai del tutto senza esercizi, se ce n'è per qualcuno
       const least = n.exam_weight && share ? Math.min(full, LEAST_PRACTICE) : 0
-      const target = theory ? full : Math.max(least, round5(full * share ** (1 / focus)))
+      // Una pratica scelta a mano si fa anche se la quota l'avrebbe lasciata fuori
+      const wanted = n.plan_pin ? Math.min(full, n.minutes_done + PIN_MINUTES) : 0
+      const target = theory ? full : Math.max(least, wanted, round5(full * share ** (1 / focus)))
       const left = n.finished_on ? 0 : Math.max(0, target - n.minutes_done)
       return {
         id: n.id,
