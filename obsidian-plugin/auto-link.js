@@ -19,7 +19,7 @@ const MIN_SCORE = 1
 const MIN_LEAD = 1.2
 
 // Parole importanti ridotte alla radice: «matrice» e «matrici» sono la stessa
-function stems(text) {
+export function stems(text) {
   return (text || '')
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')

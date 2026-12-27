@@ -137,40 +137,40 @@ function pointsHTML(node, points, ctx) {
 
 const isSafeUrl = (url) => /^https:\/\//i.test(String(url))
 
+// Link dei PDF: OneDrive se c'è, altrimenti il file nel vault (si apre in Obsidian, solo sul PC)
+const pdfLinks = (files) =>
+  (files || [])
+    .filter((f) => isSafeUrl(f.url) || (!f.url && f.vault_path))
+    .map((f) => ({ ...f, href: f.url || obsidianUrl(f.vault_path), external: !!f.url }))
+
+const linkTarget = (l) => (l.external ? ' target="_blank" rel="noopener noreferrer"' : '')
+
 function pdfLinksHTML(files) {
-  return files
-    .filter((f) => isSafeUrl(f.url))
-    .map(
-      (f) =>
-        `<li><a href="${esc(f.url)}" target="_blank" rel="noopener noreferrer">${esc(f.title)}</a></li>`
-    )
-    .join('')
+  return files.map((f) => `<li><a href="${esc(f.href)}"${linkTarget(f)}>${esc(f.title)}</a></li>`).join('')
 }
 
 // Menu di link della riga: con un solo link l'icona lo apre subito, con più link apre l'elenco.
 // links: [{ title, href, external }]; external = si apre in una nuova scheda (OneDrive).
 function linkMenuHTML({ icon, cls, what, n, links }) {
   if (!links.length) return ''
-  const target = (l) => (l.external ? ' target="_blank" rel="noopener noreferrer"' : '')
   if (links.length === 1) {
     const l = links[0]
-    return `<a class="sub-pdf-direct ${cls}" href="${esc(l.href)}"${target(l)} title="Apri ${what}: ${esc(l.title)}" aria-label="Apri ${what} ${esc(l.title)}">${icon}</a>`
+    return `<a class="sub-pdf-direct ${cls}" href="${esc(l.href)}"${linkTarget(l)} title="Apri ${what}: ${esc(l.title)}" aria-label="Apri ${what} ${esc(l.title)}">${icon}</a>`
   }
   return `
     <details class="sub-pdf ${cls}">
       <summary title="${links.length} link: ${what}" aria-label="${what} di ${esc(n.title)} (${links.length})">${icon}<small>${links.length}</small></summary>
       <ul class="sub-pdf-list">${links
-        .map((l) => `<li><a href="${esc(l.href)}"${target(l)}>${esc(l.title)}</a></li>`)
+        .map((l) => `<li><a href="${esc(l.href)}"${linkTarget(l)}>${esc(l.title)}</a></li>`)
         .join('')}</ul>
     </details>`
 }
 
-// PDF dell'argomento (link OneDrive)
+// PDF dell'argomento
 function pdfMenuHTML(n, files) {
-  const links = (files || [])
-    .filter((f) => isSafeUrl(f.url))
-    .map((f) => ({ title: f.title, href: f.url, external: true }))
-  return linkMenuHTML({ icon: '📄', cls: 'is-pdf', what: 'il PDF', n, links })
+  const links = pdfLinks(files)
+  const what = links.some((l) => l.external) ? 'il PDF' : 'il PDF in Obsidian'
+  return linkMenuHTML({ icon: '📄', cls: 'is-pdf', what, n, links })
 }
 
 // Note Obsidian dell'argomento: la nota del campo obsidian_path più quelle della tabella
@@ -207,7 +207,7 @@ const MATERIAL_GROUPS = [
   { id: 'esercizi', label: 'Esercizi' },
   { id: 'esami', label: 'Esami' },
   { id: 'guide', label: 'Formulari e guide' },
-  { id: null, label: 'Altro' },
+  { id: null, label: 'Lezioni e altro' },
 ]
 
 // Note di studio della materia (esercizi, quesiti, ripasso…), divise per cartella del vault
@@ -237,7 +237,7 @@ function studyNotesHTML(notes) {
 // Materiale d'esame della materia: PDF non legati a un argomento, divisi per tipo,
 // e le note di studio del vault
 function materialHTML(files, notes) {
-  files = (files || []).filter((f) => isSafeUrl(f.url))
+  files = pdfLinks(files)
   notes = notes || []
   if (!files.length && !notes.length) return ''
   const known = new Set(MATERIAL_GROUPS.map((g) => g.id).filter(Boolean))
