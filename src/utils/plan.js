@@ -52,6 +52,7 @@ const REVIEW_MIN = 5
 // Come va un ripasso: Male torna domani, Così così fra tre giorni, Bene al prossimo della serie
 export const REVIEW_RATINGS = { male: 'Male', cosi: 'Così così', bene: 'Bene' }
 const AGAIN_AFTER_DAYS = { male: 1, cosi: 3 }
+const NOT_MOVED = { plan_from: null, plan_pin: false }
 const NO_REVIEWS = { reviews_done: 0, review_on: null }
 // Carte mescolate: ogni giorno un po' di flashcard degli argomenti già studiati di una materia, a turno
 const MIX = { min: 10, max: 20, perCard: 0.25, minCards: 10, minFree: 60 }
@@ -85,6 +86,14 @@ const RETAKE_SIMULATIONS = 2
 // trovano posto nel piano si propongono solo negli ultimi giorni utili
 const EXTRA_MIN = 5
 const EXTRA_SIMULATION_DAYS = 10
+// Ordine con i pesi dei temi d'esame (exam_weight): un argomento è nuovo se ne manca più di questa parte
+const NEW_TOPIC = 0.75
+// Quanto il peso cambia la parte di esercizi di un capitolo, rispetto alla media della materia
+const FOCUS_MIN = 0.5
+const FOCUS_MAX = 1.8
+const LEAST_PRACTICE = 30
+// Una nota scelta a mano per un giorno (plan_pin) ne prende al massimo un tratto di studio
+export const PIN_MINUTES = STUDY_STRETCH
 // Giorni prima dell'esame in cui cadono le simulazioni, dalla più vicina
 const SIMULATION_DAYS = [2, 3, 5, 7, 8, 10, 12, 14]
 const CLOSE_SIMULATION_DAYS = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
@@ -118,6 +127,51 @@ function toStudyPart(note) {
   const sections = topicsOf(note)
   const total = sum(sections, (s) => s.words)
   return total ? sum(sections, openWords) / total : 1
+}
+
+// Ordine di studio di una materia. Senza i pesi dei temi d'esame resta quello delle lezioni.
+// Con i pesi: prima la teoria già cominciata, poi gli argomenti mai affrontati che escono all'esame, dal
+// più frequente, poi quelli già visti (contano il peso e quanto manca), in fondo quelli che non escono.
+// Prima di un argomento vengono i capitoli che gli servono (needs), se c'è ancora da studiarli.
+// Gli esercizi seguono solo il peso: cominciano comunque dopo la teoria del loro capitolo.
+function studyOrder(works) {
+  if (!works.some((w) => w.note.exam_weight !== null && w.note.exam_weight !== undefined)) return works
+  const weight = (w) => w.note.exam_weight || 0
+  const missing = ({ note }) => (note.program ? toStudyPart(note) : MISSING[note.level])
+  const group = (w) => (w.note.minutes_done && w.left ? 0 : !weight(w) ? 3 : missing(w) > NEW_TOPIC ? 1 : 2)
+  const value = (w) => (group(w) === 2 ? weight(w) * missing(w) * DIFFICULTY_FACTOR[w.note.difficulty] : weight(w))
+  const theory = works.filter((w) => w.theory).sort((a, b) => group(a) - group(b) || value(b) - value(a))
+  const out = new Set()
+  // Una base già vista basta riguardarla: di quello che serve a lei si anticipa solo il primo passo
+  const add = (w, visiting = [], seen = false) => {
+    if (out.has(w) || visiting.includes(w)) return
+    for (const chapter of w.note.needs || []) {
+      const base = theory.find((x) => x.chapter === chapter)
+      if (!base?.left) continue
+      const known = missing(base) <= NEW_TOPIC
+      if (known && seen) out.add(base)
+      else add(base, [...visiting, w], known)
+    }
+    out.add(w)
+  }
+  theory.forEach((w) => add(w))
+  return [...out, ...works.filter((w) => !w.theory).sort((a, b) => weight(b) - weight(a))]
+}
+
+// Quanto un capitolo merita più (o meno) esercizi della media della sua materia, in base ai temi d'esame
+function focusOf(notes, minutes) {
+  const practice = notes.filter((n) => isPractice(n) && n.exam_weight !== null && n.exam_weight !== undefined)
+  const totals = new Map()
+  for (const n of practice) {
+    const t = totals.get(n.subject_id) || { minutes: 0, points: 0 }
+    totals.set(n.subject_id, { minutes: t.minutes + minutes.get(n.id), points: t.points + minutes.get(n.id) * n.exam_weight })
+  }
+  return new Map(
+    practice.map((n) => {
+      const { minutes: all, points } = totals.get(n.subject_id)
+      return [n.id, points ? Math.min(FOCUS_MAX, Math.max(FOCUS_MIN, Math.sqrt((n.exam_weight * all) / points))) : 1]
+    })
+  )
 }
 
 // Sotto-argomenti da studiare con il loro posto [start, end] dentro i minuti della nota
@@ -211,8 +265,11 @@ export function progressPatch(note, item, day, done) {
     return item.before?.[note.id] || { reviews_done: Math.max(0, note.reviews_done - 1), review_on: null }
   }
   const minutes = Math.max(0, note.minutes_done + (done ? 1 : -1) * (item.end - item.start))
+  // Fatta la voce, la scelta di un giorno per questa nota ha finito il suo compito
+  const moved = done && (note.plan_from || note.plan_pin) ? NOT_MOVED : {}
   const finished = noteMinutes(note) - minutes < ROUNDING
   return {
+    ...moved,
     minutes_done: minutes,
     finished_on: finished ? note.finished_on || day : null,
     ...(REDO_KINDS.has(note.kind) ? redoPatch(note, minutes, day, done) : finished ? {} : NO_REVIEWS),
@@ -365,7 +422,7 @@ function finalReview(notes, subjectId, slots) {
   const own = notes.filter((n) => n.subject_id === subjectId)
   const weak = new Set(own.flatMap((n) => n.result?.weak || []))
   const isKnown = (n) => n.outside || n.level === 3 || (n.program?.length && n.program.every((t) => t.known || !t.missing))
-  const urgency = (n) => (weak.has(n.id) ? 10 : 0) + n.difficulty
+  const urgency = (n) => (weak.has(n.id) ? 10 : 0) + n.difficulty + (n.exam_weight || 0) / 100
   const theory = own.filter((n) => n.kind === 'teoria' && !isKnown(n)).sort((a, b) => urgency(b) - urgency(a))
   const total = sum(slots, (s) => s.end - s.start)
   let minutes = 0
@@ -379,6 +436,9 @@ function finalReview(notes, subjectId, slots) {
 
 // Struttura dei giorni: tratti liberi, simulazioni e ripassi finali già al loro posto.
 // simulationDays: Map materia → giorni prima dell'esame in cui provare le simulazioni (vedi bestPlan).
+// Se in un giorno c'è un blocco abbastanza lungo per una simulazione
+export const fitsSimulation = (blocks) => Boolean(placeSimulation(studyBlocks(blocks, 0)))
+
 function buildDays({ notes, exams, blocksOn, from, fromMinutes }, simulationDays) {
   const last = exams.at(-1).date
   const examDays = new Set(exams.map((e) => e.date))
@@ -403,7 +463,21 @@ function buildDays({ notes, exams, blocksOn, from, fromMinutes }, simulationDays
     notes
       .filter((n) => n.kind === 'simulazione' && n.subject_id === subjectId && n.finished_on && !n.reviews_done)
       .forEach((n) => correct(n, from, date))
-    const sims = notes.filter((n) => n.kind === 'simulazione' && n.subject_id === subjectId && minutesLeft(n) > 0)
+    const all = notes.filter((n) => n.kind === 'simulazione' && n.subject_id === subjectId && minutesLeft(n) > 0)
+    const put = (sim, d) => {
+      const { slot, rest } = placeSimulation(d.blocks)
+      d.blocks = rest
+      d.fixed.push({ ...slot, type: 'simulazione', subject_id: subjectId, note_ids: [sim.id] })
+      taken.add(d.day)
+    }
+    // Prima quelle con un giorno scelto a mano, se ci stanno
+    const moved = all.filter((sim) => {
+      const d = sim.plan_pin && sim.plan_from < shiftISO(date, -1) && days.get(sim.plan_from)
+      if (!d || taken.has(d.day) || !placeSimulation(d.blocks)) return false
+      put(sim, d)
+      return true
+    })
+    const sims = all.filter((sim) => !moved.includes(sim))
     const free = (simulationDays.get(subjectId) || SIMULATION_DAYS).map((d) => days.get(shiftISO(date, -d))).filter(
       (d) => d && !taken.has(d.day) && placeSimulation(d.blocks)
     )
@@ -411,13 +485,11 @@ function buildDays({ notes, exams, blocksOn, from, fromMinutes }, simulationDays
     const chosen = free.slice(0, sims.length).sort((a, b) => a.day.localeCompare(b.day))
     sims.forEach((sim, i) => {
       const d = chosen[i]
-      if (!d) return unplaced.push(sim)
-      const { slot, rest } = placeSimulation(d.blocks)
-      d.blocks = rest
-      d.fixed.push({ ...slot, type: 'simulazione', subject_id: subjectId, note_ids: [sim.id] })
-      taken.add(d.day)
+      if (d) put(sim, d)
+      else unplaced.push(sim)
     })
     // Le correzioni dopo: non devono occupare il posto di un'altra simulazione
+    moved.forEach((sim) => correct(sim, sim.plan_from, date))
     sims.forEach((sim, i) => chosen[i] && correct(sim, chosen[i].day, date))
   })
   for (const d of days.values()) d.slots = d.blocks.flatMap(stretches)
@@ -480,13 +552,21 @@ function attempt({ frame, notes, exams, simulationDays }, { shares, othersShare 
       const theory = n.kind === 'teoria'
       // Un avanzo di esercizi sotto il quarto d'ora non merita una voce del piano
       const full = frame.minutes.get(n.id)
-      const target = theory ? full : round5((full * shares.get(n.subject_id)) / 100)
+      // I capitoli che escono di più all'esame perdono meno esercizi degli altri
+      const focus = frame.focus.get(n.id) || 1
+      const share = shares.get(n.subject_id) / 100
+      // Un capitolo che esce all'esame non resta mai del tutto senza esercizi, se ce n'è per qualcuno
+      const least = n.exam_weight && share ? Math.min(full, LEAST_PRACTICE) : 0
+      // Una pratica scelta a mano si fa anche se la quota l'avrebbe lasciata fuori
+      const wanted = n.plan_pin ? Math.min(full, n.minutes_done + PIN_MINUTES) : 0
+      const target = theory ? full : Math.max(least, wanted, round5(full * share ** (1 / focus)))
       const left = n.finished_on ? 0 : Math.max(0, target - n.minutes_done)
       return {
         id: n.id,
         subject_id: n.subject_id,
         kind: n.kind,
         theory,
+        focus,
         chapter: n.chapter,
         left: left >= MIN_PIECE ? left : theory && left ? MIN_PIECE : 0,
         target,
@@ -500,12 +580,19 @@ function attempt({ frame, notes, exams, simulationDays }, { shares, othersShare 
         cards: theory ? n.cards || 0 : 0,
         // Argomenti saputi già prima di cominciare: niente da studiare, ma le carte si mescolano
         known: theory && !n.outside && !full,
+        // Spostata a mano: non prima di questo giorno, e con pin quel giorno viene per prima
+        from: n.plan_from || '',
+        pin: n.plan_pin ? PIN_MINUTES : 0,
         reviewedOn: null,
         doneOn: null,
       }
     })
-  const ordered = [...works].sort((a, b) => SECOND_ROUND.has(a.kind) - SECOND_ROUND.has(b.kind))
-  const bySubject = new Map(exams.map((e) => [e.subjectId, ordered.filter((w) => w.subject_id === e.subjectId)]))
+  const bySubject = new Map(
+    exams.map(({ subjectId }) => {
+      const list = studyOrder(works.filter((w) => w.subject_id === subjectId))
+      return [subjectId, list.sort((a, b) => SECOND_ROUND.has(a.kind) - SECOND_ROUND.has(b.kind))]
+    })
+  )
 
   // Quanto lavoro di ogni esame non entra dopo l'esame precedente e va anticipato
   const early = new Map()
@@ -603,11 +690,13 @@ function attempt({ frame, notes, exams, simulationDays }, { shares, othersShare 
 
     let drills = 0
     const isOpen = (w) => w.left > 0 || w.doneOn === d.day
+    const isToday = (w) => w.left > 0 && w.from <= d.day
+    const pinned = () => upcoming.flatMap((e) => bySubject.get(e.subjectId)).find((w) => w.pin >= MIN_PIECE && isToday(w))
     const sameChapter = (a, b) => a.chapter === b.chapter && a.subject_id === b.subject_id
     // La pratica di un capitolo comincia almeno il giorno dopo la fine della sua teoria
-    const isReady = (w, list) => !w.theory && w.left > 0 && !list.some((t) => t.theory && sameChapter(t, w) && isOpen(t))
+    const isReady = (w, list) => !w.theory && isToday(w) && !list.some((t) => t.theory && sameChapter(t, w) && isOpen(t))
     const next = (list, theoryFirst) => {
-      const theory = list.find((w) => w.theory && w.left > 0)
+      const theory = list.find((w) => w.theory && isToday(w))
       let practice = list.find((w) => isReady(w, list))
       if (practice && !SECOND_ROUND.has(practice.kind) && drills >= DRILLS_IN_ROW) {
         const isDrill = (w) => !w.theory && !SECOND_ROUND.has(w.kind)
@@ -628,7 +717,7 @@ function attempt({ frame, notes, exams, simulationDays }, { shares, othersShare 
       for (const e of upcoming) {
         const list = bySubject.get(e.subjectId)
         const work = list.find(
-          (w) => w.spare >= MIN_PIECE && !w.left && !list.some((t) => t.theory && sameChapter(t, w) && isOpen(t))
+          (w) => w.spare >= MIN_PIECE && !w.left && w.from <= d.day && !list.some((t) => t.theory && sameChapter(t, w) && isOpen(t))
         )
         if (!work) continue
         work.target = work.full
@@ -660,8 +749,9 @@ function attempt({ frame, notes, exams, simulationDays }, { shares, othersShare 
       placeCards(slot)
       while (slot.end - slot.start >= MIN_PIECE) {
         const othersTurn = slot.start >= othersFrom && forOthers >= MIN_PIECE
-        let work = forMain >= MIN_PIECE && !othersTurn ? next(main, theoryDone < theoryLimit) : null
-        let secondary = false
+        const chosen = pinned()
+        let work = chosen || (forMain >= MIN_PIECE && !othersTurn ? next(main, theoryDone < theoryLimit) : null)
+        let secondary = Boolean(chosen) && !main.includes(chosen)
         if (!work) {
           const far = [...forOther].find(([, minutes]) => minutes >= MIN_PIECE)
           work = (far && next(bySubject.get(far[0]), true)) || next(others, true)
@@ -674,10 +764,11 @@ function attempt({ frame, notes, exams, simulationDays }, { shares, othersShare 
         const over = work.left - (slot.end - slot.start)
         if (over > 0 && over <= BREAK_SHIFT) moveBreak(slots, i, Math.ceil(over / 5) * 5)
         let minutes = Math.min(work.left, slot.end - slot.start)
-        if (!secondary && forOthers >= MIN_PIECE && forMain >= MIN_PIECE) minutes = Math.min(minutes, round5(forMain))
+        if (chosen) minutes = Math.min(minutes, chosen.pin)
+        else if (!secondary && forOthers >= MIN_PIECE && forMain >= MIN_PIECE) minutes = Math.min(minutes, round5(forMain))
         const reserved = secondary ? forOther.get(work.subject_id) || 0 : 0
-        if (reserved >= MIN_PIECE) minutes = Math.min(minutes, reserved)
-        else if (othersTurn) minutes = Math.min(minutes, round5(forOthers))
+        if (reserved >= MIN_PIECE && !chosen) minutes = Math.min(minutes, reserved)
+        else if (othersTurn && !chosen) minutes = Math.min(minutes, round5(forOthers))
         // Niente avanzi più corti di un quarto d'ora: si accorcia questa voce o si allunga l'avanzo
         const rest = work.left - minutes
         const short = rest > 0 && rest < MIN_PIECE ? MIN_PIECE - rest : 0
@@ -693,6 +784,8 @@ function attempt({ frame, notes, exams, simulationDays }, { shares, othersShare 
         })
         slot.start += minutes
         work.left -= minutes
+        // Fatto il suo tratto, il resto di una nota scelta a mano torna nell'ordine del piano
+        if (chosen) work.pin = Math.max(0, work.pin - minutes)
         if (REDO_KINDS.has(work.kind) && !work.reviews_done) work.review_on = shiftISO(d.day, REDO_AFTER_DAYS)
         if (work.left > 0) work.left = Math.max(MIN_PIECE, work.left)
         if (secondary) {
@@ -741,7 +834,7 @@ function attempt({ frame, notes, exams, simulationDays }, { shares, othersShare 
     // quindi è meglio un po' di pratica in tutti i capitoli che tutta in pochi
     // All'esame più vicino contano di più: per gli altri c'è ancora tempo di recuperare
     loss: sum(practice, (w) => {
-      const lost = w.full - Math.sqrt(w.full * (w.full - out(w)))
+      const lost = Math.max(1, w.focus) * (w.full - Math.sqrt(w.full * (w.full - out(w))))
       return w.subject_id === exams[0].subjectId ? lost * NEXT_EXAM_WEIGHT : lost
     }),
     tooEarly,
@@ -755,7 +848,8 @@ function attempt({ frame, notes, exams, simulationDays }, { shares, othersShare 
 function bestPlan(options, simulationDays) {
   const { notes, exams } = options
   const { days, unplaced } = buildDays(options, simulationDays)
-  const frame = { days, minutes: new Map(notes.map((n) => [n.id, noteMinutes(n)])) }
+  const minutes = new Map(notes.map((n) => [n.id, noteMinutes(n)]))
+  const frame = { days, minutes, focus: focusOf(notes, minutes) }
   const setup = { frame, notes, exams, simulationDays }
   const tryShares = (shares, othersShare) => {
     const plan = { setup, shares, othersShare, unplaced, ...attempt(setup, { shares, othersShare }) }

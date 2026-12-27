@@ -83,3 +83,12 @@ alter table public.plan_notes add column if not exists review_on date;
 -- Qualche giorno dopo si rifanno due esercizi di ogni capitolo già fatto: si sceglie materia per materia.
 -- Per gli esercizi review_on è il giorno in cui rifarli e reviews_done = 1 vuol dire già rifatti.
 alter table public.exams add column if not exists plan_redo boolean not null default true;
+
+-- Quanto pesa il capitolo nei temi d'esame, in % dei punti (null = non si sa), e i capitoli da studiare
+-- prima (needs). Li calcola il plugin Obsidian dai PDF dei temi e dai «Prerequisiti» delle note.
+alter table public.plan_notes add column if not exists exam_weight smallint;
+alter table public.plan_notes add column if not exists needs text[] not null default '{}';
+-- Voce spostata a mano: la nota non torna nel piano prima di plan_from; con plan_pin quel giorno viene
+-- per prima. Quando si segna fatta tornano vuoti.
+alter table public.plan_notes add column if not exists plan_from date;
+alter table public.plan_notes add column if not exists plan_pin boolean not null default false;
