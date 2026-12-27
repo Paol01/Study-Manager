@@ -30,8 +30,12 @@ const REVIEW_MINUTES = 10
 const REVIEW_AFTER_DAYS = [2, 7]
 const MAX_REVIEWS_PER_DAY = 5
 const THEORY_SHARE = 0.55
+// Pratica alternata: ogni due voci di esercizi (capitoli nuovi) una di quesiti o domande su un
+// capitolo già esercitato, che fa anche da ripasso. Così le simulazioni arrivano su argomenti provati.
+const SECOND_ROUND = new Set(['quesiti', 'domande'])
+const DRILLS_IN_ROW = 2
 // Parte di ogni giorno che va agli esami successivi al più vicino, così nessuna materia resta ferma
-const OTHERS_SHARE = 0.15
+const OTHERS_SHARE = 0.1
 const OTHERS_MIN = 45
 const OTHERS_MAX = 120
 // Con tre o più esami: parte del tempo degli altri esami (e minimo al giorno) per ognuno dei più lontani
@@ -305,7 +309,8 @@ function attempt(frame, notes, exams, shares, othersShare) {
         doneOn: null,
       }
     })
-  const bySubject = new Map(exams.map((e) => [e.subjectId, works.filter((w) => w.subject_id === e.subjectId)]))
+  const ordered = [...works].sort((a, b) => SECOND_ROUND.has(a.kind) - SECOND_ROUND.has(b.kind))
+  const bySubject = new Map(exams.map((e) => [e.subjectId, ordered.filter((w) => w.subject_id === e.subjectId)]))
 
   // Quanto lavoro di ogni esame non entra dopo l'esame precedente e va anticipato
   const early = new Map()
@@ -366,25 +371,37 @@ function attempt(frame, notes, exams, shares, othersShare) {
       forMain = free - forOthers
       for (const e of far) forOther.set(e.subjectId, Math.min(each, sum(bySubject.get(e.subjectId), (w) => w.left)))
     }
+    // Le altre materie aprono il secondo blocco del giorno: in fondo sarebbero le prime a saltare
+    const othersFrom = d.blocks[1]?.start ?? Infinity
     const theoryLimit = forMain * THEORY_SHARE
     let theoryDone = 0
 
+    let drills = 0
+    const isOpen = (w) => w.left > 0 || w.doneOn === d.day
+    const sameChapter = (a, b) => a.chapter === b.chapter && a.subject_id === b.subject_id
+    // La pratica di un capitolo comincia almeno il giorno dopo la fine della sua teoria
+    const isReady = (w, list) => !w.theory && w.left > 0 && !list.some((t) => t.theory && sameChapter(t, w) && isOpen(t))
     const next = (list, theoryFirst) => {
       const theory = list.find((w) => w.theory && w.left > 0)
-      const practice = list.find(
-        (w) =>
-          !w.theory &&
-          w.left > 0 &&
-          !list.some(
-            (t) => t.theory && t.chapter === w.chapter && t.subject_id === w.subject_id && (t.left > 0 || t.doneOn === d.day)
-          )
-      )
+      let practice = list.find((w) => isReady(w, list))
+      if (practice && !SECOND_ROUND.has(practice.kind) && drills >= DRILLS_IN_ROW) {
+        const isDrill = (w) => !w.theory && !SECOND_ROUND.has(w.kind)
+        const second = list.find(
+          (w) =>
+            SECOND_ROUND.has(w.kind) &&
+            w.subject_id === practice.subject_id &&
+            isReady(w, list) &&
+            !list.some((x) => isDrill(x) && sameChapter(x, w) && isOpen(x))
+        )
+        practice = second || practice
+      }
       return theoryFirst ? theory || practice : practice || theory
     }
 
     for (const slot of slots) {
       while (slot.end - slot.start >= MIN_PIECE) {
-        let work = forMain >= MIN_PIECE ? next(main, theoryDone < theoryLimit) : null
+        const othersTurn = slot.start >= othersFrom && forOthers >= MIN_PIECE
+        let work = forMain >= MIN_PIECE && !othersTurn ? next(main, theoryDone < theoryLimit) : null
         let secondary = false
         if (!work) {
           const far = [...forOther].find(([, minutes]) => minutes >= MIN_PIECE)
@@ -394,10 +411,12 @@ function attempt(frame, notes, exams, shares, othersShare) {
         // Finito il tempo degli altri esami, quello che avanza torna al primo
         if (!work) work = next(main, false)
         if (!work) break
+        if (!work.theory) drills = SECOND_ROUND.has(work.kind) ? 0 : drills + 1
         let minutes = Math.min(work.left, slot.end - slot.start)
         if (!secondary && forOthers >= MIN_PIECE && forMain >= MIN_PIECE) minutes = Math.min(minutes, round5(forMain))
         const reserved = secondary ? forOther.get(work.subject_id) || 0 : 0
         if (reserved >= MIN_PIECE) minutes = Math.min(minutes, reserved)
+        else if (othersTurn) minutes = Math.min(minutes, round5(forOthers))
         // Niente avanzi più corti di un quarto d'ora: si accorcia questa voce o si allunga l'avanzo
         const rest = work.left - minutes
         const short = rest > 0 && rest < MIN_PIECE ? MIN_PIECE - rest : 0

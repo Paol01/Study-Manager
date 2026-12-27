@@ -7,25 +7,31 @@ import { minutesLeft } from './plan.js'
 const LEVEL_OF_STATUS = { not_started: 0, in_progress: 1, studied: 2, to_consolidate: 2, mastered: 3 }
 const isStudied = (item) => LEVEL_OF_STATUS[item.status] >= 2
 
-// Map: id della nota → { items, partial }. partial: la nota copre anche un gruppo del Programma
-// che contiene argomenti di altre note; il gruppo non ha un suo stato e conta come non studiato.
+// Map: id della nota → { items }. Un gruppo del Programma (es. «Lezione 4») non ha un suo stato:
+// se è collegato a una nota, vale per i suoi argomenti che non hanno già una nota loro.
 export function programLinks(notes, items, programNotes) {
   const byId = new Map(items.map((i) => [i.id, i]))
-  const childrenOf = (item) => items.filter((i) => i.parent_id === item.id)
-  const byPath = new Map()
+  const groups = new Set(items.map((i) => i.parent_id))
+  const pathsOf = new Map()
   const add = (path, item) => {
-    if (path && item) byPath.set(path, (byPath.get(path) || new Set()).add(item))
+    if (path && item) pathsOf.set(item.id, (pathsOf.get(item.id) || new Set()).add(path))
   }
   for (const item of items) add(item.obsidian_path, item)
   for (const row of programNotes) if (row.kind === 'nota') add(row.vault_path, byId.get(row.program_item_id))
+
+  const byPath = new Map()
+  for (const item of items) {
+    if (groups.has(item.id)) continue
+    let node = item
+    while (node && !pathsOf.has(node.id)) node = byId.get(node.parent_id)
+    for (const path of node ? pathsOf.get(node.id) : []) {
+      if (!byPath.has(path)) byPath.set(path, [])
+      byPath.get(path).push(item)
+    }
+  }
   const links = new Map()
   for (const note of notes) {
-    const linked = byPath.get(note.vault_path)
-    if (note.kind !== 'teoria' || !linked) continue
-    links.set(note.id, {
-      items: [...linked].filter((i) => !childrenOf(i).length),
-      partial: [...linked].some((i) => childrenOf(i).some((c) => !linked.has(c))),
-    })
+    if (note.kind === 'teoria' && byPath.has(note.vault_path)) links.set(note.id, { items: byPath.get(note.vault_path) })
   }
   return links
 }
@@ -33,7 +39,7 @@ export function programLinks(notes, items, programNotes) {
 // Livello secondo il Programma. null: nessun argomento con uno stato, il livello si sceglie a mano
 export function levelFromProgram(link) {
   if (!link?.items.length) return null
-  const levels = [...link.items.map((i) => LEVEL_OF_STATUS[i.status] ?? 0), ...(link.partial ? [0] : [])]
+  const levels = link.items.map((i) => LEVEL_OF_STATUS[i.status] ?? 0)
   const lowest = Math.min(...levels)
   if (lowest >= 2) return lowest
   return levels.reduce((tot, l) => tot + l, 0) / levels.length >= 0.5 ? 1 : 0
