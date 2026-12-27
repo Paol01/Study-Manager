@@ -939,7 +939,7 @@ export async function listPlanNotes() {
     await supabase
       .from('plan_notes')
       .select(
-        'id,subject_id,kind,title,chapter,vault_path,words,level,difficulty,minutes_done,finished_on,reviews_done,position,sections,program_level,result'
+        'id,subject_id,kind,title,chapter,vault_path,words,level,difficulty,minutes_done,finished_on,reviews_done,position,sections,topics,program_level,result'
       )
       .order('position')
   )

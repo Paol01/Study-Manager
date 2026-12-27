@@ -8,7 +8,7 @@ import {
 } from '../../services/database.js'
 import { shiftISO, todayISO } from '../../utils/daily.js'
 import { afterItems, buildPlan, extraPlan, planExams, planWithMoreTime, progressPatch, weakPatches } from '../../utils/plan.js'
-import { itemsToMark, levelFromProgram, levelPatch, programLinks } from '../../utils/plan-program.js'
+import { followProgram, itemsToMark, levelFromProgram, levelPatch, programLinks } from '../../utils/plan-program.js'
 
 // Stato del piano e salvataggi: li usano la pagina Piano e il riquadro della Home
 
@@ -32,6 +32,7 @@ export async function openPlan({ items, programNotes, planDay, ...data }) {
     rest: null,
     moreTime: [],
   }
+  followProgram(state.notes, state.links)
   await syncLevels(state)
   if (!state.planDay) {
     // Una bozza può essere già stata seguita dal widget: si tiene la giornata intera
@@ -76,6 +77,7 @@ function todayItems(state, done, from) {
 
 // Rifà il piano di oggi da adesso, tenendo le voci già fatte
 export async function recomputeToday(state) {
+  followProgram(state.notes, state.links)
   const next = todayItems(state, (state.planDay?.items || []).filter((i) => i.done), nowMinutes())
   const done = (state.planDay?.extras || []).filter((i) => i.done)
   if (state.planDay) state.planDay = await updatePlanDay(state.planDay.id, { items: next })
@@ -106,6 +108,8 @@ function extrasByDay(state, today) {
 }
 
 export function computeRest(state) {
+  // Le note possono essere state rilette o spuntate: gli argomenti si ricavano di nuovo
+  followProgram(state.notes, state.links)
   const items = state.planDay?.items || []
   const options = {
     notes: afterItems(state.notes, items, state.today),

@@ -25,6 +25,7 @@ import {
   planExams,
   sectionPatch,
   sectionProgress,
+  topicsOf,
 } from '../../utils/plan.js'
 import { buildSchedule, mondayOf, mondaysUntil } from '../../utils/timetable.js'
 import { bindOutcomes, outcomeHTML, pendingOutcomes } from '../exams/outcome.js'
@@ -38,6 +39,9 @@ const TABS = [
   ['calendar', 'Calendario'],
   ['notes', 'Argomenti'],
 ]
+
+// Argomenti mostrati in una voce: gli altri si aprono con un clic
+const MAX_TOPICS = 6
 
 const byDay = (iso, options) => new Date(iso + 'T12:00:00').toLocaleDateString('it-IT', options)
 const longDate = (iso) => byDay(iso, { weekday: 'long', day: 'numeric', month: 'long' })
@@ -226,12 +230,13 @@ function topicsText(state, items) {
   if (!notes.length) return ''
   const topics = new Map()
   for (const t of items.flatMap((i) => i.topics || [])) if (!topics.has(t.title)) topics.set(t.title, t.again)
-  return [...topics]
-    .map(([title, again]) => {
-      const anchor = notes[0].sections?.find((s) => s.title === title)?.anchor || title
-      return noteLink(notes[0], title, anchor) + (again ? ' (continua)' : '')
-    })
-    .join(' · ')
+  const links = [...topics].map(([title, again]) => {
+    const anchor = topicsOf(notes[0]).find((s) => s.title === title)?.anchor ?? title
+    return noteLink(notes[0], title, anchor) + (again ? ' (continua)' : '')
+  })
+  if (links.length <= MAX_TOPICS + 1) return links.join(' · ')
+  const rest = links.slice(MAX_TOPICS)
+  return `${links.slice(0, MAX_TOPICS).join(' · ')}<details class="pl-more"><summary>e altri ${rest.length} argomenti</summary>${rest.join(' · ')}</details>`
 }
 
 function activityTitle(state, item) {
@@ -274,7 +279,7 @@ function activityHTML(state, items, checkable) {
                   ? `<label class="pl-time"><input type="checkbox" data-done="${i.id}" ${i.done ? 'checked' : ''} aria-label="Fatto dalle ${clock(i.start)} alle ${clock(i.end)}" />${time}</label>`
                   : `<span class="pl-time">${time}</span>`
               }
-              <span class="pl-topics">${topicsText(state, [i])}</span>
+              <div class="pl-topics">${topicsText(state, [i])}</div>
             </li>`
         })
         .join('')}</ul>
@@ -311,7 +316,7 @@ function extrasHTML(state, items, checkable = false) {
           return `
             <li class="${i.done ? 'is-done' : ''}">
               ${checkable ? `<input type="checkbox" data-done="${i.id}" ${i.done ? 'checked' : ''} aria-label="Fatto in più" />` : ''}
-              <div>${text}${topics ? `<p class="pl-topics">${topics}</p>` : ''}</div>
+              <div>${text}${topics ? `<div class="pl-topics">${topics}</div>` : ''}</div>
             </li>`
         })
         .join('')}</ul>
@@ -407,7 +412,7 @@ function briefHTML(state, items) {
         <li class="pl-act" style="${colorOf(state, a[0].subject_id)}">
           <h4>${activityTitle(state, a[0])}</h4>
           <p class="pl-meta">${clock(a[0].start)}–${clock(a.at(-1).end)} · ${activityMeta(state, a)}</p>
-          <p class="pl-topics">${topicsText(state, a)}</p>
+          <div class="pl-topics">${topicsText(state, a)}</div>
         </li>`
     )
     .join('')}</ul>`
@@ -476,7 +481,7 @@ function sectionsHTML(state, note) {
 function noteRowHTML(state, note) {
   const left = minutesLeft(note)
   const sim = note.kind === 'simulazione'
-  const time = note.finished_on ? `Fatto il ${shortDate(note.finished_on)}` : left ? formatHours(left) : 'Niente da fare'
+  const time = note.outside ? 'Non è nel Programma' : note.finished_on ? `Fatto il ${shortDate(note.finished_on)}` : left ? formatHours(left) : 'Niente da fare'
   return `
     <li class="pl-note">
       <span class="pl-note-title">${noteLink(note)}</span>

@@ -2864,6 +2864,7 @@ main.pl-page { max-width: 1296px; }
 .pl-day label.pl-time { cursor: pointer; }
 .pl-time input { flex: none; width: 20px; height: 20px; margin: 0; }
 .pl-topics { overflow-wrap: anywhere; }
+.pl-more summary { width: fit-content; padding: 4px 0; color: var(--muted); cursor: pointer; }
 .pl-row.is-done .pl-topics,
 .pl-act.is-done h3 { opacity: 0.55; text-decoration: line-through; }
 .pl-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-top: 20px; font-size: 0.88rem; }

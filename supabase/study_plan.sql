@@ -70,3 +70,6 @@ alter table public.plan_days add column if not exists draft boolean not null def
 -- Extra di oggi per arrivare al 100%: voci come items, con start = 0 e end = durata, perché non
 -- hanno un orario. null = non ancora calcolati. I widget non li leggono.
 alter table public.plan_days add column if not exists extras jsonb;
+-- Argomenti del Programma di una nota, salvati solo se se ne spunta uno: [{ id, title, words, known, part }].
+-- null = nessuna spunta, si ricavano dal Programma ogni volta.
+alter table public.plan_notes add column if not exists topics jsonb;

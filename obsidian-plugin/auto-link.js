@@ -1,14 +1,9 @@
+import { stems } from '../src/utils/words.js'
+
 // Collega da solo gli argomenti del Programma alle note di teoria della stessa materia.
 // Funzioni pure: confrontano le parole del titolo dell'argomento con titolo, paragrafi e testo
 // delle note. Un argomento segue anche quelli vicini nella stessa lezione, di solito nella stessa nota.
 
-const STOP = new Set(
-  (
-    'teorema teoremi proposizione definizione definizioni lemma corollario lezione dimostrazione esercizio esercizi ' +
-    'esempio esempi proprieta della delle dello degli dalla dalle dagli nella nelle negli alla alle agli con per tra ' +
-    'fra sono una uno come cosa quando dato dati'
-  ).split(' ')
-)
 const TITLE_WEIGHT = 4
 const SECTION_WEIGHT = 2.5
 const TEXT_WEIGHT = 0.4
@@ -17,17 +12,6 @@ const NEAR = 0.3
 // Sotto questi valori l'argomento resta da collegare a mano: meglio nessuna nota che quella sbagliata
 const MIN_SCORE = 1
 const MIN_LEAD = 1.2
-
-// Parole importanti ridotte alla radice: «matrice» e «matrici» sono la stessa
-export function stems(text) {
-  return (text || '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter((w) => (w.length > 2 || /\d[a-z]|[a-z]\d/.test(w)) && !STOP.has(w) && !/^\d+$/.test(w))
-    .map((w) => (w.length > 5 ? w.slice(0, Math.min(7, Math.max(5, w.length - 3))) : w.length > 3 ? w.slice(0, -1) : w))
-}
 
 // Map: parola → quanto conta in una nota
 function noteWeights({ name, sections, text }) {

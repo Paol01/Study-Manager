@@ -1,7 +1,7 @@
 // Regole per collegare da soli i PDF del corso (tabella program_files). Funzioni pure.
 // I PDF stanno in «<Materia>/Materiale del corso». Quelli delle lezioni vanno sulla loro lezione del
 // Programma, gli altri nel Materiale d'esame divisi per tipo. url resta vuoto: si aprono in Obsidian.
-import { stems } from './auto-link.js'
+import { stems } from '../src/utils/words.js'
 import { normalizeName } from './plan-notes.js'
 
 const MATERIAL_FOLDER = /^materiale\b/
