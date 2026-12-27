@@ -226,7 +226,7 @@ export async function setItemDone(state, id, done) {
   // Un ripasso ricorda com'erano gli argomenti, per annullarlo o cambiare com'è andato
   delete next.before
   delete next.ratings
-  if (done && item.type === 'ripasso') {
+  if (done && (item.type === 'ripasso' || item.type === 'rifai')) {
     next.before = Object.fromEntries(patches.map(([n]) => [n.id, { reviews_done: n.reviews_done, review_on: n.review_on }]))
     next.ratings = Object.fromEntries(patches.map(([n]) => [n.id, 'bene']))
   }
@@ -257,7 +257,7 @@ export async function rateReview(state, id, noteId, rating) {
   if (!note || !before) return
   const next = { ...item, ratings: { ...item.ratings, [noteId]: rating } }
   state.planDay = await updatePlanDay(state.planDay.id, { items: items.map((i) => (i === item ? next : i)) })
-  await saveNote(state, note, reviewPatch(before, state.today, rating))
+  await saveNote(state, note, reviewPatch({ ...note, ...before }, state.today, rating))
 }
 
 // Aggiunge alle voci di oggi i minuti veri di una sessione che ha seguito il Piano (ids: le sue voci).

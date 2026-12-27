@@ -3,7 +3,7 @@ import { shiftISO } from '../../utils/daily.js'
 import { esc } from '../../utils/html.js'
 import { obsidianUrl } from '../../utils/obsidian.js'
 import { nextReview, planExams, reviewsLeft } from '../../utils/plan.js'
-import { clock, isOnManyNotes, itemsMinutes, kindOf } from '../plan/format.js'
+import { clock, isOnManyNotes, itemsMinutes, itemTitle, kindOf } from '../plan/format.js'
 import { bindRatings, reviewHTML } from '../plan/review.js'
 import { computeRest, setItemDone } from '../plan/state.js'
 import { loadPlan } from '../sessions/plan-link.js'
@@ -19,7 +19,7 @@ const byDay = (iso, options) => new Date(iso + 'T12:00:00').toLocaleDateString('
 const longDate = (iso) => byDay(iso, { weekday: 'long', day: 'numeric', month: 'long' })
 const shortDate = (iso) => byDay(iso, { day: 'numeric', month: 'short' })
 
-const isCards = (item) => isOnManyNotes(item) && item.type !== 'finale'
+const isReview = (item) => ['ripasso', 'mescolate', 'rifai'].includes(item.type)
 const topicsCount = (n) => (n ? `${n} ${n === 1 ? 'argomento' : 'argomenti'}` : 'ancora nessuno')
 
 export async function renderReviews(root) {
@@ -54,7 +54,7 @@ const loadHistory = async () => (await listReviews()).filter((r) => r.status ===
 
 function draw(status, body, state) {
   const { plan } = state
-  const today = (plan?.planDay?.items || []).filter(isCards)
+  const today = (plan?.planDay?.items || []).filter(isReview)
   status.textContent = plan ? summary(today) : 'I ripassi partono dal Piano di studio.'
   body.innerHTML = `
     ${state.error ? `<p class="muted tt-err" role="alert">${esc(state.error)}</p>` : ''}
@@ -76,7 +76,7 @@ function draw(status, body, state) {
 
 function summary(today) {
   const open = today.filter((i) => !i.done)
-  if (open.length) return `Oggi ${formatHours(itemsMinutes(open))} di ripasso con le flashcard.`
+  if (open.length) return `Oggi ${formatHours(itemsMinutes(open))} di ripasso.`
   return today.length ? 'Per oggi hai ripassato tutto.' : 'Oggi niente da ripassare.'
 }
 
@@ -98,8 +98,8 @@ function todayHTML(plan, items) {
 function itemHTML(plan, item) {
   return `
     <li class="pl-act${item.done ? ' is-done' : ''}" style="${colorOf(plan, item.subject_id)}">
-      <h3>${kindOf(item)}</h3>
-      <p class="pl-meta">${esc(subjectOf(plan, item.subject_id).name)} · ${formatHours(itemsMinutes([item]))}</p>
+      <h3>${esc(isOnManyNotes(item) ? kindOf(item) : itemTitle(plan.notes, item))}</h3>
+      <p class="pl-meta">${esc(subjectOf(plan, item.subject_id).name)} · ${isOnManyNotes(item) ? '' : `${kindOf(item)} · `}${formatHours(itemsMinutes([item]))}</p>
       <ul class="pl-rows">
         <li class="pl-row${item.done ? ' is-done' : ''}">
           <label class="pl-time"><input type="checkbox" data-done="${item.id}" ${item.done ? 'checked' : ''} aria-label="Fatto dalle ${clock(item.start)} alle ${clock(item.end)}" />${clock(item.start)}–${clock(item.end)}</label>
@@ -112,7 +112,7 @@ function itemHTML(plan, item) {
 // Ripassi dei prossimi giorni, come li prevede il Piano
 function nextHTML(plan) {
   const days = plan.rest.days
-    .map(({ day, items }) => ({ day, items: items.filter((i) => i.type === 'ripasso' && !i.fresh) }))
+    .map(({ day, items }) => ({ day, items: items.filter((i) => i.type === 'rifai' || (i.type === 'ripasso' && !i.fresh)) }))
     .filter((d) => d.items.length)
   if (!days.length) return ''
   const row = ({ day, items }) => `
@@ -121,7 +121,7 @@ function nextHTML(plan) {
       ${items
         .map((i) => {
           const titles = i.note_ids.map((id) => plan.notes.find((n) => n.id === id)?.title).filter(Boolean)
-          return `<p style="${colorOf(plan, i.subject_id)}"><strong>${esc(subjectOf(plan, i.subject_id).name)}</strong> <span class="muted">${formatHours(itemsMinutes([i]))}</span><br />${esc(titles.join(' · '))}</p>`
+          return `<p style="${colorOf(plan, i.subject_id)}"><strong>${esc(subjectOf(plan, i.subject_id).name)}</strong> <span class="muted">${i.type === 'rifai' ? 'Esercizi da rifare · ' : ''}${formatHours(itemsMinutes([i]))}</span><br />${esc(titles.join(' · '))}</p>`
         })
         .join('')}
     </li>`

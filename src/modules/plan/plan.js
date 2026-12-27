@@ -186,6 +186,7 @@ function chooserHTML(state) {
                       )}</select>`
                     : '<a href="#esami">Aggiungi un appello</a>'
                 }
+                ${chosen ? `<label class="pl-redo"><input type="checkbox" data-redo="${exam.id}" ${exam.plan_redo === false ? '' : 'checked'} />Rifai gli esercizi</label>` : ''}
                 <span class="muted">${chosen ? coverage(state, exam) : dates.length ? 'Fuori dal piano' : 'Nessun appello in programma'}</span>
               </li>`
           })
@@ -233,7 +234,7 @@ function topicsText(state, items) {
     const text = 'Formule, errori tipici e correzioni delle simulazioni'
     return notes.length ? `${text}: ${notes.map((n) => noteLink(n)).join(' · ')}` : text
   }
-  if (item.type === 'ripasso' || item.type === 'mescolate') return reviewHTML(state, item)
+  if (['ripasso', 'mescolate', 'rifai'].includes(item.type)) return reviewHTML(state, item)
   if (!notes.length) return ''
   const topics = new Map()
   for (const t of items.flatMap((i) => i.topics || [])) if (!topics.has(t.title)) topics.set(t.title, t)
@@ -623,6 +624,7 @@ function bind(status, body, state) {
       await recomputeToday(state)
     })
   on('[data-include]', 'change', (box) => saveExam(box.dataset.include, { plan_excluded: !box.checked }))
+  on('[data-redo]', 'change', (box) => saveExam(box.dataset.redo, { plan_redo: box.checked }))
   on('[data-exam]', 'change', (sel) => saveExam(sel.dataset.exam, { plan_excluded: false, plan_appointment_id: sel.value }))
   // Un livello nuovo dice quanto manca da adesso: il tempo già contato riparte da zero
   on('[data-level]', 'change', (sel) =>

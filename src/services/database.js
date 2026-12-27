@@ -142,7 +142,7 @@ export async function listExams() {
     await supabase
       .from('exams')
       .select(
-        'id,subject_id,title,cfu,status,grade,passed_on,notes,plan_excluded,plan_appointment_id,created_at,subjects(id,name,color,cfu),exam_appointments(id,exam_id,label,exam_date,exam_time,location,outcome,notes,created_at)'
+        'id,subject_id,title,cfu,status,grade,passed_on,notes,plan_excluded,plan_appointment_id,plan_redo,created_at,subjects(id,name,color,cfu),exam_appointments(id,exam_id,label,exam_date,exam_time,location,outcome,notes,created_at)'
       )
       .order('created_at')
   )
@@ -584,7 +584,7 @@ export async function listReviews() {
   const fields = 'title,subject_id,subjects(id,name,color)'
   const [days, notes, old] = await Promise.all([
     supabase.from('plan_days').select('day,items').order('day').then(check),
-    supabase.from('plan_notes').select(`id,${fields}`).eq('kind', 'teoria').then(check),
+    supabase.from('plan_notes').select(`id,${fields}`).in('kind', ['teoria', 'esercizi', 'codice']).then(check),
     supabase
       .from('reviews')
       .select(`id,program_item_id,due_date,status,rating,completed_at,program_items(${fields})`)
@@ -596,7 +596,7 @@ export async function listReviews() {
   const today = todayISO()
   const fromPlan = days.flatMap(({ day, items }) =>
     items
-      .filter((i) => i.type === 'ripasso' && (i.done || day >= today))
+      .filter((i) => ['ripasso', 'rifai'].includes(i.type) && (i.done || day >= today))
       .flatMap((i) =>
         i.note_ids
           .filter((id) => noteById.has(id))

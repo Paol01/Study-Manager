@@ -1,11 +1,21 @@
 import { esc } from '../../utils/html.js'
 import { flashcardsUrl, obsidianUrl } from '../../utils/obsidian.js'
-import { CARDS_PER_MINUTE, REVIEW_RATINGS } from '../../utils/plan.js'
+import { CARDS_PER_MINUTE, REVIEW_RATINGS, topicsOf } from '../../utils/plan.js'
 import { rateReview } from './state.js'
 
 // Ripassi del Piano: carte da aprire in Obsidian e com'è andata. Li usano Piano e Ripassi.
 
 const noteLink = (note) => `<a href="${esc(obsidianUrl(note.vault_path))}" title="Apri in Obsidian">${esc(note.title)}</a>`
+
+// «Rifai senza guardare la soluzione: Tipo A · Tipo D»
+function redoHTML(item, note) {
+  const links = (item.topics || []).map((t) => {
+    const anchor = topicsOf(note).find((s) => s.title === t.title)?.anchor ?? t.title
+    return `<a href="${esc(obsidianUrl(note.vault_path, anchor))}" title="Apri in Obsidian">${esc(t.title)}</a>`
+  })
+  const what = links.length > 1 ? 'un esercizio per tipo' : 'due esercizi'
+  return `Rifai ${what}, senza guardare la soluzione${links.length ? `: ${links.join(' · ')}` : ''}`
+}
 
 const cardsLink = (url, label) => `<a class="pl-cards" href="${esc(url)}" title="Apri in Obsidian">${label}</a>`
 
@@ -32,6 +42,7 @@ export function reviewHTML(state, item) {
     const from = notes.length === 1 ? noteLink(notes[0]) : `${notes.length} argomenti già studiati`
     return `${Math.min(limit, total)} carte a caso da ${from}. ${cardsLink(flashcardsUrl(notes, { limit, mix: true }), 'Apri le carte')}`
   }
+  if (item.type === 'rifai' && !(item.id && item.done && item.before)) return redoHTML(item, notes[0])
   const withCards = notes.filter((n) => n.cards)
   // Subito dopo lo studio solo una parte: le altre arrivano al primo ripasso
   const limit = item.fresh ? (item.end - item.start) * CARDS_PER_MINUTE : 0

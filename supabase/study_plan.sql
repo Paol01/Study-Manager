@@ -76,6 +76,10 @@ alter table public.plan_days add column if not exists extras jsonb;
 -- [{ id, title, status, words, missing, known, part }]. null = nota mai toccata, si ricavano ogni volta.
 alter table public.plan_notes add column if not exists topics jsonb;
 -- Flashcard della nota, contate dal plugin Obsidian, e giorno del prossimo ripasso quando non è
--- quello normale (2, 7 e 18 giorni dopo la fine), perché dipende da com'è andato l'ultimo.
+-- quello normale (subito, poi 2, 7 e 18 giorni dopo la fine), perché dipende da com'è andato l'ultimo.
 alter table public.plan_notes add column if not exists cards smallint not null default 0;
 alter table public.plan_notes add column if not exists review_on date;
+
+-- Qualche giorno dopo si rifanno due esercizi di ogni capitolo già fatto: si sceglie materia per materia.
+-- Per gli esercizi review_on è il giorno in cui rifarli e reviews_done = 1 vuol dire già rifatti.
+alter table public.exams add column if not exists plan_redo boolean not null default true;

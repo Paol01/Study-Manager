@@ -29,6 +29,7 @@ const ACTIVITY_OF_TYPE = {
   correzione: 'Revisione',
   ripasso: 'Ripasso programmato',
   mescolate: 'Ripasso programmato',
+  rifai: 'Esercizi',
   finale: 'Ripasso programmato',
 }
 // Una voce vale come studiata anche se mancano questi minuti
