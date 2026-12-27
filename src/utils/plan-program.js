@@ -1,5 +1,5 @@
 import { buildTree, flattenTree } from './calculations.js'
-import { minutesLeft } from './plan.js'
+import { isReview, minutesLeft, MISSING, sectionProgress, withParts } from './plan.js'
 import { stems } from './words.js'
 
 // Collegamento fra le note di teoria del Piano e gli argomenti del Programma: funzioni pure.
@@ -49,18 +49,12 @@ export function levelFromProgram(link) {
   return levels.reduce((tot, l) => tot + l, 0) / levels.length >= 0.5 ? 1 : 0
 }
 
-// Modifica da salvare quando il Programma è cambiato dall'ultima volta (program_level), o null.
-// Un argomento andato avanti può solo togliere lavoro e uno tornato indietro solo rimetterne:
-// così il tempo già studiato nel Piano e i livelli scelti a mano non si perdono.
+// Modifica da salvare quando il livello della nota nel Programma è cambiato (program_level), o null.
+// Un livello più avanti scelto a mano resta, finché nel Programma non si torna indietro.
 export function levelPatch(note, level) {
   if (level === null || note.program_level === level) return null
-  const seen = { program_level: level }
-  const reset = { level, minutes_done: 0, finished_on: null, reviews_done: 0 }
-  const change = minutesLeft({ ...note, ...reset }) - minutesLeft(note)
-  const first = note.program_level === null
-  const forward = first || level > note.program_level
-  if (forward ? change < 0 : change > 0) return { ...seen, ...reset }
-  return seen
+  const back = note.program_level !== null && level < note.program_level
+  return { program_level: level, level: back ? level : Math.max(level, note.level) }
 }
 
 // Argomenti da segnare come studiati quando `note` è finita: quelli le cui note sono tutte finite
@@ -94,7 +88,7 @@ function paragraphOf(item, titles) {
 const LOOSE_MAX = 1.5
 
 // Argomenti del Programma di una nota, nella forma dei sotto-argomenti del Piano:
-// [{ id, title, words, anchor }]. Le parole di ogni paragrafo si dividono fra i suoi argomenti.
+// [{ id, title, status, words, anchor }]. Le parole di ogni paragrafo si dividono fra i suoi argomenti.
 // Quelle dei paragrafi che non corrispondono a nessun titolo vanno agli argomenti rimasti senza
 // paragrafo e, quando avanzano, a quelli del paragrafo prima (o dopo). Il totale resta quello della nota.
 function programTopics(sections, items) {
@@ -102,7 +96,7 @@ function programTopics(sections, items) {
   const place = items.map((i) => paragraphOf(i, titles))
   const topics = items.map(({ id, title }, i) => {
     const section = place[i].sure ? sections[place[i].index] : null
-    return { id, title, words: 0, anchor: section ? section.anchor || section.title : '' }
+    return { id, title, status: items[i].status, words: 0, anchor: section ? section.anchor || section.title : '' }
   })
   const inside = (index) => topics.filter((_, i) => place[i].index === index)
   const near = (index) => {
@@ -142,6 +136,51 @@ function withSaved(topics, saved) {
   return out
 }
 
+// Ogni argomento conta secondo il suo stato: quello padroneggiato non entra nel piano, quello
+// studiato si ripassa. Un livello della nota diverso da quello del Programma, scelto a mano o messo
+// dopo un esame o una simulazione andati male, vale per tutti: toglie lavoro o ne rimette.
+function withMissing(topics, note) {
+  const chosen = MISSING[note.level]
+  const { level, program_level: seen } = note
+  const limit = seen === null || level === seen ? (m) => m : level > seen ? (m) => Math.min(m, chosen) : (m) => Math.max(m, chosen)
+  return topics.map((t) => ({ ...t, missing: limit(MISSING[LEVEL_OF_STATUS[t.status] ?? 0]) }))
+}
+
+// Modifica da salvare quando in una nota già cominciata gli argomenti sono cambiati nel Programma
+// dall'ultimo salvataggio (note.topics), o null. Il tempo degli altri argomenti resta contato.
+export function topicsPatch(note, day) {
+  const saved = note.topics
+  if (!note.program || !saved?.length || !(note.minutes_done || note.finished_on)) return null
+  const before = new Map(sectionProgress({ ...note, program: saved }).map((s) => [s.id, s]))
+  const same = (t) => before.has(t.id) && (before.get(t.id).status ?? t.status) === t.status
+  if (note.program.every(same) && saved.length === note.program.length) return null
+  const parts = new Map(
+    note.program.map((t) => {
+      const old = before.get(t.id)
+      if (!old || same(t)) return [t, old?.part || 0]
+      // Segnare «Studiato» un argomento già fatto nel piano lo conferma soltanto
+      const forward = LEVEL_OF_STATUS[t.status] > LEVEL_OF_STATUS[old.status]
+      return [t, forward && old.part >= 1 ? 1 : 0]
+    })
+  )
+  // Prima quelli finiti, poi quello cominciato: i minuti fatti si contano dall'inizio
+  const place = (t) => (parts.get(t) >= 1 ? 0 : parts.get(t) > 0 ? 1 : 2)
+  const sections = [...note.program].sort((a, b) => place(a) - place(b))
+  return withParts(note, sections, parts, note.finished_on || day)
+}
+
+// Voci di oggi ancora da fare che non corrispondono più al Programma: un argomento uscito dal
+// piano, o che adesso è solo da ripassare (o non lo è più)
+export function isOutdated(item, notes) {
+  if (item.done || item.type !== 'teoria') return false
+  const note = notes.find((n) => n.id === item.note_ids[0])
+  if (!note?.program) return false
+  return (item.topics || []).some(({ title, review }) => {
+    const topic = note.program.find((t) => t.title === title)
+    return !topic || topic.known || !topic.missing || isReview(topic) !== Boolean(review)
+  })
+}
+
 // Il Piano segue il Programma. Aggiunge alle note (solo in memoria):
 // - program: gli argomenti del Programma di una nota di teoria, al posto dei suoi paragrafi;
 // - outside: la nota non ha argomenti nel Programma (o è pratica di un capitolo che non ne ha).
@@ -154,7 +193,7 @@ export function followProgram(notes, links) {
   const outside = new Set(notes.filter((n) => n.kind === 'teoria' && !chapters.has(key(n))).map(key))
   for (const note of notes) {
     const link = links.get(note.id)
-    note.program = link ? withSaved(programTopics(note.sections || [], link.items), note.topics) : null
+    note.program = link ? withMissing(withSaved(programTopics(note.sections || [], link.items), note.topics), note) : null
     note.outside = subjects.has(note.subject_id) && (note.kind === 'teoria' ? !link : outside.has(key(note)))
   }
 }

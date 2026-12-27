@@ -20,7 +20,8 @@ export const KINDS = {
   finale: 'Ripasso finale',
 }
 
-const MISSING = [1, 0.5, 0.2, 0]
+// Quanto manca a ogni livello, da Da iniziare a Pronto
+export const MISSING = [1, 0.5, 0.2, 0]
 const DIFFICULTY_FACTOR = { 1: 0.75, 2: 1, 3: 1.35 }
 const MINUTES_PER_1000 = { teoria: 120, esercizi: 45, codice: 60, quesiti: 30, domande: 30 }
 const SIMULATION_MINUTES = 180
@@ -61,7 +62,8 @@ export const topicsOf = (note) => note.program || note.sections || []
 // Minuti che servono in tutto per una nota, al livello e alla difficoltà impostati
 function noteMinutes(note) {
   if (note.outside) return 0
-  const missing = MISSING[note.level]
+  // Con gli argomenti del Programma ognuno ha il suo «quanto manca», già contato in toStudyPart
+  const missing = note.program ? 1 : MISSING[note.level]
   if (!missing) return 0
   if (note.kind === 'simulazione') return SIMULATION_MINUTES
   const part = toStudyPart(note)
@@ -70,33 +72,43 @@ function noteMinutes(note) {
   return Math.max(MIN_PIECE, round5(minutes))
 }
 
-// Quanta parte della nota resta togliendo i sotto-argomenti che si sanno già (0-1)
+// Parole di un sotto-argomento che restano da studiare: nessuna se si sa già
+const openWords = (s) => (s.known ? 0 : s.words * (s.missing ?? 1))
+
+// Quanta parte della nota resta togliendo quello che si sa già (0-1)
 function toStudyPart(note) {
   const sections = topicsOf(note)
   const total = sum(sections, (s) => s.words)
-  return total ? sum(sections.filter((s) => !s.known), (s) => s.words) / total : 1
+  return total ? sum(sections, openWords) / total : 1
 }
 
 // Sotto-argomenti da studiare con il loro posto [start, end] dentro i minuti della nota
 function sectionSpans(sections, minutes) {
-  const open = (sections || []).filter((s) => !s.known)
-  const total = sum(open, (s) => s.words)
+  const open = (sections || []).filter((s) => openWords(s) > 0)
+  const total = sum(open, openWords)
   let words = 0
   return open.map((section) => {
     const start = (words / total) * minutes
-    words += section.words
+    words += openWords(section)
     return { section, start, end: (words / total) * minutes }
   })
 }
 
-// Sotto-argomenti che cadono fra due momenti dello studio di una nota: [{ title, again }].
-// again segna quelli cominciati nella voce precedente. Una parte minima non conta.
+// Un argomento già studiato si ripassa soltanto
+export const isReview = (section) => section.missing > 0 && section.missing <= MISSING[2]
+
+// Sotto-argomenti che cadono fra due momenti dello studio di una nota: [{ title, again, review }].
+// again segna quelli cominciati nella voce precedente, review quelli solo da ripassare. Una parte minima non conta.
 function topicsBetween(spans, from, to) {
   const enough = (s) => Math.min(5, (s.end - s.start) / 2)
   const overlap = (s) => Math.min(s.end, to) - Math.max(s.start, from)
   let found = spans.filter((s) => overlap(s) >= enough(s))
   if (!found.length && spans.length) found = [[...spans].sort((a, b) => overlap(b) - overlap(a))[0]]
-  return found.map((s) => ({ title: s.section.title, again: from - s.start >= enough(s) }))
+  return found.map((s) => ({
+    title: s.section.title,
+    again: from - s.start >= enough(s),
+    ...(isReview(s.section) ? { review: true } : {}),
+  }))
 }
 
 // Sotto-argomenti di una nota con quanto ne è già stato studiato (part, 0-1)
@@ -127,7 +139,13 @@ export function sectionPatch(note, index, known) {
     const lastStudied = sections.findLastIndex((s) => !s.known && parts.get(s) >= 1)
     if (lastStudied > index) sections.splice(lastStudied, 0, ...sections.splice(index, 1))
   }
-  const total = noteMinutes({ ...note, program: sections })
+  return withParts(note, sections, parts, note.finished_on)
+}
+
+// Modifica da salvare con i sotto-argomenti `sections` e quanto ne è stato studiato (parts).
+// finishedOn: il giorno da scrivere se non resta più niente da studiare.
+export function withParts(note, sections, parts, finishedOn) {
+  const total = noteMinutes({ ...note, ...(note.program ? { program: sections } : { sections }) })
   const spans = sectionSpans(sections, total)
   const complete = spans.length > 0 && spans.every((s) => parts.get(s.section) >= 1)
   const studied = sum(spans, (s) => (s.end - s.start) * parts.get(s.section))
@@ -135,7 +153,7 @@ export function sectionPatch(note, index, known) {
     // Le spunte sugli argomenti del Programma stanno a parte: sections segue la nota nel vault
     [note.program ? 'topics' : 'sections']: sections,
     minutes_done: complete ? total : Math.min(Math.round(studied), Math.max(0, total - MIN_PIECE)),
-    finished_on: complete ? note.finished_on : null,
+    finished_on: complete ? finishedOn : null,
     ...(complete && note.finished_on ? {} : { reviews_done: 0 }),
   }
 }
