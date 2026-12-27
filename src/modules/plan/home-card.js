@@ -36,6 +36,7 @@ function draw(el, state) {
   const items = state.planDay?.items || []
   const next = state.rest.days.find((d) => d.items.length)
   if (!items.length && !next) return
+  const extras = (state.planDay?.extras || []).filter((i) => !i.done)
   el.hidden = false
   el.innerHTML = `
     <div class="home-ov-head">
@@ -50,6 +51,7 @@ function draw(el, state) {
         ? `<ul class="home-plan-list">${items.map((i) => rowHTML(state, i)).join('')}</ul>`
         : `<p class="muted home-ov-empty">Oggi non c’è niente nel piano. ${nextText(state, next)}</p>`
     }
+    ${extras.length ? `<a class="home-plan-extra" href="#piano">In più per arrivare al 100%: ${formatHours(itemsMinutes(extras))}, se ti avanza tempo ›</a>` : ''}
   `
   el.querySelectorAll('[data-plan-done]').forEach((box) =>
     box.addEventListener('change', async () => {

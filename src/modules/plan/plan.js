@@ -219,6 +219,7 @@ const itemNotes = (state, item) => item.note_ids.map((id) => state.notes.find((n
 // Sotto-argomenti di una o più voci sulla stessa nota, senza ripetizioni
 function topicsText(state, items) {
   const [item] = items
+  if (item.type === 'correzione') return 'Rivedi gli errori e scrivi il voto'
   if (item.type === 'finale') return 'Formule, errori tipici e correzioni delle simulazioni'
   const notes = itemNotes(state, item)
   if (item.type === 'ripasso') return notes.map((n) => noteLink(n)).join(' · ')
@@ -280,7 +281,7 @@ function activityHTML(state, items, checkable) {
     </li>`
 }
 
-function dayHTML(state, items, { title, checkable = false, note = '', foot = '' }) {
+function dayHTML(state, items, { title, checkable = false, note = '', foot = '', extra = '' }) {
   const done = itemsMinutes(items.filter((i) => i.done))
   const total = formatHours(itemsMinutes(items))
   return `
@@ -292,7 +293,35 @@ function dayHTML(state, items, { title, checkable = false, note = '', foot = '' 
       ${note}
       ${items.length ? `<ul class="pl-acts">${activities(items).map((a) => activityHTML(state, a, checkable)).join('')}</ul>` : ''}
       ${foot}
+      ${extra}
     </section>`
+}
+
+// Extra del giorno: si fanno solo se avanza tempo e portano la preparazione verso il 100%
+function extrasHTML(state, items, checkable = false) {
+  if (!items?.length) return ''
+  return `
+    <div class="pl-extra">
+      <div class="pl-extra-head"><h3>In più, per arrivare al 100%</h3><span>${formatHours(itemsMinutes(items))}</span></div>
+      ${checkable ? '<p class="muted">Solo se ti avanza tempo: quello che non fai si divide nei giorni dopo.</p>' : ''}
+      <ul>${items
+        .map((i) => {
+          const text = `<strong>${activityTitle(state, i)}</strong> <span class="pl-meta">${esc(subjectOf(state, i.subject_id).name)} · ${KINDS[i.type]} · ${formatHours(itemsMinutes([i]))}</span>`
+          const topics = topicsText(state, [i])
+          return `
+            <li class="${i.done ? 'is-done' : ''}">
+              ${checkable ? `<input type="checkbox" data-done="${i.id}" ${i.done ? 'checked' : ''} aria-label="Fatto in più" />` : ''}
+              <div>${text}${topics ? `<p class="pl-topics">${topics}</p>` : ''}</div>
+            </li>`
+        })
+        .join('')}</ul>
+    </div>`
+}
+
+// Frase sotto il piano di oggi quando gli extra di oggi non ci sono
+function noExtrasText(state) {
+  const next = [...state.extras.keys()].filter((d) => d > state.today).sort()[0]
+  return next ? `<p class="muted pl-extra-none">Gli extra per arrivare al 100% cominciano ${longDate(next)}.</p>` : ''
 }
 
 function daysTo(state, date) {
@@ -332,7 +361,9 @@ function todayHTML(state) {
     (e.exam_appointments || []).some((a) => a.exam_date === state.today && a.outcome === 'scheduled' && !e.plan_excluded)
   )
   const examNote = exam ? `<p><strong>Oggi hai l’esame di ${esc(exam.title)}.</strong></p>` : ''
-  const nextDay = next ? dayHTML(state, next.items, { title: longDate(next.day) }) : ''
+  const nextExtra = next ? extrasHTML(state, state.extras.get(next.day)) : ''
+  const nextDay = next ? dayHTML(state, next.items, { title: longDate(next.day), extra: nextExtra }) : ''
+  const extras = state.planDay?.extras || []
   const late = items.some((i) => !i.done && i.end <= nowMinutes())
   const button = `<button type="button" class="ghost" data-recompute>${items.length ? 'Ricalcola da adesso' : 'Controlla di nuovo'}</button>`
   if (!items.length) {
@@ -344,6 +375,7 @@ function todayHTML(state) {
             <p>Per il resto di oggi non c’è niente nel piano. Le ore di studio vengono dall’<a href="#orario">Orario</a>.</p>
             ${button}
           </section>
+          ${extras.length ? `<section class="card">${extrasHTML(state, extras, true)}</section>` : ''}
           ${nextDay}
         </div>
         <aside>${examsHTML(state)}</aside>
@@ -357,8 +389,9 @@ function todayHTML(state) {
           checkable: true,
           note: examNote,
           foot: `<div class="pl-foot"><span class="muted">${late ? 'Per spostare più avanti le voci già passate, ricalcola.' : 'Quello che non spunti torna nei prossimi giorni.'}</span>${button}</div>`,
+          extra: extrasHTML(state, extras, true) || noExtrasText(state),
         })}
-        ${next ? `<section class="card pl-next"><div class="pl-day-head"><h2>${longDate(next.day)}</h2><span class="muted">${formatHours(itemsMinutes(next.items))}</span></div>${briefHTML(state, next.items)}</section>` : ''}
+        ${next ? `<section class="card pl-next"><div class="pl-day-head"><h2>${longDate(next.day)}</h2><span class="muted">${formatHours(itemsMinutes(next.items))}</span></div>${briefHTML(state, next.items)}${nextExtra}</section>` : ''}
       </div>
       <aside>
         ${examsHTML(state)}
@@ -406,7 +439,7 @@ function calendarHTML(state) {
               ({ day, items, exam }) => `
                 <div class="pl-date${exam ? ' is-exam' : ''}">
                   <div class="pl-date-head"><h3>${byDay(day, { weekday: 'long' })} ${Number(day.slice(8))}</h3>${items.length ? `<span class="muted">${formatHours(itemsMinutes(items))}</span>` : ''}</div>
-                  ${exam ? `<p><strong>Esame: ${esc(exam.join(', '))}</strong></p>` : items.length ? briefHTML(state, items) : '<p class="muted">Libero</p>'}
+                  ${exam ? `<p><strong>Esame: ${esc(exam.join(', '))}</strong></p>` : items.length ? briefHTML(state, items) + extrasHTML(state, state.extras.get(day)) : '<p class="muted">Libero</p>'}
                 </div>`
             )
             .join('')}

@@ -954,19 +954,19 @@ export async function updatePlanNotes(ids, patch) {
 }
 
 export async function getPlanDay(day) {
-  const rows = check(await supabase.from('plan_days').select('id,day,items,draft').eq('day', day))
+  const rows = check(await supabase.from('plan_days').select('id,day,items,extras,draft').eq('day', day))
   return rows[0] || null
 }
 
 // Fissa il piano di oggi, al posto di un'eventuale bozza. Se un altro dispositivo l'ha già
 // fissato vale il suo.
-export async function fixPlanDay(day, items) {
+export async function fixPlanDay(day, items, extras) {
   check(
     await supabase
       .from('plan_days')
-      .upsert({ day, items, draft: false }, { onConflict: 'user_id,day', ignoreDuplicates: true })
+      .upsert({ day, items, extras, draft: false }, { onConflict: 'user_id,day', ignoreDuplicates: true })
   )
-  check(await supabase.from('plan_days').update({ items, draft: false }).eq('day', day).eq('draft', true))
+  check(await supabase.from('plan_days').update({ items, extras, draft: false }).eq('day', day).eq('draft', true))
   return getPlanDay(day)
 }
 
@@ -975,8 +975,9 @@ export async function savePlanDrafts(rows) {
   check(await supabase.from('plan_days').upsert(rows, { onConflict: 'user_id,day' }))
 }
 
-export async function updatePlanDay(id, items) {
-  return check(await supabase.from('plan_days').update({ items }).eq('id', id).select().single())
+// patch: { items } e/o { extras }
+export async function updatePlanDay(id, patch) {
+  return check(await supabase.from('plan_days').update(patch).eq('id', id).select().single())
 }
 
 /* --- Attività giornaliere --- */

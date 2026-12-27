@@ -3,6 +3,7 @@
 // Tiene anche aggiornati gli argomenti del piano di studio (plan_notes) con le note del vault.
 import { Plugin, PluginSettingTab, Setting, Notice, FuzzySuggestModal, Modal, Platform, TFile, TFolder } from 'obsidian'
 import { createClient } from '@supabase/supabase-js'
+import { matchNotes, unlinkedItems } from './auto-link.js'
 import { classify, noteTitle, planChanges, readNote } from './plan-notes.js'
 
 const SUPABASE_URL = 'https://brqlquwxasnpxfpwvjeu.supabase.co'
@@ -16,6 +17,8 @@ const FOLDER_DEBOUNCE_MS = 50
 // Il piano si aggiorna poco dopo l'avvio (OneDrive finisce di scaricare) e quando si smette di scrivere
 const PLAN_START_MS = 60 * 1000
 const PLAN_QUIET_MS = 2 * 60 * 1000
+// Al ritorno su Obsidian si cercano argomenti nuovi scritti sul sito, non più spesso di così
+const PLAN_FOCUS_MS = 10 * 60 * 1000
 const PLAN_PAGE = 1000
 const PLAN_COLUMNS = 'id,subject_id,kind,title,chapter,vault_path,words,sections,minutes_done,position'
 
@@ -72,7 +75,7 @@ function sleep(ms) {
 
 export default class StudyManagerPlugin extends Plugin {
   async onload() {
-    this.data = Object.assign({ auth: {}, autoPlan: true, planFolders: {} }, await this.loadData())
+    this.data = Object.assign({ auth: {}, autoPlan: true, autoLink: true, autoLinked: [], planFolders: {} }, await this.loadData())
     this.items = []
     this.subjects = new Map()
     this.recentFolderRenames = []
@@ -152,6 +155,9 @@ export default class StudyManagerPlugin extends Plugin {
       if (file instanceof TFile && classify(file.path)) this.schedulePlanSync(PLAN_QUIET_MS)
     }
     for (const event of ['create', 'modify', 'rename']) this.registerEvent(this.app.vault.on(event, onChange))
+    this.registerDomEvent(window, 'focus', () => {
+      if (this.data.autoPlan && Date.now() - (this.lastPlanSync || Date.now()) > PLAN_FOCUS_MS) this.syncPlan()
+    })
   }
 
   schedulePlanSync(delay) {
@@ -159,12 +165,13 @@ export default class StudyManagerPlugin extends Plugin {
     if (this.data.autoPlan) this.planTimer = setTimeout(() => this.syncPlan(), delay)
   }
 
-  async loadPlanRows() {
+  // Legge una tabella intera, a pagine
+  async loadRows(table, columns) {
     const rows = []
     for (let from = 0; ; from += PLAN_PAGE) {
       const { data, error } = await this.db
-        .from('plan_notes')
-        .select(PLAN_COLUMNS)
+        .from(table)
+        .select(columns)
         .order('id')
         .range(from, from + PLAN_PAGE - 1)
       if (error) throw error
@@ -177,7 +184,9 @@ export default class StudyManagerPlugin extends Plugin {
     const files = []
     for (const file of this.app.vault.getMarkdownFiles()) {
       const info = classify(file.path)
-      if (info) files.push({ path: file.path, ...info, ...readNote(info.name, await this.app.vault.cachedRead(file)) })
+      if (!info) continue
+      const text = await this.app.vault.cachedRead(file)
+      files.push({ path: file.path, ...info, ...readNote(info.name, text), text })
     }
     return files
   }
@@ -194,13 +203,15 @@ export default class StudyManagerPlugin extends Plugin {
       if (!(manual ? await this.requireLogin() : await this.isLoggedIn())) return
       const [subjects, rows, files] = await Promise.all([
         this.db.from('subjects').select('id,name'),
-        this.loadPlanRows(),
+        this.loadRows('plan_notes', PLAN_COLUMNS),
         this.readPlanFiles(),
       ])
       if (subjects.error) throw subjects.error
       const changes = planChanges({ files, rows, subjects: subjects.data, folders: this.data.planFolders })
       await this.savePlanChanges(changes)
       const names = new Map(subjects.data.map((s) => [s.id, s.name]))
+      if (this.data.autoLink) await this.linkProgram([...rows, ...changes.inserts], files, names)
+      this.lastPlanSync = Date.now()
       if (manual) new PlanSyncModal(this, changes, names).open()
       else this.notifyPlanChanges(changes, names)
     } catch (e) {
@@ -209,6 +220,50 @@ export default class StudyManagerPlugin extends Plugin {
       else console.warn('Study Manager: aggiornamento del Piano non riuscito', e)
     } finally {
       this.planSyncing = false
+    }
+  }
+
+  // Collega gli argomenti del Programma senza nota alla nota di teoria più adatta della loro materia.
+  // I collegamenti già fatti non cambiano; quelli incerti restano da fare a mano.
+  async linkProgram(rows, files, names) {
+    const [items, programNotes] = await Promise.all([
+      this.loadRows('program_items', 'id,subject_id,parent_id,title,position,obsidian_path'),
+      this.loadRows('program_notes', 'id,program_item_id,kind'),
+    ])
+    items.sort((a, b) => a.position - b.position)
+    const linked = programNotes.filter((n) => n.kind === 'nota' && n.program_item_id)
+    const open = unlinkedItems(items, linked, new Set(this.data.autoLinked))
+    const byPath = new Map(files.map((f) => [f.path, f]))
+    for (const subjectId of new Set(open.map((i) => i.subject_id))) {
+      const inSubject = (x) => x.subject_id === subjectId
+      const notes = rows
+        .filter((r) => inSubject(r) && r.kind === 'teoria' && byPath.has(r.vault_path))
+        .map((r) => byPath.get(r.vault_path))
+      const matches = matchNotes(items.filter(inSubject), open.filter(inSubject), notes)
+      let count = 0
+      for (const path of new Set(matches.map((m) => m.path))) {
+        const ids = matches.filter((m) => m.path === path).map((m) => m.id)
+        // Se intanto è stato collegato a mano vale quello
+        const { data, error } = await this.db
+          .from('program_items')
+          .update({ obsidian_path: path })
+          .in('id', ids)
+          .is('obsidian_path', null)
+          .select('id')
+        if (error) throw error
+        this.data.autoLinked.push(...ids)
+        await this.saveData(this.data)
+        for (const i of this.items) if (data.some((d) => d.id === i.id)) i.obsidian_path = path
+        count += data.length
+      }
+      if (count) {
+        const left = open.filter(inSubject).length - matches.length
+        const rest = left ? ` Da collegare a mano: ${left}.` : ''
+        new Notice(
+          `Study Manager: ${count === 1 ? '1 argomento collegato' : `${count} argomenti collegati`} alle note di ${names.get(subjectId) || 'una materia'}.${rest}`,
+          10000
+        )
+      }
     }
   }
 
@@ -965,6 +1020,15 @@ class StudyManagerSettingTab extends PluginSettingTab {
             this.plugin.data.autoPlan = value
             await this.plugin.saveData(this.plugin.data)
             this.plugin.schedulePlanSync(PLAN_QUIET_MS)
+          })
+        )
+      new Setting(containerEl)
+        .setName('Collega da solo il Programma alle note')
+        .setDesc('Insieme al Piano: gli argomenti senza nota ricevono la nota di teoria più adatta. Quelli già collegati non cambiano.')
+        .addToggle((t) =>
+          t.setValue(this.plugin.data.autoLink).onChange(async (value) => {
+            this.plugin.data.autoLink = value
+            await this.plugin.saveData(this.plugin.data)
           })
         )
       return
