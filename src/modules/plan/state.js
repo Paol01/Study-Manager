@@ -1,5 +1,6 @@
 import {
   fixPlanDay,
+  getPlanDay,
   listPlanDays,
   listPlanNotes,
   listSessionMinutes,
@@ -16,6 +17,7 @@ import {
   buildPlan,
   extraPlan,
   minutesLeft,
+  noteMinutes,
   PIN_MINUTES,
   planExams,
   planWithMoreTime,
@@ -23,9 +25,11 @@ import {
   reviewPatch,
   weakPatches,
 } from '../../utils/plan.js'
+import { chosenTopics, donePatch, openTopics, partsOf, passedTopics, STUDY_KINDS, undoneParts } from '../../utils/plan-done.js'
 import {
   followProgram,
   isOutdated,
+  isStudied,
   itemsToMark,
   levelFromProgram,
   levelPatch,
@@ -44,6 +48,10 @@ const DRAFT_DAYS = 7
 const PACE_DAYS = 60
 // Giorni passati da cui si ricavano le ore vere: pochi, così il piano segue le abitudini di adesso
 const HOURS_DAYS = 14
+// Giorni passati in cui si può ancora correggere quello che si è fatto
+export const EDIT_DAYS = 7
+// Una voce spuntata almeno questi minuti prima della sua fine riordina il resto di oggi
+const EARLY_MINUTES = 10
 
 export const nowMinutes = () => {
   const d = new Date()
@@ -72,6 +80,9 @@ export async function openPlan({ items, programNotes, planDay, ...data }) {
     planDay: planDay?.draft ? null : planDay,
     rest: null,
     moreTime: [],
+    past: past.filter((d) => d.day >= shiftISO(data.today, -EDIT_DAYS)),
+    // Voci passate e non spuntate, tolte da oggi rifacendo il piano
+    dropped: [],
   }
   await syncProgram(state)
   if (state.schedule.isHoliday(state.today)) {
@@ -83,6 +94,7 @@ export async function openPlan({ items, programNotes, planDay, ...data }) {
   // più vacanza (vedi clearToday)
   const cleared = state.planDay && !state.planDay.extras && state.planDay.items.every((i) => i.done)
   if (cleared || state.planDay?.items.some((i) => isOutdated(i, state.notes))) {
+    await recordFromProgram(state)
     await recomputeToday(state)
     return state
   }
@@ -156,10 +168,42 @@ function todayItems(state, done, from) {
     exams: planExams(state.exams, state.today),
     blocksOn: plannedBlocks(state),
     from: state.today,
-    fromMinutes: Math.max(from, ...done.map((i) => i.end)),
+    fromMinutes: from,
   })
   const items = plan.days[0]?.items || []
   return [...done, ...items.map((i) => ({ ...i, id: crypto.randomUUID(), done: false }))]
+}
+
+// Una voce già fatta non può finire più tardi di adesso, così il suo posto torna libero. Se era già
+// cominciata finisce adesso (minutes: la durata prevista, per annullarla), altrimenti si sposta indietro.
+function settle(done, now) {
+  let end = now
+  return done
+    .toSorted((a, b) => b.end - a.end)
+    .map((item) => {
+      if (item.end <= now) return item
+      const length = item.end - item.start
+      if (now - item.start >= Math.max(EARLY_MINUTES, length / 3)) return { ...item, end: now, minutes: item.minutes || length }
+      const start = Math.max(0, end - length)
+      end = start
+      return { ...item, start, end: start + length }
+    })
+    .sort((a, b) => a.start - b.start)
+}
+
+// Voci di studio già passate, non spuntate, che il nuovo piano toglie da oggi: la pagina chiede se erano fatte
+function droppedItems(state, now) {
+  const items = state.planDay?.items || []
+  const recorded = new Set(items.filter((i) => i.manual).map((i) => i.note_ids[0]))
+  const isOpen = (item) => {
+    const note = state.notes.find((n) => n.id === item.note_ids[0])
+    if (!note || !minutesLeft(note)) return false
+    const open = openTopics(note)
+    return !item.topics?.length || item.topics.some((t) => open.some((o) => o.title === t.title))
+  }
+  // Di una nota corretta a mano si è già detto cosa si è fatto
+  const passed = items.filter((i) => !i.done && i.end <= now && STUDY_KINDS.has(i.type) && !recorded.has(i.note_ids[0]))
+  return [...state.dropped, ...passed].filter(isOpen)
 }
 
 // Rifà il piano di oggi da adesso, tenendo le voci già fatte
@@ -169,7 +213,9 @@ export async function recomputeToday(state) {
     return computeRest(state)
   }
   followProgram(state.notes, state.links)
-  const next = todayItems(state, (state.planDay?.items || []).filter((i) => i.done), nowMinutes())
+  const now = nowMinutes()
+  state.dropped = droppedItems(state, now)
+  const next = todayItems(state, settle((state.planDay?.items || []).filter((i) => i.done), now), now)
   // Restano anche le voci aggiunte a mano che non hanno trovato posto fra le ore di oggi
   const isPlanned = (i) => next.some((x) => !x.done && x.note_ids.includes(i.note_ids[0]))
   const kept = (state.planDay?.extras || []).filter((i) => i.done || (i.added && !isPlanned(i)))
@@ -230,31 +276,57 @@ function saveDrafts(state) {
   savePlanDrafts(rows).catch(() => (state.drafts = ''))
 }
 
-// Segna fatta (o annulla) una voce di oggi. Una nota di teoria finita segna come studiati anche i
-// suoi argomenti nel Programma: item.program ricorda com'erano, per poterlo annullare.
+// Segna fatta (o annulla) una voce di oggi
 export async function setItemDone(state, id, done) {
   const field = state.planDay.items.some((i) => i.id === id) ? 'items' : 'extras'
   const list = state.planDay[field] || []
   const item = list.find((i) => i.id === id)
   if (!item || item.done === done) return
-  const topics = [...state.links.values()].flatMap((l) => l.items)
+  // Una voce inserita a mano esiste solo perché è stata fatta: togliere la spunta la elimina
+  if (item.manual) return removeDone(state, state.today, id)
+  await applyItem(state, item, done, state.today, async (next) => {
+    state.planDay = await updatePlanDay(state.planDay.id, { [field]: list.map((i) => (i === item ? next : i)) })
+  })
+}
+
+// Spunta dalle pagine: se la voce è finita prima del previsto il resto di oggi si riordina da adesso.
+// Con altre voci già passate e non spuntate si aspetta: potrebbero essere fatte, e sparirebbero.
+export async function tickItem(state, id, done) {
+  const manual = state.planDay.items.some((i) => i.id === id && i.manual)
+  await setItemDone(state, id, done)
+  if (manual) await recomputeToday(state)
+  else if (done) await reorderToday(state)
+}
+
+export async function reorderToday(state) {
+  const now = nowMinutes()
+  const items = state.planDay?.items || []
+  const isEarly = items.some((i) => i.done && i.end > now + EARLY_MINUTES)
+  if (isEarly && !items.some((i) => !i.done && i.end <= now)) await recomputeToday(state)
+}
+
+// Effetti di una voce fatta (o annullata) su note e Programma. Una nota di teoria finita segna come
+// studiati anche i suoi argomenti nel Programma: item.program ricorda com'erano, per poterlo annullare.
+// saveRow salva la voce nel suo giorno.
+async function applyItem(state, item, done, day, saveRow) {
   // Annullando, prima gli argomenti tornano com'erano: da loro dipende quanto dura la nota
-  const back = done
-    ? []
-    : (item.program || [])
-        .map(({ id: topicId, ...before }) => [topics.find((t) => t.id === topicId), before])
-        .filter(([t]) => t?.status === 'studied')
+  const back = done ? [] : topicsBack(state, item)
   await patchTopics(back)
   followProgram(state.notes, state.links)
   const patches = state.notes
     // Ripasso finale e carte mescolate elencano le note ma non ne cambiano l'avanzamento
     .filter((n) => item.type !== 'finale' && item.note_ids.includes(n.id))
-    .map((n) => [n, progressPatch(n, item, state.today, done)])
+    .map((n) => [n, progressPatch(n, item, day, done)])
   const after = state.notes.map((n) => ({ ...n, ...patches.find(([note]) => note === n)?.[1] }))
   const marked = done && item.type === 'teoria' ? after.filter((n) => item.note_ids.includes(n.id) && n.finished_on) : []
-  const changes = marked.flatMap((n) => itemsToMark(n, after, state.links)).map((t) => [t, { status: 'studied', completion_pct: null }])
+  const changes = marked.flatMap((n) => itemsToMark(n, after, state.links)).map((t) => [t, STUDIED])
   const next = { ...item, done }
   delete next.program
+  // Una voce accorciata da settle() torna alla durata prevista
+  if (!done && item.minutes) {
+    next.end = item.start + item.minutes
+    delete next.minutes
+  }
   // Un ripasso ricorda com'erano gli argomenti, per annullarlo o cambiare com'è andato
   delete next.before
   delete next.ratings
@@ -262,10 +334,8 @@ export async function setItemDone(state, id, done) {
     next.before = Object.fromEntries(patches.map(([n]) => [n.id, { reviews_done: n.reviews_done, review_on: n.review_on }]))
     next.ratings = Object.fromEntries(patches.map(([n]) => [n.id, 'bene']))
   }
-  if (changes.length) {
-    next.program = changes.map(([t]) => ({ id: t.id, status: t.status, completion_pct: t.completion_pct }))
-  }
-  state.planDay = await updatePlanDay(state.planDay.id, { [field]: list.map((i) => (i === item ? next : i)) })
+  if (changes.length) next.program = changes.map(([t]) => topicBefore(t))
+  await saveRow(next)
   await patchTopics(changes)
   // Gli argomenti si salvano con il loro stato di adesso: un cambio fatto dal piano non va riletto
   followProgram(state.notes, state.links)
@@ -276,6 +346,115 @@ export async function setItemDone(state, id, done) {
   for (const note of state.notes) {
     const level = levelFromProgram(state.links.get(note.id))
     if (level !== null && level !== note.program_level) await patchNotes(state, [note.id], { program_level: level })
+  }
+}
+
+const STUDIED = { status: 'studied', completion_pct: null }
+const topicBefore = ({ id, status, completion_pct }) => ({ id, status, completion_pct })
+
+// Argomenti del Programma che una voce ha segnato «Studiato», con lo stato di prima. Quelli cambiati dopo restano.
+function topicsBack(state, item) {
+  const topics = [...state.links.values()].flatMap((l) => l.items)
+  return (item.program || [])
+    .map(({ id, ...before }) => [topics.find((t) => t.id === id), before])
+    .filter(([t]) => t?.status === 'studied')
+}
+
+/* --- Quello che si è fatto davvero, inserito o corretto a mano --- */
+
+// Voci di un giorno: oggi o uno dei giorni passati (state.past)
+export const dayRow = (state, day) => (day === state.today ? state.planDay : state.past.find((d) => d.day === day))
+
+// Riga di un giorno da modificare. Una bozza passata non è mai stata un piano vero: riparte vuota.
+async function openRow(state, day) {
+  if (day === state.today && state.planDay) return state.planDay
+  const row = await getPlanDay(day)
+  return row && !row.draft ? row : fixPlanDay(day, [], null)
+}
+
+async function saveRow(state, day, row, patch) {
+  const saved = await updatePlanDay(row.id, patch)
+  if (day === state.today) state.planDay = saved
+  else state.past = [...state.past.filter((d) => d.day !== day), saved]
+}
+
+// Porta una nota agli argomenti fatti di `parts` (Map chiave → parte, 0-1), dopo un cambio nel Programma
+async function saveParts(state, note, parts, options) {
+  const level = levelPatch(note, levelFromProgram(state.links.get(note.id)))
+  Object.assign(note, level)
+  followProgram(state.notes, state.links)
+  await saveNote(state, note, { ...level, ...donePatch(note, parts, options) })
+  await syncProgram(state)
+}
+
+// Scrive in un giorno quello che si è fatto di una nota: gli argomenti `keys` in `minutes` minuti veri.
+// Gli argomenti di teoria diventano «Studiato» nel Programma. end: a che ora è finita, se si sa.
+async function recordDone(state, day, { note, keys, minutes, end, auto }) {
+  const topics = chosenTopics(note, keys)
+  const items = note.kind === 'teoria' ? state.links.get(note.id)?.items || [] : []
+  const changes = items.filter((t) => topics.some((c) => c.id === t.id) && !isStudied(t)).map((t) => [t, STUDIED])
+  const row = await openRow(state, day)
+  const now = nowMinutes()
+  const latest = Math.max(9 * 60, ...row.items.filter((i) => i.done).map((i) => i.end))
+  const start = Math.max(0, (end ?? (day === state.today ? now : latest + minutes)) - minutes)
+  const entry = {
+    id: crypto.randomUUID(),
+    type: note.kind,
+    subject_id: note.subject_id,
+    note_ids: [note.id],
+    start,
+    end: start + minutes,
+    done: true,
+    manual: true,
+    topics,
+    // Una nota senza sotto-argomenti si annulla con i minuti di prima
+    ...(topics.length ? {} : { from: note.minutes_done }),
+    ...(changes.length ? { program: changes.map(([t]) => topicBefore(t)) } : {}),
+    ...(auto ? { auto } : {}),
+  }
+  await saveRow(state, day, row, { items: [...row.items, entry].sort((a, b) => a.start - b.start) })
+  const parts = partsOf(note, topics)
+  const full = noteMinutes(note)
+  await patchTopics(changes)
+  await saveParts(state, note, parts, { day, full, done: true })
+}
+
+// Toglie una voce fatta da un giorno: note e Programma tornano a com'erano senza di lei
+export async function removeDone(state, day, id) {
+  const row = await openRow(state, day)
+  const field = row.items.some((i) => i.id === id) ? 'items' : 'extras'
+  const item = row[field]?.find((i) => i.id === id)
+  if (!item) return
+  const drop = () => saveRow(state, day, row, { [field]: row[field].filter((i) => i !== item) })
+  if (!item.manual) return applyItem(state, item, false, day, drop)
+  await drop()
+  const note = state.notes.find((n) => n.id === item.note_ids[0])
+  if (!note) return
+  const parts = undoneParts(note, item)
+  await patchTopics(topicsBack(state, item))
+  await saveParts(state, note, parts, { day, from: item.from, done: false })
+}
+
+// Salva quello che si è fatto in un giorno, al posto della voce `replace` se c'è, e rimette in ordine oggi
+export async function saveDone(state, day, { replace, ...entry }) {
+  const list = [...(dayRow(state, day)?.items || []), ...(dayRow(state, day)?.extras || [])]
+  const old = list.find((i) => i.id === replace)
+  // Una voce corretta resta alla sua ora, se era già passata
+  const end = old && old.end > old.start && old.start > 0 && (day < state.today || old.end <= nowMinutes()) ? old.end : undefined
+  if (old?.done) await removeDone(state, day, old.id)
+  await recordDone(state, day, { end, ...entry })
+  await recomputeToday(state)
+}
+
+// Un argomento del piano di oggi segnato «Studiato» nel Programma è stato fatto oggi: resta fra le cose
+// fatte, con i minuti previsti, invece di sparire.
+async function recordFromProgram(state) {
+  const { items, extras } = state.planDay
+  const all = [...items, ...(extras || [])]
+  // Gli argomenti segnati dal Piano stesso hanno già la loro voce
+  const own = new Set(all.flatMap((i) => (i.done && i.program ? i.program.map((t) => t.id) : [])))
+  for (const { note, keys, minutes } of passedTopics(items.filter((i) => !i.done), state.notes, own)) {
+    await recordDone(state, state.today, { note, keys, minutes, auto: true })
   }
 }
 

@@ -2830,6 +2830,21 @@ main.pl-page { max-width: 1296px; }
 .pl-add label { flex-wrap: wrap; }
 .pl-move select,
 .pl-add select { width: auto; min-width: 0; max-width: 300px; }
+.pl-page .pl-add + .pl-add { margin-top: 10px; }
+.pl-did-open { display: block; min-height: 32px; margin-top: 6px; font-size: 0.85rem; text-align: left; }
+.pl-page .pl-did { display: grid; gap: 10px; margin-top: 8px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; font-size: 0.92rem; }
+.pl-page .pl-did ul { columns: 2 260px; column-gap: 24px; }
+.pl-did li { break-inside: avoid; }
+.pl-did li label,
+.pl-did .pl-did-all { display: flex; align-items: center; gap: 10px; margin: 0; padding: 5px 0; color: var(--text); font-size: inherit; cursor: pointer; }
+.pl-did .pl-did-all { font-weight: 600; }
+.pl-did :is(li, .pl-did-all) input { flex: none; width: 20px; height: 20px; margin: 0; }
+.pl-did-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.pl-did-foot label { display: flex; white-space: nowrap; align-items: center; gap: 8px; margin: 0; color: var(--text); font-size: inherit; }
+.pl-did-foot input { width: 84px; }
+.pl-page .pl-dropped { display: grid; gap: 10px; justify-items: start; margin-bottom: 14px; }
+.pl-page .pl-dropped ul { display: grid; gap: 8px; width: 100%; }
+.pl-dropped li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 16px; }
 .pl-page .pl-moved { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; margin-bottom: 14px; }
 .pl-page .pl-hint { margin-top: 10px; font-size: 0.88rem; }
 .pl-page .pl-choose { margin-bottom: 14px; }

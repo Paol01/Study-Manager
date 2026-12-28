@@ -5,7 +5,7 @@ import { esc } from '../../utils/html.js'
 import { KINDS, planExams } from '../../utils/plan.js'
 import { clock, isOnManyNotes, itemsMinutes, itemTitle } from './format.js'
 import { formatHours } from '../timetable/format.js'
-import { computeRest, openPlan, setItemDone } from './state.js'
+import { computeRest, openPlan, tickItem } from './state.js'
 
 // Riquadro «Piano di oggi» della Home: si carica dopo il resto e, se qualcosa non va, resta nascosto.
 // home: { exams, subjects, items, schedule } già caricati dalla Home.
@@ -59,7 +59,7 @@ function draw(el, state) {
       // Un salvataggio alla volta
       el.querySelectorAll('[data-plan-done]').forEach((b) => (b.disabled = true))
       try {
-        await setItemDone(state, box.dataset.planDone, box.checked)
+        await tickItem(state, box.dataset.planDone, box.checked)
         computeRest(state)
       } catch (err) {
         showAlert('Errore: ' + err.message)

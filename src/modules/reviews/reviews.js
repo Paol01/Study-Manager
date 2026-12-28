@@ -6,7 +6,7 @@ import { obsidianUrl } from '../../utils/obsidian.js'
 import { nextReview, planExams, reviewsLeft } from '../../utils/plan.js'
 import { clock, isOnManyNotes, itemsMinutes, itemTitle, kindOf } from '../plan/format.js'
 import { bindRatings, reviewHTML } from '../plan/review.js'
-import { computeRest, setItemDone } from '../plan/state.js'
+import { computeRest, tickItem } from '../plan/state.js'
 import { loadPlan } from '../sessions/plan-link.js'
 import { formatHours } from '../timetable/format.js'
 
@@ -198,6 +198,6 @@ function bind(status, body, state) {
   }
   body
     .querySelectorAll('[data-done]')
-    .forEach((box) => box.addEventListener('change', () => save(() => setItemDone(state.plan, box.dataset.done, box.checked))))
+    .forEach((box) => box.addEventListener('change', () => save(() => tickItem(state.plan, box.dataset.done, box.checked))))
   bindRatings(body, state.plan, save)
 }

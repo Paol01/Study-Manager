@@ -12,7 +12,7 @@ import { esc } from '../../utils/html.js'
 import { KINDS, planExams } from '../../utils/plan.js'
 import { buildSchedule } from '../../utils/timetable.js'
 import { clock, isOnManyNotes, itemsMinutes, itemTitle } from '../plan/format.js'
-import { addRealMinutes, computeRest, openPlan, setItemDone } from '../plan/state.js'
+import { addRealMinutes, computeRest, openPlan, reorderToday, setItemDone } from '../plan/state.js'
 import { formatHours } from '../timetable/format.js'
 import { elapsedMs, stretchEnds } from './timer.js'
 
@@ -209,5 +209,7 @@ export async function markPlanItems(plan, active, itemIds, minutes) {
   if (!plan || active.plan?.day !== plan.today) return
   for (const id of itemIds) await setItemDone(plan, id, true)
   await addRealMinutes(plan, active.plan.stretches.map((s) => s.id), minutes)
-  if (itemIds.length) computeRest(plan)
+  if (!itemIds.length) return
+  computeRest(plan)
+  await reorderToday(plan)
 }

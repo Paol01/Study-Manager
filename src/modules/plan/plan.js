@@ -33,12 +33,13 @@ import {
 import { buildSchedule, mondayOf, mondaysUntil } from '../../utils/timetable.js'
 import { bindOutcomes, outcomeHTML, pendingOutcomes } from '../exams/outcome.js'
 import { formatHours, formatWeekRange } from '../timetable/format.js'
+import { bindDid, didHTML, didOtherHTML, droppedHTML, pastHTML } from './did.js'
 import { clock, isOnManyNotes, itemsMinutes, kindOf } from './format.js'
 import { addHTML, bindMoves, movedHTML, moveHTML } from './move.js'
 import { byPlaceHTML, placesHTML } from './program-links.js'
 import { bindRatings, reviewHTML } from './review.js'
 import { bindResults, resultsHTML, resultsLine, resultText } from './results.js'
-import { computeRest, nowMinutes, openPlan, recomputeToday, reloadNotes, saveNote, setItemDone } from './state.js'
+import { computeRest, nowMinutes, openPlan, recomputeToday, reloadNotes, saveNote, tickItem } from './state.js'
 
 const TABS = [
   ['today', 'Oggi'],
@@ -107,6 +108,9 @@ export async function renderPlan(root) {
       // Menu «Sposta» aperto e ultima modifica fatta a mano, con come annullarla
       moving: null,
       moved: null,
+      // Riquadro «cosa ho fatto» aperto e giorni passati aperti nel Calendario
+      did: null,
+      pastOpen: false,
       error: '',
       queue: Promise.resolve(),
     })
@@ -218,6 +222,7 @@ function draw(status, body, state) {
       .join('')}
     ${resultsHTML(state)}
     ${movedHTML(state)}
+    ${droppedHTML(state)}
     ${chooserHTML(state)}
     <div class="tt-tabs" role="group" aria-label="Vista del piano">
       ${TABS.map(
@@ -289,7 +294,7 @@ function activityMeta(state, items, day) {
   const [item] = items
   const chosen = itemNotes(state, item).some((n) => n.plan_pin && n.plan_from <= day && n.kind === item.type)
   const kind = isOnManyNotes(item) ? '' : `${KINDS[item.type]} · `
-  return `<span class="pl-subject">${esc(subjectOf(state, item.subject_id).name)}</span> · ${kind}${formatHours(itemsMinutes(items))}${chosen ? ' · scelto da te' : ''}`
+  return `<span class="pl-subject">${esc(subjectOf(state, item.subject_id).name)}</span> · ${kind}${formatHours(itemsMinutes(items))}${chosen ? ' · scelto da te' : ''}${item.auto ? ' · segnato nel Programma' : ''}`
 }
 
 // Attività con una riga per ogni tratto di studio; nel piano di oggi ogni tratto si spunta
@@ -313,6 +318,7 @@ function activityHTML(state, items, day, checkable) {
             </li>`
         })
         .join('')}</ul>
+      ${checkable ? didHTML(state, items, day) : ''}
     </li>`
 }
 
@@ -416,6 +422,7 @@ function todayHTML(state) {
                 ? HOLIDAY_NOTE
                 : `<p>Per il resto di oggi non c’è niente nel piano. Le ore di studio vengono dall’<a href="#orario">Orario</a>.</p>${button}${addHTML(state)}`
             }
+            ${didOtherHTML(state, state.today)}
           </section>
           ${extras.length ? `<section class="card">${extrasHTML(state, extras, true)}</section>` : ''}
           ${nextDay}
@@ -430,7 +437,7 @@ function todayHTML(state) {
           title: longDate(state.today),
           checkable: true,
           note: examNote + (holiday ? HOLIDAY_NOTE : ''),
-          foot: holiday ? '' : `${addHTML(state)}<div class="pl-foot"><span class="muted">${late ? 'Per spostare più avanti le voci già passate, ricalcola.' : 'Quello che non spunti torna nei prossimi giorni.'}</span>${button}</div>`,
+          foot: holiday ? didOtherHTML(state, state.today) : `${addHTML(state)}${didOtherHTML(state, state.today)}<div class="pl-foot"><span class="muted">${late ? 'Per spostare più avanti le voci già passate, ricalcola.' : 'Quello che non spunti torna nei prossimi giorni.'}</span>${button}</div>`,
           extra: extrasHTML(state, extras, true) || noExtrasText(state),
         })}
         ${next ? `<section class="card pl-next"><div class="pl-day-head"><h2>${longDate(next.day)}</h2><span class="muted">${formatHours(itemsMinutes(next.items))}</span></div>${briefHTML(state, next.items, next.day)}${nextExtra}</section>` : ''}
@@ -458,7 +465,7 @@ function briefHTML(state, items, day) {
 
 function calendarHTML(state) {
   const { days } = state.rest
-  if (!days.length) return '<p class="muted">Non ci sono giorni da programmare.</p>'
+  if (!days.length) return pastHTML(state) + '<p class="muted">Non ci sono giorni da programmare.</p>'
   const examsOn = new Map()
   for (const e of planExams(state.exams, state.today)) {
     examsOn.set(e.date, [...(examsOn.get(e.date) || []), subjectOf(state, e.subjectId).name])
@@ -471,7 +478,7 @@ function calendarHTML(state) {
     const monday = mondayOf(day)
     weeks.set(monday, [...(weeks.get(monday) || []), { day, items, exam: examsOn.get(day) }])
   }
-  return [...weeks]
+  return pastHTML(state) + [...weeks]
     .map(([monday, list]) => {
       const exams = list.flatMap((d) => d.exam || [])
       return `
@@ -603,6 +610,7 @@ function bind(status, body, state) {
   bindResults(body, state, { save, redraw })
   bindRatings(body, state, save)
   bindMoves(body, state, { save, redraw })
+  bindDid(body, state, { save, redraw })
   bindOutcomes(body, state.exams, (action) =>
     save(async () => {
       await action()
@@ -627,7 +635,7 @@ function bind(status, body, state) {
   keepOpen('week', state.openWeeks)
   on('[data-done]', 'change', (box) => {
     const done = box.checked
-    save(() => setItemDone(state, box.dataset.done, done))
+    save(() => tickItem(state, box.dataset.done, done))
   })
   on('[data-recompute]', 'click', async () => {
     const items = state.planDay?.items || []

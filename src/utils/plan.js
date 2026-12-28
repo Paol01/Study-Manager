@@ -34,7 +34,7 @@ const STUDY_STRETCH = 90 // si studia al massimo un'ora e mezza di fila
 const BREAK = 15
 const MIN_PIECE = 15
 // Minuti persi negli arrotondamenti, quando il ritmo di una nota non è 1: non sono lavoro da fare
-const ROUNDING = 3
+export const ROUNDING = 3
 // La pausa si sposta fino a questi minuti per cadere alla fine di un argomento, invece di spezzarlo
 const BREAK_SHIFT = 15
 // Ripassi di un argomento finito: le sue flashcard subito dopo lo studio (0) e dopo questi giorni. Subito
@@ -52,15 +52,15 @@ const REVIEW_MIN = 5
 // Come va un ripasso: Male torna domani, Così così fra tre giorni, Bene al prossimo della serie
 export const REVIEW_RATINGS = { male: 'Male', cosi: 'Così così', bene: 'Bene' }
 const AGAIN_AFTER_DAYS = { male: 1, cosi: 3 }
-const NOT_MOVED = { plan_from: null, plan_pin: false }
-const NO_REVIEWS = { reviews_done: 0, review_on: null }
+export const NOT_MOVED = { plan_from: null, plan_pin: false }
+export const NO_REVIEWS = { reviews_done: 0, review_on: null }
 // Carte mescolate: ogni giorno un po' di flashcard degli argomenti già studiati di una materia, a turno
 const MIX = { min: 10, max: 20, perCard: 0.25, minCards: 10, minFree: 60 }
 export const CARDS_PER_MINUTE = 2
 const MAX_REVIEWS_PER_DAY = 5
 // Esercizi già fatti: qualche giorno dopo se ne rifanno due senza la soluzione, una volta per capitolo e
 // al massimo un capitolo al giorno. Solo per le materie in cui serve (exams.plan_redo).
-const REDO_KINDS = new Set(['esercizi', 'codice'])
+export const REDO_KINDS = new Set(['esercizi', 'codice'])
 const REDO_AFTER_DAYS = 4
 const REDO_MINUTES = 20
 const THEORY_SHARE = 0.55
@@ -107,7 +107,7 @@ const sum = (list, fn) => list.reduce((tot, x, i) => tot + fn(x, i), 0)
 export const topicsOf = (note) => note.program || note.sections || []
 
 // Minuti che servono in tutto per una nota, al livello e alla difficoltà impostati
-function noteMinutes(note) {
+export function noteMinutes(note) {
   if (note.outside) return 0
   // Con gli argomenti del Programma ognuno ha il suo «quanto manca», già contato in toStudyPart
   const missing = note.program ? 1 : MISSING[note.level]
@@ -175,7 +175,7 @@ function focusOf(notes, minutes) {
 }
 
 // Sotto-argomenti da studiare con il loro posto [start, end] dentro i minuti della nota
-function sectionSpans(sections, minutes) {
+export function sectionSpans(sections, minutes) {
   const open = (sections || []).filter((s) => openWords(s) > 0)
   const total = sum(open, openWords)
   let words = 0
@@ -264,7 +264,7 @@ export function progressPatch(note, item, day, done) {
     if (done) return reviewPatch(note, day, item.ratings?.[note.id])
     return item.before?.[note.id] || { reviews_done: Math.max(0, note.reviews_done - 1), review_on: null }
   }
-  const minutes = Math.max(0, note.minutes_done + (done ? 1 : -1) * (item.end - item.start))
+  const minutes = Math.max(0, note.minutes_done + (done ? 1 : -1) * (item.minutes || item.end - item.start))
   // Fatta la voce, la scelta di un giorno per questa nota ha finito il suo compito
   const moved = done && (note.plan_from || note.plan_pin) ? NOT_MOVED : {}
   const finished = noteMinutes(note) - minutes < ROUNDING
@@ -278,7 +278,7 @@ export function progressPatch(note, item, day, done) {
 
 // Gli esercizi si rifanno qualche giorno dopo l'ultima volta, anche se il capitolo non è finito: il piano
 // può lasciarne fuori una parte. Una volta rifatti basta.
-function redoPatch(note, minutes, day, done) {
+export function redoPatch(note, minutes, day, done) {
   if (!minutes) return NO_REVIEWS
   return done && !note.reviews_done ? { review_on: shiftISO(day, REDO_AFTER_DAYS) } : {}
 }
