@@ -1,4 +1,4 @@
-import{Yn as e,ar as t,or as n}from"./index-B4elws94.js";function r(r,i){r.innerHTML=`
+import{Yn as e,ar as t,or as n}from"./index-DjBhWBII.js";function r(r,i){r.innerHTML=`
     <main class="set-page more-page">
       <div class="bento-grid">
         <section class="card bento-hero">
