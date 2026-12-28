@@ -155,6 +155,15 @@ function studyOrder(works) {
     }
     out.add(w)
   }
+  // Fra quelle cominciate prima chi si appoggia alle altre: una base ripresa per lei, appena spuntata in
+  // parte, non deve far tornare davanti anche tutte le sue
+  const needs = (w, other, visiting = []) =>
+    (w.note.needs || []).some((chapter) => {
+      const base = theory.find((x) => x.chapter === chapter)
+      return base && base !== w && !visiting.includes(base) && (base === other || needs(base, other, [...visiting, base]))
+    })
+  const started = theory.filter((w) => !group(w))
+  started.filter((w) => !started.some((x) => x !== w && needs(x, w))).forEach((w) => add(w))
   theory.forEach((w) => add(w))
   return [...out, ...works.filter((w) => !w.theory).sort((a, b) => weight(b) - weight(a))]
 }
@@ -191,17 +200,33 @@ export function sectionSpans(sections, minutes) {
 export const isReview = (section) => section.missing > 0 && section.missing <= MISSING[2]
 
 // Sotto-argomenti che cadono fra due momenti dello studio di una nota: [{ title, again, review }].
-// again segna quelli cominciati nella voce precedente, review quelli solo da ripassare. Una parte minima non conta.
+// again segna quelli cominciati nella voce precedente, review quelli solo da ripassare. Una parte minima non conta,
+// e quello a cui mancano meno di ROUNDING minuti è già finito, come in sectionProgress().
 function topicsBetween(spans, from, to) {
   const enough = (s) => Math.min(5, (s.end - s.start) / 2)
   const overlap = (s) => Math.min(s.end, to) - Math.max(s.start, from)
-  let found = spans.filter((s) => overlap(s) >= enough(s))
+  const isOver = (s) => s.start < from && s.end - from < ROUNDING
+  let found = spans.filter((s) => overlap(s) >= enough(s) && !isOver(s))
   if (!found.length && spans.length) found = [[...spans].sort((a, b) => overlap(b) - overlap(a))[0]]
   return found.map((s) => ({
     title: s.section.title,
     again: from - s.start >= enough(s),
     ...(isReview(s.section) ? { review: true } : {}),
   }))
+}
+
+// Gli stessi argomenti con i loro minuti e quanto ne copre la voce (da from a upto, 0-1), per dividerla
+// fra le lezioni (plan-lessons.js). hidden: una parte minima, che conta ma non si mostra.
+function piecesBetween(spans, from, to) {
+  const shown = topicsBetween(spans, from, to)
+  return spans.flatMap((s) => {
+    const [start, end] = [Math.max(s.start, from), Math.min(s.end, to)]
+    if (end <= start) return []
+    const { id, title } = s.section
+    const topic = shown.find((t) => t.title === title)
+    const part = (m) => (m - s.start) / (s.end - s.start)
+    return [{ ...(topic || { title, again: false, hidden: true }), id, minutes: end - start, from: part(start), upto: s.end - to < ROUNDING ? 1 : part(end) }]
+  })
 }
 
 // Sotto-argomenti di una nota con quanto ne è già stato studiato (part, 0-1)
@@ -246,7 +271,8 @@ export function withParts(note, sections, parts, finishedOn) {
   return {
     // Le spunte sugli argomenti del Programma stanno a parte: sections segue la nota nel vault
     [note.program ? 'topics' : 'sections']: sections,
-    minutes_done: complete ? total : Math.min(Math.round(studied), Math.max(0, total - MIN_PIECE)),
+    // Quello che manca può essere poco: togliere altri minuti farebbe tornare da fare gli ultimi argomenti studiati
+    minutes_done: complete ? total : Math.min(Math.floor(studied + 0.01), Math.max(0, total - ROUNDING)),
     finished_on: complete ? finishedOn : null,
     ...(complete && note.finished_on ? {} : NO_REVIEWS),
   }
@@ -806,7 +832,7 @@ function attempt({ frame, notes, exams, simulationDays }, { shares, othersShare 
           note_ids: [work.id],
           start: slot.start,
           end: slot.start + minutes,
-          ...(withTopics ? { topics: topicsBetween(sectionSpans(topicsOf(work.note), work.target), from, from + minutes) } : {}),
+          ...(withTopics ? { pieces: piecesBetween(sectionSpans(topicsOf(work.note), work.target), from, from + minutes) } : {}),
         })
         slot.start += minutes
         work.left -= minutes
@@ -913,6 +939,7 @@ function planCost({ missing, tooEarly, unplaced, loss }) {
 
 // Piano da `from` all'ultimo esame. blocksOn(iso) dà i blocchi dell'Orario di un giorno,
 // fromMinutes l'ora da cui contare il primo giorno. Restituisce:
+// - days: [{ day, items }]; le voci di una nota hanno pieces, da togliere con byLesson() o withCover()
 // - share: parte degli esercizi rimasti che entra (0-100); cut: i minuti di esercizi che restano fuori
 // - shares: la stessa quota materia per materia (Map id → 0-100)
 // - missing e missingTheory (Map per materia): minuti di teoria che non entrano nemmeno senza esercizi
@@ -1028,8 +1055,8 @@ export function extraPlan({ notes, exams, days, blocksOn }) {
         let minutes = note.kind === 'simulazione' ? left : Math.min(left, STUDY_STRETCH, Math.max(MIN_PIECE, round5(quota)))
         if (left - minutes < MIN_PIECE) minutes = left
         const from = noteMinutes(note) - left
-        const topics = topicsBetween(sectionSpans(topicsOf(note), noteMinutes(note)), from, from + minutes)
-        const item = { type: note.kind, subject_id: subjectId, note_ids: [note.id], start: 0, end: minutes, topics }
+        const pieces = piecesBetween(sectionSpans(topicsOf(note), noteMinutes(note)), from, from + minutes)
+        const item = { type: note.kind, subject_id: subjectId, note_ids: [note.id], start: 0, end: minutes, pieces }
         out.set(day, [...(out.get(day) || []), item])
         task.left -= minutes
         quota -= minutes

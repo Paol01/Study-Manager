@@ -4,7 +4,8 @@ import { esc } from '../../utils/html.js'
 import { sceneData } from '../../utils/scene.js'
 import { obsidianUrl } from '../../utils/obsidian.js'
 import { nextReview, planExams, reviewsLeft } from '../../utils/plan.js'
-import { clock, isOnManyNotes, itemsMinutes, itemTitle, kindOf } from '../plan/format.js'
+import { clock, isOnManyNotes, itemsMinutes, kindOf } from '../plan/format.js'
+import { titleOf } from '../plan/program-links.js'
 import { bindRatings, reviewHTML } from '../plan/review.js'
 import { computeRest, tickItem } from '../plan/state.js'
 import { loadPlan } from '../sessions/plan-link.js'
@@ -100,7 +101,7 @@ function todayHTML(plan, items) {
 function itemHTML(plan, item) {
   return `
     <li class="pl-act${item.done ? ' is-done' : ''}" style="${colorOf(plan, item.subject_id)}">
-      <h3>${esc(isOnManyNotes(item) ? kindOf(item) : itemTitle(plan.notes, item))}</h3>
+      <h3>${esc(titleOf(plan, [item]))}</h3>
       <p class="pl-meta">${esc(subjectOf(plan, item.subject_id).name)} · ${isOnManyNotes(item) ? '' : `${kindOf(item)} · `}${formatHours(itemsMinutes([item]))}</p>
       <ul class="pl-rows">
         <li class="pl-row${item.done ? ' is-done' : ''}">
@@ -122,8 +123,7 @@ function nextHTML(plan) {
       <h3>${day === shiftISO(plan.today, 1) ? 'Domani' : longDate(day)}</h3>
       ${items
         .map((i) => {
-          const titles = i.note_ids.map((id) => plan.notes.find((n) => n.id === id)?.title).filter(Boolean)
-          return `<p style="${colorOf(plan, i.subject_id)}"><strong>${esc(subjectOf(plan, i.subject_id).name)}</strong> <span class="muted">${i.type === 'rifai' ? 'Esercizi da rifare · ' : ''}${formatHours(itemsMinutes([i]))}</span><br />${esc(titles.join(' · '))}</p>`
+          return `<p style="${colorOf(plan, i.subject_id)}"><strong>${esc(subjectOf(plan, i.subject_id).name)}</strong> <span class="muted">${i.type === 'rifai' ? 'Esercizi da rifare · ' : ''}${formatHours(itemsMinutes([i]))}</span><br />${esc(titleOf(plan, [i]))}</p>`
         })
         .join('')}
     </li>`
@@ -198,6 +198,6 @@ function bind(status, body, state) {
   }
   body
     .querySelectorAll('[data-done]')
-    .forEach((box) => box.addEventListener('change', () => save(() => tickItem(state.plan, box.dataset.done, box.checked))))
+    .forEach((box) => box.addEventListener('change', () => save(() => tickItem(state.plan, [box.dataset.done], box.checked))))
   bindRatings(body, state.plan, save)
 }

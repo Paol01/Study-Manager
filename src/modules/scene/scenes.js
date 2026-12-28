@@ -7,7 +7,9 @@ import { localDate } from '../../utils/dates.js'
 import { nextExamBySubject } from '../../utils/exams.js'
 import { onSceneData } from '../../utils/scene.js'
 import { isHoliday } from '../../utils/timetable.js'
-import { clock, isOnManyNotes, itemTitle, kindOf } from '../plan/format.js'
+import { blocksOf, rowsOf, spanOf } from '../../utils/plan-done.js'
+import { clock } from '../plan/format.js'
+import { titleOf } from '../plan/program-links.js'
 import { formatHours } from '../timetable/format.js'
 
 // Cosa mostra la scena 3D in ogni pagina: gli elementi sono palazzi o forme di caratteri secondo lo stile. Ogni funzione riceve i dati che la
@@ -78,12 +80,14 @@ const SCENES = {
   piano: {
     label: 'Le voci del piano di oggi: accese quelle fatte, bianca la prossima',
     options: ROW,
-    build({ planDay, subjects, notes }) {
-      const items = planDay?.items || []
+    build(state) {
+      const { planDay, subjects } = state
+      // Le voci della stessa lezione sono un elemento solo
+      const items = blocksOf(planDay?.items || []).flatMap(rowsOf).sort((a, b) => a[0].start - b[0].start).map((b) => ({ ...b[0], ...spanOf(b), name: titleOf(state, b) }))
       const next = items.find((i) => !i.done)
       return row(
         items.map((i) => ({
-          name: isOnManyNotes(i) ? kindOf(i) : itemTitle(notes, i),
+          name: i.name,
           sub: `${clock(i.start)}, ${formatHours(i.end - i.start)}, ${i.done ? 'fatto' : i === next ? 'la prossima' : 'da fare'}`,
           color: subjects.get(i.subject_id)?.color,
           h: 0.6 + (i.end - i.start) / 16,
