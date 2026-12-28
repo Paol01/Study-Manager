@@ -12,7 +12,7 @@ import {
   updateTaskSubitem,
   updateItem,
 } from '../../services/database.js'
-import { buildTree, flattenTree, progressFromRating } from '../../utils/calculations.js'
+import { buildTree, flattenTree, STATUSES } from '../../utils/calculations.js'
 import { MESI, toISO, localDate } from '../../utils/dates.js'
 import { esc } from '../../utils/html.js'
 import { sceneData } from '../../utils/scene.js'
@@ -29,12 +29,16 @@ import {
   TIMER_EVENT,
 } from './timer.js'
 import {
+  bindPractice,
   loadPlan,
-  markPlanItems,
   planActivities,
   planStartHTML,
   planSummaryHTML,
   planTimerText,
+  practiceHTML,
+  recordSession,
+  removeEntries,
+  sessionEntries,
   sessionFromPlan,
 } from './plan-link.js'
 
@@ -48,6 +52,9 @@ const ACTIVITY_TYPES = [
   'Riproduzione',
   'Ripasso programmato',
 ]
+
+// Stati da scegliere per ogni argomento trattato in una sessione
+const SESSION_STATUSES = STATUSES.filter((s) => s.id !== 'not_started')
 
 function formatHMS(ms) {
   const totalSec = Math.floor(ms / 1000)
@@ -254,15 +261,13 @@ export async function renderSessions(root) {
   }
 }
 
-// Fa salire l'avanzamento degli argomenti votati nella sessione
-async function applySessionProgress(items, itemRows) {
-  const byId = new Map(items.map((i) => [i.id, i]))
-  const parents = new Set(items.map((i) => i.parent_id).filter(Boolean))
-  const changes = itemRows
-    .filter((r) => byId.has(r.id) && !parents.has(r.id))
-    .map((r) => ({ id: r.id, patch: progressFromRating(byId.get(r.id), r.rating) }))
-    .filter((c) => c.patch)
-  for (const { id, patch } of changes) await updateItem(id, patch)
+// Porta nel Programma lo stato scelto per ogni argomento (id → stato). Quelli scritti anche nel Piano
+// ce l'hanno già.
+async function saveStatuses(items, statuses) {
+  for (const item of items) {
+    const status = statuses[item.id]
+    if (status && status !== item.status) await updateItem(item.id, { status, completion_pct: null })
+  }
 }
 
 async function reloadData(state) {
@@ -278,6 +283,7 @@ async function reloadData(state) {
   state.items = items
   state.exams = exams
   state.sessions = sessions
+  state.planDays = planDays
   // Anche lo studio segnato solo nel Piano conta nei minuti in cima alla pagina
   state.studied = withPlanTime(sessions, planDays, subjects).filter((s) => s.status === 'completed')
   state.tasks = tasks
@@ -401,7 +407,9 @@ function renderPickedTagsHTML(items) {
     .join('')
 }
 
-function renderTopicPickerHTML({ idPrefix, roots, topics, selectedIds, subjectColor, picker, showRatings, hint }) {
+const statusOptions = () => SESSION_STATUSES.map((s) => `<option value="${s.id}">${s.label}</option>`).join('')
+
+function renderTopicPickerHTML({ idPrefix, roots, topics, selectedIds, subjectColor, picker, showStatuses, hint }) {
   if (!topics.length) return ''
 
   const selectedSet = new Set(selectedIds || [])
@@ -454,13 +462,13 @@ function renderTopicPickerHTML({ idPrefix, roots, topics, selectedIds, subjectCo
                       : ''
                   }
                   <label class="ses-topic${isGroup ? ' ses-topic-group' : ''}">
-                    <input type="checkbox" name="item_id" value="${esc(it.id)}" ${showRatings ? `data-parent="${esc(it.parent_id || '')}"` : ''} ${isChecked ? 'checked' : ''} />
+                    <input type="checkbox" name="item_id" value="${esc(it.id)}" ${showStatuses ? `data-parent="${esc(it.parent_id || '')}"` : ''} ${isChecked ? 'checked' : ''} />
                     <span>${esc(it.title)}</span>
                     ${
-                      showRatings && !isGroup
-                        ? `<select class="ses-chip-rate" data-item-rating="${esc(it.id)}" aria-label="Voto per ${esc(it.title)}">
-                             <option value="">—</option>
-                             ${[1, 2, 3, 4, 5].map((n) => `<option value="${n}">${n}</option>`).join('')}
+                      showStatuses && !isGroup
+                        ? `<select class="ses-chip-rate" data-item-status="${esc(it.id)}" aria-label="Stato di ${esc(it.title)}">
+                             <option value="">Stato…</option>
+                             ${statusOptions()}
                            </select>`
                         : ''
                     }
@@ -474,6 +482,26 @@ function renderTopicPickerHTML({ idPrefix, roots, topics, selectedIds, subjectCo
       </div>
     </div>
   `
+}
+
+// Quello che si è scelto nel riepilogo. statuses: id → stato; missing: i campi dello stato ancora vuoti.
+function readSummary(form) {
+  const itemIds = [...form.querySelectorAll('[name="item_id"]:checked')].map((x) => x.value)
+  const selects = [...form.querySelectorAll('[data-item-status]')].filter((sel) => itemIds.includes(sel.dataset.itemStatus))
+  const noteId = form.querySelector('[name="practice_note"]')?.value
+  const keys = [...form.querySelectorAll('[name="practice_topic"]:checked')].map((x) => x.value)
+  return {
+    itemIds,
+    statuses: Object.fromEntries(selects.map((sel) => [sel.dataset.itemStatus, sel.value])),
+    missing: selects.filter((sel) => !sel.value),
+    practice: noteId ? { noteId, keys } : null,
+  }
+}
+
+function showSummaryError(form, text) {
+  const line = form.querySelector('#ses-sum-error')
+  line.textContent = text
+  line.hidden = !text
 }
 
 function guardSearchEnterSubmit(form) {
@@ -600,7 +628,17 @@ function bindTopicPicker({ pickerEl, roots, topics, picker }) {
     syncSelection()
   })
 
-  return { syncSelection }
+  // Apre l'elenco e mostra le righe con uno stato ancora da scegliere
+  const reveal = (selects) => {
+    if (!picker.open) toggleBtn.click()
+    picker.query = searchEl.value = ''
+    picker.collapsed.clear()
+    syncTreeVisibility()
+    selects.forEach((sel) => sel.setAttribute('aria-invalid', 'true'))
+    selects[0].focus()
+  }
+
+  return { syncSelection, reveal }
 }
 
 function renderActiveSectionHTML(state) {
@@ -725,6 +763,14 @@ function renderActiveSectionHTML(state) {
               ${[1, 2, 3, 4, 5].map((n) => `<option value="${n}">${n} / 5</option>`).join('')}
             </select>
           </label>
+          ${
+            topics.length
+              ? `<label class="ses-inline-field">
+            <span class="muted">Stato per tutti gli argomenti</span>
+            <select id="ses-sum-status"><option value="">Uno per uno</option>${statusOptions()}</select>
+          </label>`
+              : ''
+          }
         </div>
 
         <div id="ses-sum-items-wrap">
@@ -735,10 +781,12 @@ function renderActiveSectionHTML(state) {
             selectedIds,
             subjectColor: subj?.color,
             picker: state.summaryPicker,
-            showRatings: true,
-            hint: 'Argomenti trattati e voto di quanto ti sono venuti bene:',
+            showStatuses: true,
+            hint: 'Spunta gli argomenti trattati e scegli a che punto sono: Programma e Piano si aggiornano da soli.',
           })}
         </div>
+
+        <div id="ses-practice-slot">${practiceHTML(active, state.plan)}</div>
 
         <div class="ses-checklist">
           <span class="muted">Attività svolte:</span>
@@ -786,6 +834,7 @@ function renderActiveSectionHTML(state) {
         <input type="text" name="to_review" placeholder="Concetti da rivedere (facoltativo)" />
         <textarea name="notes" rows="2" placeholder="Annotazioni sulla sessione (facoltativo)">${esc(active.notes || '')}</textarea>
 
+        <p class="tt-err" id="ses-sum-error" role="alert" hidden></p>
         <div class="row">
           <button type="submit" class="bento-primary-btn">Salva sessione</button>
           <button type="button" class="ghost" id="ses-back-timer">Riprendi timer</button>
@@ -990,6 +1039,11 @@ function showPlan(status, heroStats, body, state) {
   }
   const marks = body.querySelector('#ses-plan-marks')
   if (marks) marks.innerHTML = planSummaryHTML(state.active, state.plan)
+  const practice = body.querySelector('#ses-practice-slot')
+  if (practice) {
+    practice.innerHTML = practiceHTML(state.active, state.plan)
+    bindPractice(practice, state.plan)
+  }
 }
 
 function bindPlanStart(status, heroStats, body, state) {
@@ -1183,8 +1237,10 @@ function draw(status, heroStats, body, state) {
   // Riepilogo: spuntare un capitolo spunta (o toglie) anche i suoi sottoargomenti
   const summaryForm = body.querySelector('#ses-summary-form')
   const isSummarySearchBlocked = guardSearchEnterSubmit(summaryForm)
+  if (summaryForm && state.plan) bindPractice(summaryForm, state.plan)
   summaryForm?.addEventListener('change', (e) => {
     const t = e.target
+    showSummaryError(summaryForm, '')
     if (t.name === 'item_id') {
       const boxes = [...summaryForm.querySelectorAll('[name="item_id"]')]
       const mark = (parentId) => {
@@ -1196,13 +1252,15 @@ function draw(status, heroStats, body, state) {
       }
       mark(t.value)
       summaryPickerAPI?.syncSelection()
-    } else if (t.id === 'ses-sum-rating') {
-      // Il voto della sessione fa da valore di partenza per i voti non toccati a mano
-      summaryForm.querySelectorAll('[data-item-rating]').forEach((sel) => {
+    } else if (t.id === 'ses-sum-status') {
+      // Vale per tutti, tranne quelli già scelti a mano
+      summaryForm.querySelectorAll('[data-item-status]').forEach((sel) => {
         if (!sel.dataset.touched) sel.value = t.value
+        if (sel.value) sel.removeAttribute('aria-invalid')
       })
-    } else if (t.dataset.itemRating) {
+    } else if (t.dataset.itemStatus) {
       t.dataset.touched = '1'
+      t.removeAttribute('aria-invalid')
     }
   })
 
@@ -1210,20 +1268,32 @@ function draw(status, heroStats, body, state) {
     e.preventDefault()
     if (isSummarySearchBlocked()) return
     const f = e.target
+    const summary = readSummary(f)
+    const problem = summary.missing.length
+      ? `Scegli lo stato di: ${summary.missing.map((sel) => state.items.find((i) => i.id === sel.dataset.itemStatus)?.title).join(', ')}.`
+      : summary.practice && f.querySelector('[name="practice_topic"]') && !summary.practice.keys.length
+        ? 'Scegli quali esercizi o domande hai fatto.'
+        : ''
+    showSummaryError(f, problem)
+    if (summary.missing.length) summaryPickerAPI?.reveal(summary.missing)
+    if (problem) return
+    const planIds = [...f.querySelectorAll('[name="plan_item_id"]:checked')].map((x) => x.value)
+    if (!summary.itemIds.length && !summary.practice && !planIds.length) {
+      const text = 'Non hai scelto cosa hai studiato: conteranno solo i minuti, e Programma e Piano resteranno come sono.'
+      if (!(await askConfirm(text, { ok: 'Salva lo stesso', cancel: 'Torna indietro' }))) return
+    }
     // Il salvataggio fa diverse chiamate: il pulsante resta bloccato finché la pagina non si ridisegna
-    f.querySelectorAll('[type="submit"]').forEach((b) => (b.disabled = true))
+    const buttons = f.querySelectorAll('button')
+    buttons.forEach((b) => (b.disabled = true))
     const ratingVal = f.comprehension_rating.value ? Number(f.comprehension_rating.value) : null
-    const itemRows = [...f.querySelectorAll('[name="item_id"]:checked')].map((x) => {
-      const sel = f.querySelector(`[data-item-rating="${x.value}"]`)
-      return { id: x.value, rating: sel?.value ? Number(sel.value) : ratingVal }
-    })
     const activityTypes = [...f.querySelectorAll('[name="activity_type"]:checked')].map((x) => x.value)
     const patch = {
       subject_id: f.subject_id.value || null,
       mode: state.active.mode,
       status: 'completed',
       started_at: new Date(state.active.startedAt).toISOString(),
-      ended_at: new Date().toISOString(),
+      // Chi compila il riepilogo più tardi ha smesso quando ha fermato il timer
+      ended_at: new Date(state.active.segments?.at(-1)?.end || Date.now()).toISOString(),
       duration_minutes: Number(f.duration_minutes.value) || 1,
       activity_types: activityTypes,
       comprehension_rating: ratingVal,
@@ -1233,14 +1303,26 @@ function draw(status, heroStats, body, state) {
     }
     try {
       if (state.active.plannedId) {
-        await updateStudySession(state.active.plannedId, patch, itemRows)
+        await updateStudySession(state.active.plannedId, patch, summary.itemIds)
       } else {
-        await addStudySession(patch, itemRows)
+        const created = await addStudySession(patch, summary.itemIds)
+        // Se un passaggio dopo non riesce, riprovando si aggiorna questa invece di aggiungerne un'altra
+        state.active.plannedId = created.id
+        storeActiveTimer(state.active)
       }
-      // Prima il Piano: se segna «Studiato» un argomento, il voto della sessione non lo riporta indietro
-      const planIds = [...f.querySelectorAll('[name="plan_item_id"]:checked')].map((x) => x.value)
-      await markPlanItems(state.plan, state.active, planIds, patch.duration_minutes)
-      await applySessionProgress(state.items, itemRows)
+      if (!state.plan || state.plan.today !== todayISO()) await state.reloadPlan?.()
+      if (state.plan) {
+        const session = {
+          id: state.active.plannedId,
+          subjectId: patch.subject_id,
+          startedAt: patch.started_at,
+          endedAt: patch.ended_at,
+          minutes: patch.duration_minutes,
+        }
+        await recordSession(state.plan, state.active, { session, itemIds: planIds, statuses: summary.statuses, practice: summary.practice })
+      }
+      // Dopo il Piano: una voce spuntata segna «Studiato», ma vale lo stato scelto qui
+      await saveStatuses(state.items, summary.statuses)
       const doneTaskIds = [...f.querySelectorAll('[name="done_task_id"]:checked')].map((x) => x.value)
       for (const taskId of doneTaskIds) {
         await updateTask(taskId, { is_done: true })
@@ -1257,8 +1339,9 @@ function draw(status, heroStats, body, state) {
       if (state.plan) await state.reloadPlan()
       draw(status, heroStats, body, state)
     } catch (err) {
-      state.error = 'Errore salvataggio: ' + err.message
-      draw(status, heroStats, body, state)
+      // Il modulo resta com'è: gli stati scelti non vanno persi
+      showSummaryError(f, `Errore salvataggio: ${err.message}. Riprova.`)
+      buttons.forEach((b) => (b.disabled = false))
     }
   })
 
@@ -1389,10 +1472,17 @@ function draw(status, heroStats, body, state) {
   body.querySelectorAll('[data-plan-del], [data-arch-del]').forEach((btn) =>
     btn.addEventListener('click', async () => {
       const id = btn.dataset.planDel || btn.dataset.archDel
-      if (!await askConfirm('Eliminare questa sessione?')) return
+      const entries = sessionEntries(state.planDays, id)
+      const also = entries.length ? ' Quello che ha segnato nel Piano torna da fare.' : ''
+      if (!await askConfirm(`Eliminare questa sessione?${also}`)) return
       try {
+        if (entries.length) {
+          await state.reloadPlan?.()
+          if (state.plan) await removeEntries(state.plan, entries)
+        }
         await deleteStudySession(id)
         await reloadData(state)
+        if (entries.length) await state.reloadPlan?.()
         draw(status, heroStats, body, state)
       } catch (err) {
         state.error = 'Errore: ' + err.message

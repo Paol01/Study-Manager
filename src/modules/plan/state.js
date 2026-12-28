@@ -26,7 +26,7 @@ import {
   reviewPatch,
   weakPatches,
 } from '../../utils/plan.js'
-import { chosenTopics, donePatch, expectedMinutes, freeEnd, openTopics, partsOf, STUDY_KINDS, undoneParts } from '../../utils/plan-done.js'
+import { chosenTopics, donePatch, expectedMinutes, freeEnd, isStarted, openTopics, partsOf, STUDY_KINDS, undoneParts } from '../../utils/plan-done.js'
 import {
   followProgram,
   isOutdated,
@@ -359,14 +359,15 @@ async function applyItem(state, item, done, day, saveRow) {
 }
 
 const STUDIED = { status: 'studied', completion_pct: null }
-const topicBefore = ({ id, status, completion_pct }) => ({ id, status, completion_pct })
+// Com'era un argomento prima di una voce; to: lo stato che gli ha dato, se non è «Studiato»
+const topicBefore = ({ id, status, completion_pct }, to = 'studied') => ({ id, status, completion_pct, ...(to === 'studied' ? {} : { to }) })
 
-// Argomenti del Programma che una voce ha segnato «Studiato», con lo stato di prima. Quelli cambiati dopo restano.
+// Argomenti del Programma a cui una voce ha cambiato stato, con quello di prima. Quelli cambiati dopo restano.
 function topicsBack(state, item) {
   const topics = [...state.links.values()].flatMap((l) => l.items)
   return (item.program || [])
-    .map(({ id, ...before }) => [topics.find((t) => t.id === id), before])
-    .filter(([t]) => t?.status === 'studied')
+    .map(({ id, to = 'studied', ...before }) => [topics.find((t) => t.id === id), before, to])
+    .filter(([t, , to]) => t?.status === to)
 }
 
 /* --- Quello che si è fatto davvero, inserito o corretto a mano --- */
@@ -422,11 +423,14 @@ function freeTime(state, day, items, minutes) {
 // Gli argomenti di teoria diventano «Studiato» nel Programma. start ed end: a che ora, se si sa; possono
 // contenere delle pause, e allora la voce ricorda anche i minuti studiati (studied). guess: l'orario è solo
 // un posto libero, non quando si è studiato davvero. planned: i minuti sono quelli previsti, non quelli veri.
-async function recordDone(state, day, { note, keys, minutes, start, end, guess = start === undefined, planned = false }) {
-  const topics = chosenTopics(note, keys)
-  const base = planned ? null : expectedMinutes(note, keys)
+// statuses: lo stato scelto per gli argomenti (id → stato) al posto di «Studiato»; session: la sessione da cui viene la voce.
+async function recordDone(state, day, { note, keys, minutes, start, end, guess = start === undefined, planned = false, statuses = {}, session }) {
+  const topics = chosenTopics(note, keys, statuses)
+  const base = planned || topics.some(isStarted) ? null : expectedMinutes(note, keys)
   const items = note.kind === 'teoria' ? state.links.get(note.id)?.items || [] : []
-  const changes = items.filter((t) => topics.some((c) => c.id === t.id) && !isStudied(t)).map((t) => [t, STUDIED])
+  const changes = items
+    .filter((t) => topics.some((c) => c.id === t.id) && (statuses[t.id] ? statuses[t.id] !== t.status : !isStudied(t)))
+    .map((t) => [t, { ...STUDIED, ...(statuses[t.id] ? { status: statuses[t.id] } : {}) }])
   const row = await openRow(state, day)
   const time = start === undefined ? freeTime(state, day, row.items, minutes) : { start, end }
   const entry = {
@@ -439,11 +443,12 @@ async function recordDone(state, day, { note, keys, minutes, start, end, guess =
     done: true,
     manual: true,
     ...(guess ? { guess } : {}),
+    ...(session ? { session } : {}),
     ...(base ? { base } : {}),
     topics,
     // Una nota senza sotto-argomenti si annulla con i minuti di prima
     ...(topics.length ? {} : { from: note.minutes_done }),
-    ...(changes.length ? { program: changes.map(([t]) => topicBefore(t)) } : {}),
+    ...(changes.length ? { program: changes.map(([t, { status }]) => topicBefore(t, status)) } : {}),
   }
   await saveRow(state, day, row, { items: [...row.items, entry].sort((a, b) => a.start - b.start) })
   const parts = partsOf(note, topics)
@@ -475,7 +480,10 @@ export async function saveDone(state, day, { replace, ...entry }) {
   if (old?.done) await removeDone(state, day, old.id)
   // Di una voce spuntata, o messa in un posto libero, l'orario è quello vero solo se è stato cambiato
   const same = old && entry.start === old.start && entry.end === old.end
-  await recordDone(state, day, same && (!old.manual || old.guess) ? { ...entry, guess: true } : entry)
+  // Correggendo la voce di una sessione gli argomenti tengono lo stato scelto allora
+  const statuses = Object.fromEntries((old?.topics || []).filter((t) => t.id && t.set).map((t) => [t.id, t.set]))
+  const next = { ...entry, statuses, session: old?.session }
+  await recordDone(state, day, same && (!old.manual || old.guess) ? { ...next, guess: true } : next)
   await recomputeToday(state)
 }
 

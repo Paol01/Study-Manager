@@ -2,7 +2,7 @@ import { shiftISO } from '../../utils/daily.js'
 import { esc } from '../../utils/html.js'
 import { placesOf } from '../../utils/plan-program.js'
 import { isReview, minutesLeft, planExams } from '../../utils/plan.js'
-import { canRecord, doneBetween, doneTime, openTopics, shareTime, STUDY_KINDS, topicKey } from '../../utils/plan-done.js'
+import { canRecord, doneBetween, doneTime, isStarted, openTopics, shareTime, STUDY_KINDS, topicKey } from '../../utils/plan-done.js'
 import { formatHours } from '../timetable/format.js'
 import { clock, itemsMinutes, itemTitle, kindOf } from './format.js'
 import { addToToday, addTopicsToday, dayRow, EDIT_DAYS, nowMinutes, recomputeToday, removeDone, saveDone, saveDoneList, studiedOn } from './state.js'
@@ -104,7 +104,7 @@ function lessonsText(state, note) {
 }
 
 // Note da scegliere: quelle con qualcosa ancora da fare, divise per materia
-function noteOptions(state, isShown) {
+export function noteOptions(state, isShown) {
   return planExams(state.exams, state.today)
     .map(({ subjectId }) => ({
       name: state.subjects.get(subjectId)?.name || 'Materia',
@@ -137,10 +137,11 @@ function lessonsOf(state, subjectId) {
   return [...lessons.values()]
 }
 
-const openLessonTopics = (state, subjectId) => lessonsOf(state, subjectId).flatMap((l) => l.open)
+// Argomenti ancora da fare di una materia, con la loro nota: [{ id, key, title, note, minutes }]
+export const openLessonTopics = (state, subjectId) => lessonsOf(state, subjectId).flatMap((l) => l.open)
 
 // Quello che nel Programma non c'è: esercizi, codice, quesiti e domande, più la teoria delle materie senza collegamenti
-const isOffProgram = (note) => canRecord(note) && !(note.kind === 'teoria' && note.program)
+export const isOffProgram = (note) => canRecord(note) && !(note.kind === 'teoria' && note.program)
 
 // today: argomenti che stanno già nel piano di oggi, da non scegliere di nuovo
 function lessonHTML(state, { place, open: all, done }, today = new Set()) {
@@ -279,7 +280,7 @@ export function pastHTML(state) {
                             <li class="pl-act" style="--subj:${esc(state.subjects.get(i.subject_id)?.color || '#888')}">
                               <h4>${esc(itemTitle(state.notes, i))}</h4>
                               <p class="pl-meta">${kindOf(i)} · ${formatHours(itemsMinutes([i]))}${i.end > i.start && hasTime(row, i) ? ` · ${clock(i.start)}–${clock(i.end)}` : ''}</p>
-                              ${i.manual && i.topics.length ? `<div class="pl-topics">${i.topics.map((t) => esc(t.title)).join(' · ')}</div>` : ''}
+                              ${i.manual && i.topics.length ? `<div class="pl-topics">${i.topics.map((t) => esc(t.title) + (isStarted(t) ? ' (in corso)' : '')).join(' · ')}</div>` : ''}
                               ${didHTML(state, [i], day)}
                             </li>`
                         )

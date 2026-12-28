@@ -1642,6 +1642,7 @@ textarea {
   border-radius: 8px;
 }
 .ses-topic:not(:has(input:checked)) .ses-chip-rate { display: none; }
+.ses-chip-rate[aria-invalid='true'] { outline: 2px solid #ff6b5e; }
 
 /* Selettore compatto argomenti (nuova sessione e riepilogo) */
 .ses-picker {

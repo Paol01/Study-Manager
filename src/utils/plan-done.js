@@ -39,19 +39,23 @@ export function expectedMinutes(note, keys) {
   return Math.round(minutes / (note.pace || 1)) || null
 }
 
-// Argomenti scelti, come si salvano nella voce: part è quanto ne era già stato studiato, per annullarla
-export function chosenTopics(note, keys) {
+// Argomenti scelti, come si salvano nella voce: part è quanto ne era già stato studiato, per annullarla.
+// statuses (id → stato del Programma): lo stato scelto a fine sessione, che resta scritto in set.
+export function chosenTopics(note, keys, statuses = {}) {
   return sectionProgress(note)
     .filter((s) => !s.known && s.part < 1 && keys.includes(topicKey(s)))
-    .map(({ id, title, part }) => ({ ...(id ? { id } : {}), title, part, again: false }))
+    .map(({ id, title, part }) => ({ ...(id ? { id } : {}), title, part, again: false, ...(statuses[id] ? { set: statuses[id] } : {}) }))
 }
 
 const currentParts = (note) => new Map(sectionProgress(note).map((s) => [topicKey(s), s.part]))
 
+// Un argomento lasciato «In corso»: ci si è studiato, ma non è finito
+export const isStarted = (topic) => topic.set === 'in_progress'
+
 // Quanto è studiato ogni argomento dopo aver fatto `topics`: Map chiave → parte (0-1)
 export function partsOf(note, topics) {
   const parts = currentParts(note)
-  for (const t of topics) parts.set(topicKey(t), 1)
+  for (const t of topics) if (!isStarted(t)) parts.set(topicKey(t), 1)
   return parts
 }
 
