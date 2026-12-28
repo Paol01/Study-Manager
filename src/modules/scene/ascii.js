@@ -5,7 +5,7 @@ import { clamp, css, ease, mix, WHITE } from './stage.js'
 // i punti cadono in una griglia di celle con la loro profondità e ogni cella diventa una lettera.
 // Con le materie (Home, Esami) sopra ci sono le figure al neon di figures.js, una per materia.
 const NOISE = '01<>/\\|{}[]$#%*+=?'
-const GLYPHS = [...new Set(`${NOISE}- `)].join('')
+const GLYPHS = [...new Set(`${NOISE}@|-_. `)].join('')
 const BOX = 0.6
 
 export function asciiPainter(s) {
@@ -43,7 +43,13 @@ export function asciiPainter(s) {
     c.textAlign = 'center'
     c.textBaseline = 'middle'
     c.fillStyle = key
-    ;[...GLYPHS].forEach((g, i) => c.fillText(g, (i + 0.5) * cw, ch / 2))
+    // Un filo di contorno rende i segni più pieni
+    c.strokeStyle = key
+    c.lineWidth = 0.45
+    ;[...GLYPHS].forEach((g, i) => {
+      c.fillText(g, (i + 0.5) * cw, ch / 2)
+      c.strokeText(g, (i + 0.5) * cw, ch / 2)
+    })
     inks.set(key, canvas)
     return canvas
   }
@@ -76,10 +82,8 @@ export function asciiPainter(s) {
     const y = (p[1] / ch) | 0
     if (x < 0 || y < 0 || x >= cols || y >= lines) return
     const i = y * cols + x
-    // A parità di cella un simbolo vince sul vuoto dei bordi
-    const deep = p[2] - (char === ' ' ? 0 : 0.15)
-    if (deep >= depth[i]) return
-    depth[i] = deep
+    if (p[2] >= depth[i]) return
+    depth[i] = p[2]
     glyph[i] = GLYPHS.indexOf(char)
     color[i] = ink
     alpha[i] = light
@@ -105,79 +109,43 @@ export function asciiPainter(s) {
     const full = b.seg?.length > 0
     const me = b === s.hover
     const white = inkOf(WHITE)
-    const plain = inkOf(mix(b.rgb, WHITE, 0.22))
-    const dim = inkOf(mix(b.rgb, s.bg, 0.12))
+    // Tre tinte per blocco: accesa la faccia, quasi bianchi bordi e coperchio, scuro il fianco. Così due blocchi
+    // vicini si distinguono solo con i segni
     const at = (z) => {
-      if (!full) return plain
+      if (!full) return b.rgb
       let top = 0
-      for (const seg of b.seg) if (z <= (top += seg.h * (b.z / b.h)) + 0.01) return inkOf(mix(seg.rgb, WHITE, 0.22))
-      return inkOf(mix(b.seg.at(-1).rgb, WHITE, 0.22))
+      for (const seg of b.seg) if (z <= (top += seg.h * (b.z / b.h)) + 0.01) return seg.rgb
+      return b.seg.at(-1).rgb
     }
+    const face = (z) => inkOf(mix(at(z), WHITE, 0.12))
+    const rim = (z) => inkOf(mix(at(z), WHITE, 0.55))
+    const side = (z) => inkOf(mix(at(z), s.bg, 0.35))
+    const empty = inkOf(b.rgb)
     const nu = Math.max(2, Math.ceil((BOX * 2) / stepX))
     const nz = Math.max(1, Math.ceil(b.z / stepZ))
-    // I simboli restano mezza cella dentro al contorno; sul bordo c'è un vuoto, che copre chi sta dietro
-    const inU = 1 - Math.min(0.45, (cw * 0.55) / (k * BOX))
-    const inZ = Math.min(b.z / 2, (ch * 0.55) / k)
     for (const [nx, ny] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
       const facing = nx * sn + ny * cs
       if (facing <= 0.02) continue
+      const front = facing > 0.7
       for (let i = 0; i <= nu; i++) {
         const u = (i / nu) * 2 - 1
+        const edge = i === 0 || i === nu
         for (let j = 0; j <= nz; j++) {
           const z = (j / nz) * b.z
-          const lit = (full || z <= part * b.z + 0.001) && part + full > 0
-          const char = lit ? (facing > 0.7 ? '#' : '=') : '-'
-          plot(b.X + (nx || u) * BOX, b.Y + (ny || u) * BOX, z, ' ', dim, 0, id)
-          if (Math.abs(u) > inU || z < inZ || z > b.z - inZ) continue
-          if (lit || (i + j) % 2) plot(b.X + (nx || u) * BOX, b.Y + (ny || u) * BOX, z, char, me ? white : lit ? at(z) : dim, lit ? (facing > 0.7 ? 1 : 0.75) : 0.45, id)
+          const lit = full || (part > 0 && z <= part * b.z + 0.001)
+          const char = edge ? '|' : lit ? (front ? '#' : '=') : j === 0 ? '-' : front ? '.' : ' '
+          const ink = me ? white : !lit ? empty : edge && front ? rim(z) : front ? face(z) : side(z)
+          plot(b.X + (nx || u) * BOX, b.Y + (ny || u) * BOX, z, char, ink, lit || edge || j === 0 ? 1 : 0.55, id)
         }
       }
     }
-    // Il coperchio è liscio: qui serve solo a coprire i simboli di chi sta dietro
     const deep = Math.max(2, Math.ceil((BOX * 2 * k * 0.6) / ch) * 2)
+    const on = full || part >= 1
     for (let i = 0; i <= nu; i++) {
-      for (let j = 0; j <= deep; j++) plot(b.X + ((i / nu) * 2 - 1) * BOX, b.Y + ((j / deep) * 2 - 1) * BOX, b.z + 0.02, ' ', dim, 0, id)
-    }
-  }
-
-  // Dietro ai simboli ogni blocco ha un corpo scuro del suo colore e un contorno luminoso, che lo staccano dallo
-  // sfondo e dai vicini: pieno dove è fatto, solo accennato dove manca
-  const drawBody = (b) => {
-    const [cs, sn] = s.turn
-    const { ctx } = s
-    const k = b.top[3]
-    const full = b.seg?.length > 0
-    const part = full || b.now ? 1 : clamp(b.part || 0, 0, 1)
-    const me = b === s.hover
-    const pieces = []
-    if (full) {
-      let from = 0
-      for (const seg of b.seg) pieces.push([from, (from += seg.h * (b.z / b.h)), seg.rgb, 1])
-    } else {
-      if (part > 0) pieces.push([0, part * b.z, b.rgb, 1])
-      if (part < 1) pieces.push([part * b.z, b.z, b.rgb, 0])
-    }
-    const w = clamp(k * 0.055, 1, 2.2)
-    const paint = (corners, rgb, on, light) => {
-      const pts = corners.map((c) => s.project(...c))
-      if (on) {
-        ctx.lineJoin = 'round'
-        s.poly(pts, 'transparent', css(rgb, me ? 0.4 : 0.2), w * 4)
-      }
-      s.poly(pts, css(mix(s.bg, rgb, on ? light : light * 0.35)), css(me ? WHITE : mix(rgb, on ? WHITE : s.bg, on ? 0.3 : 0.25)), w)
-    }
-    const { X, Y } = b
-    for (const [from, to, rgb, on] of pieces) {
-      for (const [nx, ny] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const facing = nx * sn + ny * cs
-        if (facing <= 0.02) continue
-        const corner = (u, z) => [X + (nx || u) * BOX, Y + (ny || u) * BOX, z]
-        paint([corner(-1, from), corner(1, from), corner(1, to), corner(-1, to)], rgb, on, facing > 0.7 ? 0.36 : 0.22)
+      for (let j = 0; j <= deep; j++) {
+        plot(b.X + ((i / nu) * 2 - 1) * BOX, b.Y + ((j / deep) * 2 - 1) * BOX, b.z + 0.02, on ? '@' : '-', me ? white : on ? rim(b.z) : empty, 1, id)
       }
     }
-    const [, , rgb, on] = pieces.at(-1)
-    paint([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => [X + x * BOX, Y + y * BOX, b.z]), rgb, on, 0.55)
-    ctx.lineJoin = 'miter'
   }
 
   // Pavimento: una croce a ogni incrocio della griglia, sempre più debole
@@ -187,7 +155,7 @@ export function asciiPainter(s) {
     for (let X = -reach; X <= reach; X += 1.6) {
       for (let Y = -reach; Y <= reach; Y += 1.6) {
         const far = 1 - Math.hypot(X, Y) / reach
-        if (far > 0.05) plot(X, Y, 0, '+', ink, far * (figures ? 0.5 : 0.3) + s.near(X, Y, 6) * 0.6, -1)
+        if (far > 0.05) plot(X, Y, 0, '+', ink, far * (figures ? 0.5 : 0.25) + s.near(X, Y, 6) * 0.6, -1)
       }
     }
   }
@@ -206,11 +174,13 @@ export function asciiPainter(s) {
         depth[at] = 1e8
         glyph[at] = GLYPHS.indexOf(NOISE[(d.x * 7 + y * 13) % NOISE.length])
         color[at] = ink
-        alpha[at] = (figures ? 0.2 : 0.13) * (1 - i / d.n)
+        alpha[at] = (figures ? 0.2 : 0.12) * (1 - i / d.n)
       }
     }
   }
 
+  // In prova: dietro ai segni la cella è evidenziata, come un testo selezionato nel terminale
+  const marked = localStorage.getItem('sm-segni') === 'evidenziati'
   const print = () => {
     const { ctx, mouse } = s
     const ratio = Math.min(devicePixelRatio || 1, 2)
@@ -229,6 +199,11 @@ export function asciiPainter(s) {
           g = GLYPHS.indexOf(NOISE[(i + (tick >> 2)) % NOISE.length])
           a = 1
         }
+      }
+      if (marked && owner[i] >= 0) {
+        ctx.globalAlpha = GLYPHS[g] === ' ' || GLYPHS[g] === '.' ? 0.12 : 0.3
+        ctx.fillStyle = palette[color[i]].key
+        ctx.fillRect(x, y, cw, ch)
       }
       if (GLYPHS[g] === ' ') continue
       ctx.globalAlpha = a
@@ -252,8 +227,6 @@ export function asciiPainter(s) {
       }
       s.blocks.forEach((b, i) => drawBox(b, i, dt))
       drawRain(dt)
-      const far = (b) => s.project(b.X, b.Y, 0)[2]
-      ;[...s.blocks].sort((a, b) => far(b) - far(a)).forEach(drawBody)
       print()
       if (!s.mouse.on) return null
       const x = (s.mouse.x / cw) | 0
