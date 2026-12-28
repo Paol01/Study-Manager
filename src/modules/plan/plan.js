@@ -268,9 +268,9 @@ function topicsText(state, items) {
   const head = review && links.length ? 'Ripasso veloce: ' : ''
   // La teoria mostra la lezione di ogni argomento, le altre voci quelle del loro capitolo
   const foot = item.type === 'teoria' && links.length ? '' : placesHTML(state, notes)
-  if (links.length <= MAX_TOPICS + 1) return head + byPlaceHTML(state, links, notes[0]) + foot
+  if (links.length <= MAX_TOPICS + 1) return head + byPlaceHTML(state, links) + foot
   const rest = links.slice(MAX_TOPICS)
-  return `${head}${byPlaceHTML(state, links.slice(0, MAX_TOPICS), notes[0])}<details class="pl-more"><summary>e altri ${rest.length} argomenti</summary>${byPlaceHTML(state, rest, notes[0])}</details>${foot}`
+  return `${head}${byPlaceHTML(state, links.slice(0, MAX_TOPICS))}<details class="pl-more"><summary>e altri ${rest.length} argomenti</summary>${byPlaceHTML(state, rest)}</details>${foot}`
 }
 
 function activityTitle(state, item) {
