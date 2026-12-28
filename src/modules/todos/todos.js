@@ -16,6 +16,7 @@ import {
 import { daysBetween, shiftISO, todayISO } from '../../utils/daily.js'
 import { MESI } from '../../utils/dates.js'
 import { esc } from '../../utils/html.js'
+import { sceneData } from '../../utils/scene.js'
 import { subjectOptions, topicOptions } from '../../utils/options.js'
 import { BUCKETS, PRIORITIES, agendaEntries, bucketOf, compareEntries, suggestTasks } from '../../utils/todos.js'
 import { askConfirm } from '../../utils/confirm.js'
@@ -473,6 +474,7 @@ function draw(page, state) {
   const entries = agendaEntries(state, today)
   state.suggestionGroups = suggestTasks(state, today)
   drawHeader(page, entries, today)
+  sceneData('cose-da-fare', state)
   page.querySelector('#td-list').innerHTML = listHTML(state, entries, today)
   page.querySelector('#td-suggest').innerHTML = suggestionsHTML(state, today)
   page.querySelector('#td-done').innerHTML = doneHTML(state)

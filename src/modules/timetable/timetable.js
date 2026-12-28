@@ -11,6 +11,7 @@ import {
 } from '../../services/database.js'
 import { todayISO } from '../../utils/daily.js'
 import { esc } from '../../utils/html.js'
+import { sceneData } from '../../utils/scene.js'
 import { nextExamBySubject } from '../../utils/exams.js'
 import { buildSchedule, guessIsStudy, isHoliday, mondayOf, weekStudyMinutes } from '../../utils/timetable.js'
 import { canEdit, canMoveTo, createBlocks, customDayOf, dateOf, removeBlock, saveBlock } from './actions.js'
@@ -612,6 +613,7 @@ function hiddenBlocksHTML(state) {
 function draw(body, state, createBlockFromTemplate) {
   state.schedule = buildSchedule(state)
   updateStats(body, state)
+  sceneData('orario', state)
 
   const redraw = () => draw(body, state, createBlockFromTemplate)
   // Salvataggi: uno dopo l'altro, con l'errore mostrato in pagina

@@ -26,6 +26,7 @@ import {
   weightedAverage,
 } from '../../utils/exams.js'
 import { esc } from '../../utils/html.js'
+import { sceneData } from '../../utils/scene.js'
 import { askConfirm } from '../../utils/confirm.js'
 import { bindOutcomes, outcomeHTML, pendingOutcomes, recordOutcome } from './outcome.js'
 
@@ -481,6 +482,7 @@ function draw(root, state) {
   const active = buildActiveExams(state, today)
   const body = root.querySelector('#ex-body')
   updateHeader(root, state, active, today)
+  sceneData('esami', state)
 
   body.innerHTML = `
     ${state.error ? `<p class="muted tt-err">${esc(state.error)}</p>` : ''}
