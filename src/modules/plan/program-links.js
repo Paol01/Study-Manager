@@ -1,7 +1,7 @@
 import { esc } from '../../utils/html.js'
 import { flashcardsUrl } from '../../utils/obsidian.js'
 import { placesOf } from '../../utils/plan-program.js'
-import { itemTitle } from './format.js'
+import { itemTitle, kindOf } from './format.js'
 
 // Rimandi dal Piano al Programma: la lezione, o il tema, da cui viene ogni voce.
 
@@ -28,32 +28,52 @@ function cardsHTML(state, place) {
   return ` · <a class="pl-cards" href="${esc(flashcardsUrl(notes, { only: [...keys] }))}" title="Apri in Obsidian le flashcard di ${esc(place.title)}">Flashcard (${keys.size})</a>`
 }
 
-// Come si chiama quello che lo studente ha segnato: le lezioni dei suoi argomenti, non le note.
-// Restituisce lezioni ({ place }) e, per ciò che nel Programma non c'è, titoli ({ title })
-function doneNames(state, items) {
+// Una voce ha il nome delle sue lezioni, non delle note: la teoria quelle dei suoi argomenti, le altre voci
+// quelle del loro capitolo. Restituisce lezioni ({ place }) e, per ciò che nel Programma non c'è, titoli.
+function itemNames(state, items) {
   const names = new Map()
   for (const item of items) {
-    const places = item.manual && item.type === 'teoria' ? (item.topics || []).map((t) => state.places.get(t.id)).filter(Boolean) : []
-    if (!places.length) names.set(item.note_ids[0], { title: itemTitle(state.notes, item) })
+    const notes = item.note_ids.map((id) => state.notes.find((n) => n.id === id)).filter(Boolean)
+    // Le voci vecchie hanno solo il titolo dell'argomento
+    const idOf = (t) => t.id || notes[0]?.program?.find((x) => x.title === t.title)?.id
+    const places = NO_LESSONS.has(item.type)
+      ? []
+      : item.type === 'teoria' && item.topics?.length
+        ? item.topics.map((t) => state.places.get(idOf(t))).filter(Boolean)
+        : placesOf(notes, state)
+    if (!places.length) names.set(item.note_ids[0] || item.type, { title: itemTitle(state.notes, item) })
     for (const place of places) names.set(place.id, { place, title: place.title })
   }
   return [...names.values()]
 }
 
-const MAX_NAMES = 3
-const more = (names) => (names.length > MAX_NAMES ? ` e altre ${names.length - MAX_NAMES}` : '')
+// Hanno un nome loro: mescolano tutte le lezioni
+const NO_LESSONS = new Set(['simulazione', 'correzione', 'finale', 'mescolate'])
+// Davanti alle lezioni dicono anche cosa sono
+const prefixOf = (items) => (items[0].type === 'ripasso' ? `${kindOf(items[0])}: ` : '')
 
-// Titolo di una o più voci segnate insieme, senza link
-export function doneTitle(state, items) {
-  const names = doneNames(state, items)
-  return names.slice(0, MAX_NAMES).map((n) => n.title).join(' · ') + more(names)
+const MAX_NAMES = 3
+const more = (names) => {
+  const left = names.length - MAX_NAMES
+  return left > 1 ? ` e altre ${left}` : ''
+}
+// Con una sola in più si scrivono tutte: «e altre 1» non è più corto
+const shownNames = (names) => (names.length === MAX_NAMES + 1 ? names : names.slice(0, MAX_NAMES))
+
+// Titolo di una o più voci della stessa lezione, senza link
+export function titleOf(state, items) {
+  const names = itemNames(state, items)
+  const prefix = names.some((n) => n.place) ? prefixOf(items) : ''
+  return prefix + shownNames(names).map((n) => n.title).join(' · ') + more(names)
 }
 
-// Lo stesso con i link al Programma, o null se le voci non hanno nessuna lezione
-export function doneTitleHTML(state, items) {
-  const names = doneNames(state, items)
+// Lo stesso con i link al Programma: { html, all }, o null se le voci non hanno nessuna lezione.
+// all: nel titolo ci sono tutte le lezioni, che sotto non si ripetono.
+export function titleHTML(state, items) {
+  const names = itemNames(state, items)
   if (!names.some((n) => n.place)) return null
-  return names.slice(0, MAX_NAMES).map((n) => (n.place ? placeLink(n.place) : esc(n.title))).join(' · ') + more(names)
+  const html = shownNames(names).map((n) => (n.place ? placeLink(n.place) : esc(n.title))).join(' · ')
+  return { html: prefixOf(items) + html + more(names), all: names.length <= MAX_NAMES + 1 }
 }
 
 // Argomenti divisi per lezione, ognuna con le sue flashcard. topics: [{ id, html }], id = argomento del

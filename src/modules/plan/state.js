@@ -29,7 +29,8 @@ import {
   reviewPatch,
   weakPatches,
 } from '../../utils/plan.js'
-import { chosenTopics, donePatch, expectedMinutes, freeEnd, isStarted, openTopics, partsOf, spanOf, STUDY_KINDS, undoneParts } from '../../utils/plan-done.js'
+import { byLesson, withCover } from '../../utils/plan-lessons.js'
+import { blocksOf, chosenTopics, coveredParts, donePatch, expectedMinutes, freeEnd, isStarted, openTopics, partsBefore, partsOf, spanOf, STUDY_KINDS, undoneParts, wasParts } from '../../utils/plan-done.js'
 import {
   followProgram,
   isOutdated,
@@ -43,7 +44,7 @@ import {
 } from '../../utils/plan-program.js'
 import { daySessions, itemMinutes, offTimer, studyMinutes, subjectMinutes } from '../../utils/study-time.js'
 import { ACTIVITY_OF_TYPE } from './format.js'
-import { doneTitle } from './program-links.js'
+import { titleOf } from './program-links.js'
 
 // Stato del piano e salvataggi: li usano la pagina Piano e il riquadro della Home
 
@@ -171,6 +172,13 @@ const plannedBlocks = (state) => (day) => {
   return day > state.today && state.hours ? shortenDay(blocks, state.hours.share) : blocks
 }
 
+// Le voci di un giorno divise per lezione, con il nome che hanno nelle pagine (label), per i widget
+function lessonItems(state, items) {
+  return blocksOf(byLesson(items, state.places))
+    .flatMap((b) => b.map((i) => ({ ...i, label: titleOf(state, b) })))
+    .sort((a, b) => a.start - b.start)
+}
+
 // Voci di oggi da `from` (minuti) in poi; quelle già fatte restano dove sono
 function todayItems(state, done, from) {
   const plan = buildPlan({
@@ -180,7 +188,7 @@ function todayItems(state, done, from) {
     from: state.today,
     fromMinutes: from,
   })
-  const items = plan.days[0]?.items || []
+  const items = lessonItems(state, plan.days[0]?.items || [])
   return [...done, ...items.map((i) => ({ ...i, id: crypto.randomUUID(), done: false }))]
 }
 
@@ -252,12 +260,13 @@ function extrasByDay(state, today) {
   const open = (state.planDay?.items || []).filter((i) => !i.done)
   const fixed = today.filter((i) => !i.done)
   const days = [{ day: state.today, items: [...open, ...fixed] }, ...state.rest.days]
-  return extraPlan({
+  const extras = extraPlan({
     notes: state.notes,
     exams: planExams(state.exams, state.today),
     days,
     blocksOn: state.schedule.blocksOn,
   })
+  return new Map([...extras].map(([day, items]) => [day, items.map(withCover)]))
 }
 
 export function computeRest(state) {
@@ -271,6 +280,7 @@ export function computeRest(state) {
     from: shiftISO(state.today, 1),
   }
   state.rest = buildPlan(options)
+  state.rest.days = state.rest.days.map((d) => ({ ...d, items: lessonItems(state, d.items) }))
   // Se non entra tutto, dice quanto servirebbe studiare in più
   state.moreTime = state.rest.share < 100 ? EXTRA_MINUTES.map((m) => planWithMoreTime(options, m)) : []
   state.extras = extrasByDay(state, state.planDay?.extras || [])
@@ -325,17 +335,26 @@ export async function reorderToday(state) {
 async function applyItem(state, item, done, day, saveRow) {
   // Annullando, prima gli argomenti tornano com'erano: da loro dipende quanto dura la nota
   const back = done ? [] : topicsBack(state, item)
+  // Una lezione può prendere argomenti in mezzo alla nota: contano quelli, non solo i minuti
+  followProgram(state.notes, state.links)
+  const covered = item.cover ? state.notes.find((n) => n.id === item.note_ids[0] && n.program) : null
+  const parts = covered && (done ? coveredParts(covered, item) : partsBefore(covered, item))
+  const was = covered && done ? wasParts(covered, item) : null
   await patchTopics(back)
+  const level = back.length && covered ? levelPatch(covered, levelFromProgram(state.links.get(covered.id))) : null
+  Object.assign(covered || {}, level)
   followProgram(state.notes, state.links)
   const patches = state.notes
     // Ripasso finale e carte mescolate elencano le note ma non ne cambiano l'avanzamento
     .filter((n) => item.type !== 'finale' && item.note_ids.includes(n.id))
-    .map((n) => [n, progressPatch(n, item, day, done)])
+    .map((n) => [n, n === covered ? { ...level, ...donePatch(n, parts, { day, full: noteMinutes(n), done }) } : progressPatch(n, item, day, done)])
   const after = state.notes.map((n) => ({ ...n, ...patches.find(([note]) => note === n)?.[1] }))
   const marked = done && item.type === 'teoria' ? after.filter((n) => item.note_ids.includes(n.id) && n.finished_on) : []
   const changes = marked.flatMap((n) => itemsToMark(n, after, state.links)).map((t) => [t, STUDIED])
   const next = { ...item, done }
   delete next.program
+  delete next.was
+  if (was) next.was = was
   // Una voce accorciata da settle() torna alla durata prevista
   if (!done && item.minutes) {
     next.end = item.start + item.minutes
@@ -354,13 +373,20 @@ async function applyItem(state, item, done, day, saveRow) {
   // Gli argomenti si salvano con il loro stato di adesso: un cambio fatto dal piano non va riletto
   followProgram(state.notes, state.links)
   for (const [note, patch] of patches) {
-    await saveNote(state, note, { ...patch, ...(note.program ? { topics: note.program } : {}) })
+    await saveNote(state, note, { ...patch, ...(note.program ? { topics: inOrder(note.program, patch.topics) } : {}) })
   }
   if (!back.length && !changes.length) return
   for (const note of state.notes) {
     const level = levelFromProgram(state.links.get(note.id))
     if (level !== null && level !== note.program_level) await patchNotes(state, [note.id], { program_level: level })
   }
+}
+
+// Gli argomenti con il loro stato di adesso, nell'ordine salvato da donePatch()
+function inOrder(program, saved) {
+  if (!saved) return program
+  const at = new Map(saved.map((t, i) => [t.id, i]))
+  return [...program].sort((a, b) => at.get(a.id) - at.get(b.id))
 }
 
 const STUDIED = { status: 'studied', completion_pct: null }
@@ -481,7 +507,7 @@ function sessionRow(state, day, entries, minutes) {
     ended_at: at(Math.min(24 * 60 - 1, Math.max(...entries.map((i) => i.end)))),
     duration_minutes: minutes,
     activity_types: [...new Set(entries.map((i) => ACTIVITY_OF_TYPE[i.type]).filter(Boolean))],
-    notes: `Aggiunta dal Piano: ${doneTitle(state, entries)}`,
+    notes: `Aggiunta dal Piano: ${titleOf(state, entries)}`,
   }
 }
 
@@ -577,14 +603,14 @@ export async function saveDoneList(state, day, entries) {
 // saveDoneList(), e va chiamata quando quelli di prima sono di nuovo da fare.
 export async function saveBlock(state, day, ids, choose) {
   const row = dayRow(state, day)
-  const old = row.items.filter((i) => ids.includes(i.id))
-  const span = spanOf(old)
+  // Le voci ancora da fare le rimette il piano, con quello che resta
+  const old = [...row.items, ...(row.extras || [])].filter((i) => i.done && ids.includes(i.id))
   const statuses = Object.fromEntries(old.flatMap((i) => i.topics || []).filter((t) => t.id && t.set).map((t) => [t.id, t.set]))
   const session = old.find((i) => i.session && !i.auto)?.session
-  for (const id of ids) await removeDone(state, day, id)
+  for (const { id } of old) await removeDone(state, day, id)
   const entries = choose()
   // Un orario mai cambiato resta quello di un posto libero
-  const same = entries.length > 0 && entries[0].start === span.start && entries.at(-1).end === span.end
+  const same = old.length > 0 && entries.length > 0 && entries[0].start === spanOf(old).start && entries.at(-1).end === spanOf(old).end
   const guess = same && old.every((i) => i.guess) ? { guess: true } : {}
   await saveDoneList(state, day, entries.map((e) => ({ ...e, ...guess, statuses, session })))
 }

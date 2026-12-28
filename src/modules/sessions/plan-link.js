@@ -14,7 +14,8 @@ import { KINDS, minutesLeft, planExams } from '../../utils/plan.js'
 import { openTopics, shareTime } from '../../utils/plan-done.js'
 import { buildSchedule } from '../../utils/timetable.js'
 import { isOffProgram, noteOptions, openLessonTopics } from '../plan/did.js'
-import { ACTIVITY_OF_TYPE, clock, isOnManyNotes, itemsMinutes, itemTitle } from '../plan/format.js'
+import { ACTIVITY_OF_TYPE, clock, isOnManyNotes, itemsMinutes } from '../plan/format.js'
+import { titleOf } from '../plan/program-links.js'
 import { addRealMinutes, computeRest, dayRow, openPlan, recomputeToday, removeDone, reorderToday, saveDoneList, setItemDone } from '../plan/state.js'
 import { formatHours } from '../timetable/format.js'
 import { elapsedMs, stretchEnds } from './timer.js'
@@ -55,14 +56,14 @@ export async function loadPlan({ exams, subjects, items }) {
 export function planActivities(plan) {
   if (!plan?.planDay) return []
   const out = []
-  const same = (a, b) => a.type === b.type && a.subject_id === b.subject_id && a.note_ids.join() === b.note_ids.join()
+  const same = (a, b) => (a.group && a.group === b.group) || (a.type === b.type && a.subject_id === b.subject_id && a.note_ids.join() === b.note_ids.join() && !a.group && !b.group)
   const items = plan.planDay.items
   const add = (item, extra, pause) => {
     const stretch = { id: item.id, start: extra ? null : item.start, min: item.end - item.start, pause }
     out.push({
       key: item.id,
       extra,
-      title: itemTitle(plan.notes, item),
+      title: titleOf(plan, [item]),
       subjectId: item.subject_id,
       type: item.type,
       items: [item],
@@ -76,6 +77,7 @@ export function planActivities(plan) {
     if (before && !before.done && same(before, item)) {
       const last = out.at(-1)
       last.items.push(item)
+      last.title = titleOf(plan, last.items)
       last.stretches.push({ id: item.id, start: item.start, min: item.end - item.start, pause })
     } else add(item, false, pause)
   })
@@ -86,9 +88,12 @@ export function planActivities(plan) {
 // Argomenti del Programma di un'attività di teoria
 function topicIds(plan, { type, items }) {
   if (type !== 'teoria') return []
-  const note = plan.notes.find((n) => n.id === items[0].note_ids[0])
-  const titles = new Set(items.flatMap((i) => i.topics || []).map((t) => t.title))
-  return (note?.program || []).filter((t) => titles.has(t.title)).map((t) => t.id)
+  const ids = items.flatMap((item) => {
+    const note = plan.notes.find((n) => n.id === item.note_ids[0])
+    const titles = new Set((item.topics || []).map((t) => t.title))
+    return (note?.program || []).filter((t) => titles.has(t.title)).map((t) => t.id)
+  })
+  return [...new Set(ids)]
 }
 
 // Dati con cui avviare il timer
@@ -105,9 +110,16 @@ export function sessionFromPlan(plan, activity) {
 
 // «50 min, pausa di 15 min, 1h 35m»
 function rhythm({ stretches }) {
-  return stretches
+  // Voci di fila senza pausa in mezzo sono un tratto solo
+  const joined = []
+  for (const { min, pause } of stretches) {
+    const last = joined.at(-1)
+    if (last && !last.pause) Object.assign(last, { min: last.min + min, pause })
+    else joined.push({ min, pause })
+  }
+  return joined
     .flatMap(({ min, pause }, i) => {
-      const last = i === stretches.length - 1
+      const last = i === joined.length - 1
       if (!pause) return [formatHours(min)]
       if (pause > 30) return [formatHours(min), last ? 'poi stacchi' : 'stacco']
       return [formatHours(min), `${last ? 'poi ' : ''}pausa di ${pause} min`]

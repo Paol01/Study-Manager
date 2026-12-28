@@ -195,6 +195,8 @@ export function isOutdated(item, notes) {
   if (item.done || item.type !== 'teoria') return false
   const note = notes.find((n) => n.id === item.note_ids[0])
   if (!note?.program) return false
+  // Voci salvate prima che il piano fosse diviso per lezioni
+  if (!item.cover) return true
   return (item.topics || []).some(({ title, review }) => {
     const topic = note.program.find((t) => t.title === title)
     return !topic || topic.known || !topic.missing || isReview(topic) !== Boolean(review)

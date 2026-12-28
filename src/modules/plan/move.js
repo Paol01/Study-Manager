@@ -1,7 +1,9 @@
 import { shiftISO } from '../../utils/daily.js'
 import { esc } from '../../utils/html.js'
+import { blocksOf } from '../../utils/plan-done.js'
 import { fitsSimulation, planExams } from '../../utils/plan.js'
-import { clock, itemTitle } from './format.js'
+import { clock } from './format.js'
+import { titleOf } from './program-links.js'
 import { addToToday, moveItem, undoMove } from './state.js'
 
 // Modifiche a mano del piano: spostare una voce, toglierla da oggi, aggiungere una nota a oggi
@@ -59,7 +61,17 @@ export function moveHTML(state, items, day) {
              <button type="button" class="ghost" data-move-to="${esc(key)}">Sposta qui</button>`
           : '<span class="muted">Non ci sono altri giorni liberi prima dell’esame.</span>'
       }
+      ${togetherText(state, items, day)}
     </div>`
+}
+
+// Una nota si sposta intera: si dice quali altre lezioni di quel giorno la seguono
+function togetherText(state, items, day) {
+  const notes = new Set(items.flatMap((i) => i.note_ids))
+  const all = day === state.today ? state.planDay.items : state.rest.days.find((d) => d.day === day)?.items || []
+  const others = blocksOf(all.filter((i) => !i.done && i.type === 'teoria')).filter((b) => !b.some((i) => items.includes(i)) && b.some((i) => notes.has(i.note_ids[0])))
+  if (items[0].type !== 'teoria' || !others.length) return ''
+  return `<span class="muted">Con questa si spostano anche: ${others.map((b) => esc(titleOf(state, b))).join(' · ')}, che stanno nelle stesse note.</span>`
 }
 
 // Dove sono finiti gli argomenti appena aggiunti a oggi. topics: i titoli scelti
@@ -104,16 +116,19 @@ export function bindMoves(body, state, { save, redraw }) {
   const itemOf = (key) => {
     const day = key.split('|')[0]
     const items = day === state.today ? state.planDay.items : state.rest.days.find((d) => d.day === day).items
-    return items.find((i) => keyOf(day, i) === key)
+    const item = items.find((i) => keyOf(day, i) === key)
+    return blocksOf(items.filter((i) => !i.done)).find((b) => b.includes(item))
   }
   const move = (key, day) => {
-    const item = itemOf(key)
-    const title = itemTitle(state.notes, item)
+    const items = itemOf(key)
+    const item = { ...items[0], note_ids: [...new Set(items.flatMap((i) => i.note_ids))] }
+    const title = titleOf(state, items)
     state.moving = null
     state.moved = null
     save(async () => {
-      const note = state.notes.find((n) => n.id === item.note_ids[0])
-      const before = day === state.today ? await addToToday(state, note) : await moveItem(state, item, day)
+      let before = []
+      if (day === state.today) for (const id of item.note_ids) before = [...before, ...(await addToToday(state, state.notes.find((n) => n.id === id)))]
+      else before = await moveItem(state, item, day)
       state.moved = { item, title, day, before }
     })
   }

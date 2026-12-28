@@ -2,16 +2,16 @@ import { shiftISO } from '../../utils/daily.js'
 import { esc } from '../../utils/html.js'
 import { placesOf } from '../../utils/plan-program.js'
 import { isReview, minutesLeft, planExams } from '../../utils/plan.js'
-import { blocksOf, canRecord, doneBetween, doneTime, isStarted, openTopics, shareTime, spanOf, STUDY_KINDS, topicKey } from '../../utils/plan-done.js'
+import { blocksOf, canRecord, doneBetween, doneTime, isBlock, isStarted, openTopics, shareTime, spanOf, STUDY_KINDS, topicKey } from '../../utils/plan-done.js'
 import { formatHours } from '../timetable/format.js'
-import { clock, itemsMinutes, itemTitle, kindOf } from './format.js'
-import { doneTitle } from './program-links.js'
+import { clock, itemsMinutes, kindOf } from './format.js'
+import { titleOf } from './program-links.js'
 import { addToToday, addTopicsToday, dayRow, EDIT_DAYS, nowMinutes, recomputeToday, removeDone, saveBlock, saveDone, saveDoneList, studiedOn } from './state.js'
 
 // «Cosa ho fatto»: dire quali argomenti si sono fatti davvero e in quanto tempo, oggi o in un giorno passato.
 // state.did è il riquadro aperto: { key, day, picked, minutes, from, to } (from e to: orario in minuti, null se
 // non si sa; typed: i minuti li ha scritti lo studente) con noteId (una nota sola; itemId: la voce
-// fatta da correggere), block (gli id di più voci segnate insieme, da correggere) oppure subjectId (gli argomenti di una materia, divisi per lezione come nel Programma;
+// fatta da correggere), block (gli id di più voci della stessa lezione o segnate insieme) oppure subjectId (gli argomenti di una materia, divisi per lezione come nel Programma;
 // todo: invece di dire cosa si è fatto, si sceglie cosa fare oggi).
 
 const round5 = (n) => Math.max(5, Math.round(n / 5) * 5)
@@ -84,7 +84,9 @@ function blockTopics(state, { day, block }) {
   for (const item of items) {
     const note = noteOf(state, item.note_ids[0])
     if (!note) continue
-    const own = (item.topics || []).map((t) => ({ ...t, key: ownKey(note, t), minutes: 0 }))
+    // Di una voce ancora da fare si sa quanto dura ogni argomento
+    const minutes = new Map(item.done ? [] : openTopics(note).map((t) => [t.key, t.minutes]))
+    const own = (item.topics || []).map((t) => ({ ...t, key: ownKey(note, t) })).map((t) => ({ ...t, minutes: minutes.get(t.key) || 0 }))
     add(note, own.length ? own : [{ key: note.id, title: note.title, minutes: 0 }])
   }
   const picked = new Set(topics.keys())
@@ -99,13 +101,13 @@ function blockTopics(state, { day, block }) {
 
 function blockHTML(state) {
   const { items, topics } = blockTopics(state, state.did)
-  const title = esc(doneTitle(state, items))
+  const title = esc(titleOf(state, items))
   return `
     <div class="pl-did" role="group" aria-label="Cosa hai fatto di ${title}">
       <p>Cosa hai fatto di <strong>${title}</strong>?</p>
       <label class="pl-did-all"><input type="checkbox" data-did-all ${topics.every((t) => state.did.picked.has(t.key)) ? 'checked' : ''} /><span>Tutto</span></label>
       ${boxesHTML(state, topics)}
-      ${footHTML(state.did, '<button type="button" class="ghost" data-did-remove>Non l’ho fatto</button>')}
+      ${footHTML(state.did, items[0].done ? '<button type="button" class="ghost" data-did-remove>Non l’ho fatto</button>' : '')}
     </div>`
 }
 
@@ -293,7 +295,7 @@ export function droppedHTML(state) {
       <ul>${state.dropped
         .map(
           (i) =>
-            `<li><span>${esc(itemTitle(state.notes, i))} <span class="muted">· ${kindOf(i)} · ${formatHours(itemsMinutes([i]))}</span></span><button type="button" class="ghost" data-dropped="${i.id}">L’ho fatta</button></li>`
+            `<li><span>${esc(titleOf(state, [i]))} <span class="muted">· ${kindOf(i)} · ${formatHours(itemsMinutes([i]))}</span></span><button type="button" class="ghost" data-dropped="${i.id}">L’ho fatta</button></li>`
         )
         .join('')}</ul>
       <button type="button" class="pl-link" data-dropped-close>No, va bene così</button>
@@ -325,7 +327,7 @@ export function pastHTML(state) {
                         .map(
                           ([b, i, { start, end }, topics]) => `
                             <li class="pl-act" style="--subj:${esc(state.subjects.get(i.subject_id)?.color || '#888')}">
-                              <h4>${esc(doneTitle(state, b))}</h4>
+                              <h4>${esc(titleOf(state, b))}</h4>
                               <p class="pl-meta">${[...new Set(b.map(kindOf))].join(', ')} · ${formatHours(itemsMinutes(b))}${end > start && hasTime(row, i) ? ` · ${clock(start)}–${clock(end)}` : ''}</p>
                               ${i.manual && topics.length ? `<div class="pl-topics">${topics.map((t) => esc(t.title) + (isStarted(t) ? ' (in corso)' : '')).join(' · ')}</div>` : ''}
                               ${didHTML(state, b, day)}
@@ -376,9 +378,9 @@ export function bindDid(body, state, { save, redraw }) {
     const [day, ids] = key.split('|')
     const row = dayRow(state, day)
     const items = [...row.items, ...(row.extras || [])].filter((i) => ids.split(',').includes(i.id))
-    if (items.length > 1 && items[0].done) {
+    if (items.length > 1 && isBlock(items)) {
       const block = items.map((i) => i.id)
-      return show({ key, day, block, picked: blockTopics(state, { day, block }).picked, typed: true, ...timeOf(items, day, row, state.today) })
+      return show({ key, day, block, picked: blockTopics(state, { day, block }).picked, typed: Boolean(items[0].done), ...timeOf(items, day, row, state.today) })
     }
     const note = noteOf(state, items[0].note_ids[0])
     const topics = items.flatMap((i) => i.topics || [])
@@ -432,7 +434,7 @@ export function bindDid(body, state, { save, redraw }) {
     const time = did.from === null && did.to === null ? {} : doneTime({ ...did, latest })
     const others = time.end ? doneBetween(row?.items || [], time.start, time.end).filter((i) => i.id !== did.itemId && !did.block?.includes(i.id)) : []
     clash.textContent = others.length
-      ? `In quell’orario risulta già fatto: ${blocksOf(others).map((b) => `${doneTitle(state, b)} (${clock(spanOf(b).start)}–${clock(spanOf(b).end)})`).join(', ')}.`
+      ? `In quell’orario risulta già fatto: ${blocksOf(others).map((b) => `${titleOf(state, b)} (${clock(spanOf(b).start)}–${clock(spanOf(b).end)})`).join(', ')}.`
       : ''
     clash.hidden = !others.length
   }

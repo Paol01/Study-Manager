@@ -7,9 +7,9 @@ import { localDate } from '../../utils/dates.js'
 import { nextExamBySubject } from '../../utils/exams.js'
 import { onSceneData } from '../../utils/scene.js'
 import { isHoliday } from '../../utils/timetable.js'
-import { blocksOf, spanOf } from '../../utils/plan-done.js'
+import { blocksOf, rowsOf, spanOf } from '../../utils/plan-done.js'
 import { clock } from '../plan/format.js'
-import { doneTitle } from '../plan/program-links.js'
+import { titleOf } from '../plan/program-links.js'
 import { formatHours } from '../timetable/format.js'
 
 // Cosa mostra la scena 3D in ogni pagina: gli elementi sono palazzi o forme di caratteri secondo lo stile. Ogni funzione riceve i dati che la
@@ -82,8 +82,8 @@ const SCENES = {
     options: ROW,
     build(state) {
       const { planDay, subjects } = state
-      // Le voci segnate insieme sono un elemento solo
-      const items = blocksOf(planDay?.items || []).map((b) => ({ ...b[0], ...spanOf(b), name: doneTitle(state, b) }))
+      // Le voci della stessa lezione sono un elemento solo
+      const items = blocksOf(planDay?.items || []).flatMap(rowsOf).sort((a, b) => a[0].start - b[0].start).map((b) => ({ ...b[0], ...spanOf(b), name: titleOf(state, b) }))
       const next = items.find((i) => !i.done)
       return row(
         items.map((i) => ({

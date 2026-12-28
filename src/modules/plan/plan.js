@@ -30,14 +30,14 @@ import {
   sectionProgress,
   topicsOf,
 } from '../../utils/plan.js'
-import { blocksOf, isBlock, isStarted, spanOf } from '../../utils/plan-done.js'
+import { blocksOf, isBlock, isStarted, rowsOf, spanOf } from '../../utils/plan-done.js'
 import { buildSchedule, mondayOf, mondaysUntil } from '../../utils/timetable.js'
 import { bindOutcomes, outcomeHTML, pendingOutcomes } from '../exams/outcome.js'
 import { formatHours, formatWeekRange } from '../timetable/format.js'
 import { bindDid, didHTML, didOtherHTML, droppedHTML, pastHTML } from './did.js'
 import { clock, isOnManyNotes, itemsMinutes, kindOf } from './format.js'
 import { bindMoves, movedHTML, moveHTML } from './move.js'
-import { byPlaceHTML, doneTitleHTML, placesHTML } from './program-links.js'
+import { byPlaceHTML, titleHTML, placesHTML } from './program-links.js'
 import { bindRatings, reviewHTML } from './review.js'
 import { bindResults, resultsHTML, resultsLine, resultText } from './results.js'
 import { computeRest, nowMinutes, openPlan, recomputeToday, reloadNotes, saveNote, studiedFor, studiedOn, tickItem } from './state.js'
@@ -254,19 +254,21 @@ function topicsText(state, items) {
     const text = 'Formule, errori tipici e correzioni delle simulazioni'
     return notes.length ? `${text}: ${notes.map((n) => noteLink(n)).join(' · ')}` : text
   }
-  if (['ripasso', 'mescolate', 'rifai'].includes(item.type)) return reviewHTML(state, item) + placesHTML(state, notes)
+  if (['ripasso', 'mescolate', 'rifai'].includes(item.type)) return reviewHTML(state, item) + (titleHTML(state, items)?.all ? '' : placesHTML(state, notes))
   if (!notes.length) return ''
+  // Sotto il nome delle lezioni esercizi e domande hanno la loro nota
+  const under = (text) => (title && item.type !== 'teoria' ? `${noteLink(notes[0])}${text ? `: ${text}` : ''}` : text)
   // Di voci segnate insieme si vedono le lezioni, anche se i loro argomenti stanno in più note
   const parts = isBlock(items) ? items.map((i) => topicLinks(state, [i])) : [topicLinks(state, items)]
   const links = parts.flatMap((p) => p.links)
   const head = links.length && parts.every((p) => p.review) ? 'Ripasso veloce: ' : ''
   // La teoria mostra la lezione di ogni argomento, le altre voci quelle del loro capitolo
-  const titled = items.every((i) => i.manual)
+  const title = titleHTML(state, items)
   const others = item.type === 'teoria' && links.length ? items.filter((i) => i.type !== 'teoria') : items
-  const foot = others.length ? placesHTML(state, [...new Set(others.flatMap((i) => itemNotes(state, i)))]) : ''
-  if (links.length <= MAX_TOPICS + 1) return head + byPlaceHTML(state, links, titled) + foot
+  const foot = others.length ? placesHTML(state, title?.all ? [] : [...new Set(others.flatMap((i) => itemNotes(state, i)))]) : ''
+  if (links.length <= MAX_TOPICS + 1) return head + under(byPlaceHTML(state, links, Boolean(title))) + foot
   const rest = links.slice(MAX_TOPICS)
-  return `${head}${byPlaceHTML(state, links.slice(0, MAX_TOPICS), titled)}<details class="pl-more"><summary>e altri ${rest.length} argomenti</summary>${byPlaceHTML(state, rest, titled)}</details>${foot}`
+  return `${head}${under(byPlaceHTML(state, links.slice(0, MAX_TOPICS), Boolean(title)))}<details class="pl-more"><summary>e altri ${rest.length} argomenti</summary>${byPlaceHTML(state, rest, Boolean(title))}</details>${foot}`
 }
 
 // Argomenti di una o più voci sulla stessa nota, senza ripetizioni: { links: [{ id, html }], review }
@@ -285,18 +287,18 @@ function topicLinks(state, items) {
   return { links, review: review && links.length > 0 }
 }
 
-// Quello che ha segnato lo studente prende il nome delle lezioni, come nel Programma
+// Le lezioni del Programma; per le voci che non ne hanno, la nota
 function activityTitle(state, items) {
   const [item] = items
+  const title = titleHTML(state, items)
+  if (title) return title.html
   if (isOnManyNotes(item)) return kindOf(item)
-  const title = items.every((i) => i.manual) ? doneTitleHTML(state, items) : null
-  if (title) return title
   const [note] = itemNotes(state, item)
   return note ? noteLink(note) : 'Nota eliminata'
 }
 
 // Le voci di fila sulla stessa nota, separate solo dalle pause, diventano un'attività sola,
-// come quelle segnate insieme
+// come quelle della stessa lezione
 function activities(items) {
   const out = []
   for (const block of blocksOf(items)) {
@@ -327,7 +329,7 @@ function activityHTML(state, items, day, checkable) {
       <h3>${activityTitle(state, items)}</h3>
       <p class="pl-meta">${activityMeta(state, items, day)}</p>
       ${moveHTML(state, items, day)}
-      <ul class="pl-rows">${(isBlock(items) ? [items] : items.map((i) => [i]))
+      <ul class="pl-rows">${rowsOf(items)
         .map((part) => {
           const { start, end } = spanOf(part)
           const done = part.every((i) => i.done)

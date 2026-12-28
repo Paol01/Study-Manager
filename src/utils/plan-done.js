@@ -59,6 +59,17 @@ export function partsOf(note, topics) {
   return parts
 }
 
+// Lo stesso dopo una voce del piano, che di ogni argomento può farne una parte (cover, vedi plan-lessons.js)
+export function coveredParts(note, item) {
+  const parts = currentParts(note)
+  for (const [key, upto] of item.cover) if (parts.has(key)) parts.set(key, Math.max(parts.get(key), upto))
+  return parts
+}
+
+// Com'erano gli argomenti di una voce del piano prima di farla (was: [chiave, parte])
+export const partsBefore = (note, item) => new Map([...currentParts(note), ...(item.was || [])])
+export const wasParts = (note, item) => item.cover.map(([key]) => [key, currentParts(note).get(key) || 0])
+
 // Lo stesso senza più la voce `item`
 export function undoneParts(note, item) {
   const parts = currentParts(note)
@@ -89,12 +100,12 @@ export function donePatch(note, parts, { day, full = 0, from = 0, done }) {
   }
 }
 
-// Voci aggiunte insieme: una nota ciascuna nei dati, ma una cosa sola per chi le ha segnate, con un solo
-// orario. group è lo stesso per tutte; quelle salvate prima hanno in comune la sessione.
-const blockId = (item) => (item?.done && item.manual && (item.group || item.session)) || null
+// Voci della stessa lezione o segnate insieme: una nota ciascuna nei dati, ma una cosa sola per chi studia.
+// group è lo stesso per tutte; quelle segnate prima hanno in comune la sessione.
+const blockId = (item) => item?.group || (item?.done && item.manual && item.session) || null
 export const isBlock = (items) => items.length > 1 && blockId(items[0]) !== null && items.every((i) => blockId(i) === blockId(items[0]))
 
-// Voci di un giorno con quelle aggiunte insieme riunite: [[voce, …], …]
+// Voci di un giorno con quelle della stessa lezione riunite: [[voce, …], …]
 export function blocksOf(items) {
   const found = new Map()
   for (const item of items) {
@@ -102,6 +113,17 @@ export function blocksOf(items) {
     found.set(key, [...(found.get(key) || []), item])
   }
   return [...found.values()]
+}
+
+// Tratti di studio di voci riunite: si dividono dove c'è una pausa o dove una è fatta e l'altra no
+export function rowsOf(items) {
+  const rows = []
+  for (const item of items) {
+    const last = rows.at(-1)?.at(-1)
+    if (last && last.end === item.start && Boolean(last.done) === Boolean(item.done) && blockId(last) && blockId(last) === blockId(item)) rows.at(-1).push(item)
+    else rows.push([item])
+  }
+  return rows
 }
 
 // Orario di una o più voci, dalla prima all'ultima
@@ -133,7 +155,7 @@ export function shareTime(topics, total, time) {
 }
 
 // Parti intere di `total` in proporzione ai pesi, almeno 1 ciascuna
-function divide(total, weights) {
+export function divide(total, weights) {
   let left = total
   let rest = weights.reduce((tot, w) => tot + w, 0)
   return weights.map((w) => {

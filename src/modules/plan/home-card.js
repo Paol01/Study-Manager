@@ -3,9 +3,9 @@ import { showAlert } from '../../utils/confirm.js'
 import { shiftISO, todayISO } from '../../utils/daily.js'
 import { esc } from '../../utils/html.js'
 import { KINDS, planExams } from '../../utils/plan.js'
-import { blocksOf, spanOf } from '../../utils/plan-done.js'
+import { blocksOf, rowsOf, spanOf } from '../../utils/plan-done.js'
 import { clock, isOnManyNotes, itemsMinutes } from './format.js'
-import { doneTitle } from './program-links.js'
+import { titleOf } from './program-links.js'
 import { formatHours } from '../timetable/format.js'
 import { computeRest, openPlan, studiedOn, tickItem } from './state.js'
 
@@ -56,7 +56,7 @@ function draw(el, state, onDone) {
     </div>
     ${
       items.length
-        ? `<ul class="home-plan-list">${blocksOf(items).map((b) => rowHTML(state, b)).join('')}</ul>`
+        ? `<ul class="home-plan-list">${blocksOf(items).flatMap(rowsOf).sort((a, b) => a[0].start - b[0].start).map((b) => rowHTML(state, b)).join('')}</ul>`
         : `<p class="muted home-ov-empty">${state.schedule.isHoliday(state.today) ? 'Oggi è vacanza: lo studio passa agli altri giorni.' : 'Oggi non c’è niente nel piano.'} ${nextText(state, next)}</p>`
     }
     ${extras.length ? `<a class="home-plan-extra" href="#piano">In più per arrivare al 100%: ${formatHours(itemsMinutes(extras))}, se ti avanza tempo ›</a>` : ''}
@@ -77,12 +77,12 @@ function draw(el, state, onDone) {
   )
 }
 
-// Una voce, o più voci segnate insieme
+// Una voce, o più voci della stessa lezione
 function rowHTML(state, items) {
   const [item] = items
   const subject = state.subjects.get(item.subject_id) || { name: 'Materia', color: '#888' }
   const kind = isOnManyNotes(item) ? '' : ` · ${[...new Set(items.map((i) => KINDS[i.type]))].join(', ')}`
-  const title = doneTitle(state, items)
+  const title = titleOf(state, items)
   const { start, end } = spanOf(items)
   const time = `${clock(start)}–${clock(end)}`
   return `
