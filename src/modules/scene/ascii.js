@@ -1,36 +1,17 @@
+import { figurePainter } from './figures.js'
 import { clamp, css, ease, mix, WHITE } from './stage.js'
-import { symbolPainter } from './symbols.js'
 
-// Stile «Terminale»: la scena 3D è fatta di caratteri. Ogni forma viene campionata a punti, i punti cadono in una
-// griglia di celle con la loro profondità e ogni cella diventa una lettera, più piena dove batte la luce.
-// Con le materie (Home, Esami) ogni materia è un solido diviso in spicchi, uno per lezione; nelle altre pagine
-// gli elementi sono blocchi. Un solido solo per materia si accende per la parte di Programma fatta.
-const RAMP = '.:;=+*oxX%#&@'
+// Stile «Terminale»: la scena 3D è fatta di caratteri. Pavimento, pioggia e blocchi vengono campionati a punti,
+// i punti cadono in una griglia di celle con la loro profondità e ogni cella diventa una lettera.
+// Con le materie (Home, Esami) sopra ci sono le figure al neon di figures.js, una per materia.
 const NOISE = '01<>/\\|{}[]$#%*+=?'
-const GLYPHS = [...new Set(`${RAMP}${NOISE}|-_ `)].join('')
-const SLICES = 24 // spicchi di un solido che vale per una materia intera
-const CENTER = 3.4 // altezza dei solidi dal pavimento
-const GAP = 7.4 // distanza fra un solido e l'altro
+const GLYPHS = [...new Set(`${NOISE}@|-_ `)].join('')
 const BOX = 0.6
-const LIGHT = [-0.42, 0.55, 0.72]
-
-// Forme a rotazione: v va da 0 a 1 lungo il profilo e dà raggio, quota e normale
-const SHAPES = [
-  (v) => [2.05 + Math.cos(v * 6.2832) * 1.02, Math.sin(v * 6.2832) * 1.02, Math.cos(v * 6.2832), Math.sin(v * 6.2832)],
-  (v) => [2.6 * Math.sin(v * 3.1416), -2.6 * Math.cos(v * 3.1416), Math.sin(v * 3.1416), -Math.cos(v * 3.1416)],
-  (v) => [2.75 * (1 - Math.abs(v * 2 - 1)), 3 * (v * 2 - 1), 0.74, v < 0.5 ? -0.67 : 0.67],
-  (v) => (v < 0.2 ? [1.9 * v * 5, -2.3, 0, -1] : v > 0.8 ? [1.9 * (1 - v) * 5, 2.3, 0, 1] : [1.9, -2.3 + ((v - 0.2) / 0.6) * 4.6, 1, 0]),
-]
-
-// Prova delle forme: la scelta sta in sm-forma finché non ne resta una
-const chosen = () => localStorage.getItem('sm-forma') || 'solidi'
 
 export function asciiPainter(s) {
-  const kind = chosen()
-  const form = s.options.hub && kind !== 'solidi' ? symbolPainter(s, kind) : null
   const accent = s.colorOf('--home-accent')
   const { hub: withHubs, avenue } = s.options
-  const solids = [] // { hub, list, shape }
+  const figures = withHubs ? figurePainter(s) : null
   let size = 12
   let cw = 7
   let ch = 13
@@ -104,73 +85,11 @@ export function asciiPainter(s) {
   }
 
   const arrange = () => {
-    solids.length = 0
     palette = []
-    if (!withHubs) return
+    if (!figures) return
     const byHub = new Map()
     for (const b of s.blocks) byHub.set(b.hub, [...(byHub.get(b.hub) || []), b])
-    if (form) return form.arrange([...byHub].map(([hub, list]) => ({ hub, list })))
-    // In fila davanti a chi guarda; con tante materie si va su due o più piani
-    const perRow = s.ctx.canvas.clientWidth < 620 ? 3 : 6
-    let n = 0
-    for (const [hub, list] of byHub) {
-      const level = Math.floor(n / perRow)
-      const inRow = Math.min(perRow, byHub.size - level * perRow)
-      hub.X = ((n++ % perRow) - (inRow - 1) / 2) * GAP
-      hub.Y = 0
-      hub.up = CENTER + level * 9
-      hub.Z = hub.up + 3.4
-      for (const b of list) Object.assign(b, { X: hub.X, Y: hub.Y, h: hub.up + 3, r: 2.6 })
-      solids.push({ hub, list, shape: SHAPES[solids.length % SHAPES.length], turn: solids.length * 1.3 })
-    }
-  }
-
-  const drawSolid = (solid, index, dt) => {
-    const { hub, list, shape } = solid
-    const alone = list.length === 1
-    const mine = s.hover?.hub === hub
-    if (!s.calm && !mine) solid.turn += dt * 0.42
-    const tilt = 0.62 + (s.calm ? 0 : 0.34 * Math.sin(s.T * 0.45 + index * 2))
-    const ct = Math.cos(tilt)
-    const st = Math.sin(tilt)
-    const [cs, sn] = s.turn
-    const k = s.project(hub.X, hub.Y, hub.up)[3]
-    const n = alone ? SLICES : list.length
-    const around = clamp(Math.ceil((2 * Math.PI * 3 * k * 1.5) / cw), 60, 260)
-    const along = clamp(Math.ceil((7.5 * k * 1.5) / ch), 24, 90)
-    const push = s.wave(hub.X, hub.Y) * 0.5
-    const ink = inkOf(hub.color)
-    const dim = inkOf(mix(hub.color, s.bg, 0.28))
-    const white = inkOf(WHITE)
-    const profile = Array.from({ length: along }, (_, j) => shape((j + 0.5) / along))
-    for (let i = 0; i < around; i++) {
-      const u = i / around
-      const slice = (u * n) | 0
-      // Un taglio fra uno spicchio e l'altro
-      if ((u * n) % 1 < Math.min(0.2, (n * 1.4) / around) && n > 1) continue
-      const b = alone ? list[0] : list[slice]
-      const part = b.now ? 1 : alone ? ((slice + 0.5) / n <= (b.part || 0) ? 1 : 0) : b.part || 0
-      const out = 1 + push + (alone ? 0 : b.glow * 0.2)
-      const a = u * Math.PI * 2 + solid.turn
-      const ca = Math.cos(a)
-      const sa = Math.sin(a)
-      for (let j = 0; j < along; j++) {
-        const [r, z, nr, nz] = profile[j]
-        // Prima gira sul suo asse, poi si inclina verso chi guarda
-        const x = r * ca * out
-        const y = r * sa * out
-        const y2 = y * ct + z * st
-        const z2 = z * ct - y * st
-        const ny = nr * sa * ct + nz * st
-        const nz2 = nz * ct - nr * sa * st
-        const X = x * cs + y2 * sn
-        const Y = -x * sn + y2 * cs
-        const light = clamp(nr * ca * LIGHT[0] + ny * LIGHT[1] + nz2 * LIGHT[2], 0, 1)
-        const lit = (j + 0.5) / along <= part
-        const char = lit ? RAMP[Math.min(RAMP.length - 1, 3 + ((light * (RAMP.length - 3)) | 0))] : light > 0.55 ? ':' : '.'
-        plot(hub.X + X, hub.Y + Y, hub.up + z2, char, b === s.hover && !alone ? white : lit ? ink : dim, lit ? 0.55 + light * 0.45 : 0.75, s.blocks.indexOf(b))
-      }
-    }
+    figures.arrange([...byHub].map(([hub, list]) => ({ hub, list })))
   }
 
   const drawBox = (b, id, dt) => {
@@ -276,33 +195,28 @@ export function asciiPainter(s) {
 
   return {
     arrange,
-    ...(withHubs && { yaw: form ? 0.02 : 0.14, pitch: form ? 0.2 : 0.34, margin: 24 }),
+    ...(withHubs && { yaw: 0.02, pitch: 0.2, margin: 24 }),
     draw(dt) {
       tick++
       resize()
       for (const b of s.blocks) b.glow += ((s.hover === b ? 1 : 0) - b.glow) * (s.calm ? 1 : ease(dt, 10))
       drawFloor()
-      if (form) {
+      if (figures) {
         drawRain(dt)
         print()
-        return form.draw(dt)
+        return figures.draw(dt)
       }
-      if (withHubs) {
-        solids.forEach((solid, i) => drawSolid(solid, i, dt))
-        for (const b of s.blocks) b.top = s.project(b.hub.X, b.hub.Y, b.hub.up)
-      } else s.blocks.forEach((b, i) => drawBox(b, i, dt))
+      s.blocks.forEach((b, i) => drawBox(b, i, dt))
       drawRain(dt)
       print()
       if (!s.mouse.on) return null
       const x = (s.mouse.x / cw) | 0
       const y = (s.mouse.y / ch) | 0
-      // Si guarda anche nelle celle accanto: fra uno spicchio e l'altro non c'è niente
+      // Si guarda anche nelle celle accanto: i blocchi spenti sono quasi vuoti
       for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [2, 0], [-2, 0]]) {
         const id = x + dx >= 0 && x + dx < cols && y + dy >= 0 && y + dy < lines ? owner[(y + dy) * cols + x + dx] : -1
         if (id < 0) continue
-        const b = s.blocks[id]
-        if (withHubs) b.top = [s.mouse.x, s.mouse.y - 8]
-        return b
+        return s.blocks[id]
       }
       return null
     },

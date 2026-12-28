@@ -61,7 +61,8 @@ const SCENES = {
           name: s.name,
           sub: `${subjectProgress(roots) ?? 0}%${days === null ? '' : days ? `, ${days} ${days === 1 ? 'giorno' : 'giorni'}` : ', oggi'}`,
           color: s.color,
-          blocks: topicBlocks(roots),
+          // Una materia appena aggiunta ha già il suo posto, spento
+          blocks: roots.length ? topicBlocks(roots) : [{ name: s.name, sub: 'Programma ancora vuoto', h: 0.6, part: 0 }],
         }
       })
     },
