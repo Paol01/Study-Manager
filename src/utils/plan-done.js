@@ -66,7 +66,8 @@ export function donePatch(note, parts, { day, full = 0, from = 0, done }) {
   const studied = sections.length ? spans.reduce((tot, s) => tot + (s.end - s.start) * partOf(s.section), 0) : from
   const minutes = complete ? Math.max(full, total) : Math.min(Math.floor(studied + 0.01), Math.max(0, total - ROUNDING))
   return {
-    ...(done ? NOT_MOVED : {}),
+    // Degli argomenti scelti per oggi (pin) possono restarne altri da fare
+    ...(done && !(note.plan_pin && spans.some((s) => s.section.pin && partOf(s.section) < 1)) ? NOT_MOVED : {}),
     ...(sections.length ? { [note.program ? 'topics' : 'sections']: ordered } : {}),
     minutes_done: minutes,
     finished_on: complete ? note.finished_on || day : null,

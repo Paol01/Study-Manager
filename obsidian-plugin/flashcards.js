@@ -12,21 +12,29 @@ const REVIEW = 1
 
 const baseName = (path) => path.trim().split('/').pop().replace(/\.md$/i, '')
 
+export const isDeck = (text) => DECK_TAG.test(text)
+
 // Nome della nota di una carta, o null
 export function cardNote(text) {
   const links = [...text.matchAll(/^→.*?\[\[([^\]|#]+)/gm)]
   return links.length ? baseName(links.at(-1)[1]) : null
 }
 
-// Carte di ogni nota in un mazzo: Map nome della nota → numero. Vuota se il file non è un mazzo.
-export function countCards(text) {
-  const counts = new Map()
-  if (!DECK_TAG.test(text)) return counts
-  for (const block of text.replace(/\r\n/g, '\n').split(/\n\s*\n/)) {
-    const note = /^\?$/m.test(block) && cardNote(block)
-    if (note) counts.set(note, (counts.get(note) || 0) + 1)
-  }
-  return counts
+// Domanda di una carta, senza i titoli o i tag scritti subito sopra
+export const questionOf = (text) =>
+  text
+    .replace(/\r\n/g, '\n')
+    .split(/\n\?(?:\n|$)/)[0]
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line && !/^#+\S*(\s|$)/.test(line))
+    .join('\n')
+
+// Codice corto di una carta (FNV-1a della domanda): lo usa il sito per dire quali aprire
+export function cardKey(text) {
+  let hash = 0x811c9dc5
+  for (const char of questionOf(text)) hash = Math.imul(hash ^ char.codePointAt(0), 0x01000193) >>> 0
+  return hash.toString(36)
 }
 
 // Il sito indica le note con il loro codice («1.2», «T03») o, se non l'hanno, con il nome intero
@@ -62,9 +70,9 @@ export function pickCards(cards, limit) {
 }
 
 // Apre le carte di certe note. folder: cartella della materia, notes: codici o nomi delle note,
-// limit: numero di carte (0 = tutte), mix: in ordine casuale, onEnd: chiamata alla fine con il numero di
+// keys: solo le carte con questi codici (cardKey), limit: numero di carte (0 = tutte), mix: in ordine casuale, onEnd: chiamata alla fine con il numero di
 // carte. Restituisce il messaggio da mostrare, vuoto se non c'è niente da dire.
-export async function openCards(app, { folder, notes, limit = 0, mix = false, onEnd }) {
+export async function openCards(app, { folder, notes, keys = [], limit = 0, mix = false, onEnd }) {
   const sr = app.plugins.plugins[SR_ID]
   if (!sr?.uiManager?.openFlashcardModal || !sr.dataManager?.osrCore) return 'il plugin Spaced Repetition non è attivo'
   if (sr.dataManager.syncLock) return 'Spaced Repetition sta ancora leggendo le carte: riprova fra poco'
@@ -86,7 +94,10 @@ export async function openCards(app, { folder, notes, limit = 0, mix = false, on
   if (!loader) return 'non riesco ad aprire Spaced Repetition: nelle sue impostazioni scegli la finestra, non la scheda'
 
   const tree = sr.dataManager.osrCore.reviewableDeckTree
-  const all = allCards(tree).filter(wanted)
+  const only = new Set(keys)
+  const all = allCards(tree)
+    .filter(wanted)
+    .filter((c) => !only.size || only.has(cardKey(c.question.questionText.original)))
   if (!all.length) return 'non trovo carte per questi argomenti'
   const { cards, cram } = pickCards(all, limit)
   const chosen = new Set(cards)

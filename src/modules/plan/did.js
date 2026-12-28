@@ -1,16 +1,17 @@
 import { shiftISO } from '../../utils/daily.js'
 import { esc } from '../../utils/html.js'
+import { placesOf } from '../../utils/plan-program.js'
 import { isReview, minutesLeft, planExams } from '../../utils/plan.js'
 import { canRecord, doneBetween, doneTime, openTopics, shareTime, STUDY_KINDS, topicKey } from '../../utils/plan-done.js'
 import { formatHours } from '../timetable/format.js'
 import { clock, itemsMinutes, itemTitle, kindOf } from './format.js'
-import { dayRow, EDIT_DAYS, nowMinutes, recomputeToday, removeDone, saveDone, saveDoneList, studiedOn } from './state.js'
+import { addToToday, addTopicsToday, dayRow, EDIT_DAYS, nowMinutes, recomputeToday, removeDone, saveDone, saveDoneList, studiedOn } from './state.js'
 
 // «Cosa ho fatto»: dire quali argomenti si sono fatti davvero e in quanto tempo, oggi o in un giorno passato.
 // state.did è il riquadro aperto: { key, day, picked, minutes, from, to } (from e to: orario in minuti, null se
 // non si sa; typed: i minuti li ha scritti lo studente) con noteId (una nota sola; itemId: la voce
 // fatta da correggere) oppure subjectId (gli argomenti di una materia, divisi per lezione come nel Programma;
-// todo: invece di dire cosa si è fatto, si mette una nota da fare oggi).
+// todo: invece di dire cosa si è fatto, si sceglie cosa fare oggi).
 
 const round5 = (n) => Math.max(5, Math.round(n / 5) * 5)
 const noteOf = (state, id) => state.notes.find((n) => n.id === id)
@@ -95,15 +96,22 @@ export function didHTML(state, items, day) {
   ].join('')
 }
 
+// « (Lezione 17, Lezione 18)»: da dove vengono, nel Programma, gli esercizi o le domande di una nota
+function lessonsText(state, note) {
+  const places = note.kind === 'simulazione' ? [] : placesOf([note], state)
+  if (!places.length) return ''
+  return ` (${places.slice(0, 3).map((p) => p.title.replace(/ \(.*\)$/, '')).join(', ')}${places.length > 3 ? '…' : ''})`
+}
+
 // Note da scegliere: quelle con qualcosa ancora da fare, divise per materia
-export function noteOptions(state, isShown) {
+function noteOptions(state, isShown) {
   return planExams(state.exams, state.today)
     .map(({ subjectId }) => ({
       name: state.subjects.get(subjectId)?.name || 'Materia',
       notes: state.notes.filter((n) => n.subject_id === subjectId && isShown(n)),
     }))
     .filter((g) => g.notes.length)
-    .map((g) => `<optgroup label="${esc(g.name)}">${g.notes.map((n) => `<option value="${n.id}">${esc(n.title)}</option>`).join('')}</optgroup>`)
+    .map((g) => `<optgroup label="${esc(g.name)}">${g.notes.map((n) => `<option value="${n.id}">${esc(n.title + lessonsText(state, n))}</option>`).join('')}</optgroup>`)
     .join('')
 }
 
@@ -134,12 +142,17 @@ const openLessonTopics = (state, subjectId) => lessonsOf(state, subjectId).flatM
 // Quello che nel Programma non c'è: esercizi, codice, quesiti e domande, più la teoria delle materie senza collegamenti
 const isOffProgram = (note) => canRecord(note) && !(note.kind === 'teoria' && note.program)
 
-function lessonHTML(state, { place, open, done }) {
-  const titles = [...open, ...done].map((t) => esc(t.title)).join(' · ')
+// today: argomenti che stanno già nel piano di oggi, da non scegliere di nuovo
+function lessonHTML(state, { place, open: all, done }, today = new Set()) {
+  const isToday = (t) => today.has(todayKey(t.note.id, t.title))
+  const open = all.filter((t) => !isToday(t))
+  const already = all.filter(isToday)
+  const titles = [...all, ...done].map((t) => esc(t.title)).join(' · ')
   return `
     <details class="pl-did-lesson" data-did-lesson="${place.id}" ${state.did.lessons.has(place.id) ? 'open' : ''}>
-      <summary><strong>${esc(place.title)}</strong><span class="muted">${open.length ? `${open.length} da fare` : 'tutto fatto'}</span><span class="muted pl-did-hint">${titles}</span></summary>
+      <summary><strong>${esc(place.title)}</strong><span class="muted">${open.length ? `${open.length} da fare` : already.length ? 'già oggi' : 'tutto fatto'}</span><span class="muted pl-did-hint">${titles}</span></summary>
       ${open.length ? `<ul>${open.map((t) => topicBox(state, t)).join('')}</ul>` : ''}
+      ${already.length ? `<p class="muted">Già nel piano di oggi: ${already.map((t) => esc(t.title)).join(' · ')}</p>` : ''}
       ${done.length ? `<p class="muted">Già fatti: ${done.map((t) => esc(t.title)).join(' · ')}</p>` : ''}
     </details>`
 }
@@ -153,22 +166,37 @@ const modeHTML = (todo) => `
     <button type="button" data-did-mode="todo" aria-pressed="${todo}">Lo faccio oggi</button>
   </div>`
 
-// Riquadro per mettere una nota nel piano di oggi: la aggiunge bindMoves()
+const todayKey = (noteId, title) => `${noteId}|${title}`
+
+// Voci di oggi ancora da fare: quelle con un orario e quelle aggiunte a mano fra le cose in più
+const openToday = ({ planDay }) => [...(planDay?.items || []), ...(planDay?.extras || []).filter((i) => i.added)].filter((i) => !i.done && isStudy(i))
+
+const lessonsHTML = (state, lessons, today) => `
+  <input type="search" data-did-find placeholder="Cerca un argomento" aria-label="Cerca un argomento" />
+  <div class="pl-did-lessons">${lessons.map((l) => lessonHTML(state, l, today)).join('')}</div>
+  <p class="muted" data-did-none hidden>Nessun argomento con questo nome.</p>
+  <p data-did-chosen role="status" hidden></p>`
+
+// Riquadro per scegliere cosa fare oggi: gli argomenti divisi per lezione, più esercizi o domande
 function todoHTML(state) {
   const { subjectId } = state.did
-  const today = new Set((state.planDay?.items || []).filter((i) => !i.done).flatMap((i) => i.note_ids))
-  const options = noteOptions(
-    state,
-    (n) => n.subject_id === subjectId && n.kind !== 'simulazione' && !today.has(n.id) && minutesLeft(n) > 0
-  )
+  const items = openToday(state)
+  const topics = new Set(items.flatMap((i) => (i.topics || []).map((t) => todayKey(i.note_ids[0], t.title))))
+  const notes = new Set(items.flatMap((i) => i.note_ids))
+  const lessons = lessonsOf(state, subjectId)
+  const others = noteOptions(state, (n) => n.subject_id === subjectId && isOffProgram(n) && !notes.has(n.id))
+  const isFree = (t) => !topics.has(todayKey(t.note.id, t.title))
   return `
     <div class="pl-did" role="group" aria-label="Aggiungi al piano di oggi">
       ${modeHTML(true)}
-      ${options ? `<div class="pl-add"><label>Cosa vuoi fare <select data-add-note><option value="">Scegli…</option>${options}</select></label></div>` : '<p>Quello che resta di questa materia è già nel piano di oggi.</p>'}
+      ${others ? `<div class="pl-add"><label>${lessons.length ? 'Esercizi o domande' : 'Cosa vuoi fare?'} <select data-add-note><option value="">${lessons.length ? 'Nessuno' : 'Scegli…'}</option>${others}</select></label></div>` : ''}
+      ${lessons.length ? `<p>Apri la lezione e spunta gli argomenti che vuoi fare oggi.</p>${lessonsHTML(state, lessons, topics)}` : ''}
+      ${others || lessons.some((l) => l.open.some(isFree)) ? '' : '<p>Quello che resta di questa materia è già nel piano di oggi.</p>'}
       <div class="pl-did-foot">
-        ${options ? '<button type="button" data-add>Aggiungi a oggi</button>' : ''}
+        <button type="button" data-add>Aggiungi a oggi</button>
         <button type="button" class="ghost" data-did-close>Annulla</button>
       </div>
+      <p class="muted pl-did-error" role="alert" hidden></p>
     </div>`
 }
 
@@ -185,10 +213,7 @@ function subjectHTML(state) {
       ${
         lessons.length
           ? `<p>Apri la lezione e spunta gli argomenti che hai fatto.</p>
-             <input type="search" data-did-find placeholder="Cerca un argomento" aria-label="Cerca un argomento" />
-             <div class="pl-did-lessons">${lessons.map((l) => lessonHTML(state, l)).join('')}</div>
-             <p class="muted" data-did-none hidden>Nessun argomento con questo nome.</p>
-             <p data-did-chosen role="status" hidden></p>
+             ${lessonsHTML(state, lessons)}
              ${footHTML(state.did)}`
           : '<div><button type="button" class="ghost" data-did-close>Annulla</button></div>'
       }
@@ -340,6 +365,7 @@ export function bindDid(body, state, { save, redraw }) {
   const form = body.querySelector('.pl-did')
   if (!form) return
   const { did } = state
+  if (did.todo) return bindTodo(form, state, save)
   const boxes = [...form.querySelectorAll('[data-did-topic]')]
   const all = form.querySelector('[data-did-all]')
   const minutes = form.querySelector('[data-did-minutes]')
@@ -419,11 +445,49 @@ export function bindDid(body, state, { save, redraw }) {
   })
 }
 
+// Cosa fare oggi: argomenti di più lezioni e, se si vuole, una nota di esercizi o domande
+function bindTodo(form, state, save) {
+  const { did } = state
+  const boxes = [...form.querySelectorAll('[data-did-topic]')]
+  const error = form.querySelector('.pl-did-error')
+  boxes.forEach((b) =>
+    b.addEventListener('change', () => {
+      did.picked = new Set(boxes.filter((x) => x.checked).map((x) => x.dataset.didTopic))
+      showChosen(form, boxes)
+      error.hidden = true
+    })
+  )
+  form.querySelector('[data-did-find]')?.addEventListener('input', (e) => findTopics(form, e.target.value, did.lessons))
+  form.querySelector('[data-add]').addEventListener('click', () => {
+    const note = noteOf(state, form.querySelector('[data-add-note]')?.value)
+    const chosen = openLessonTopics(state, did.subjectId).filter((t) => did.picked.has(t.key))
+    if (!note && !chosen.length) {
+      error.textContent = boxes.length ? 'Scegli almeno un argomento o degli esercizi.' : 'Scegli cosa vuoi fare.'
+      error.hidden = false
+      return
+    }
+    const picks = [...new Set(chosen.map((t) => t.note))].map((n) => ({ note: n, keys: chosen.filter((t) => t.note === n).map((t) => t.key) }))
+    state.did = null
+    state.moved = null
+    save(async () => {
+      const before = [...(picks.length ? await addTopicsToday(state, picks) : []), ...(note ? await addToToday(state, note) : [])]
+      state.moved = {
+        day: state.today,
+        before,
+        topics: chosen.map((t) => ({ noteId: t.note.id, title: t.title })),
+        ...(note ? { item: { type: note.kind, note_ids: [note.id] }, title: note.title } : {}),
+      }
+    })
+  })
+}
+
 // Le lezioni si richiudono: gli argomenti scelti restano elencati sopra i minuti
 function showChosen(form, boxes) {
   const titles = boxes.filter((b) => b.checked).map((b) => b.dataset.title)
   const line = form.querySelector('[data-did-chosen]')
-  line.textContent = titles.length ? `Scelti: ${titles.join(' · ')}` : ''
+  // Senza il campo dei minuti si dice quanto tempo ci vorrà
+  const minutes = form.querySelector('[data-did-minutes]') ? 0 : round5(boxes.filter((b) => b.checked).reduce((tot, b) => tot + Number(b.dataset.min), 0))
+  line.textContent = titles.length ? `Scelti: ${titles.join(' · ')}${minutes ? ` (circa ${formatHours(minutes)})` : ''}` : ''
   line.hidden = !titles.length
   // Scegliere una nota di esercizi cambia riquadro: con degli argomenti già spuntati si perderebbero
   const others = form.querySelector('[data-did-others]')

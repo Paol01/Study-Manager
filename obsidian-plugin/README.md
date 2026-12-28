@@ -47,6 +47,10 @@ Insieme al Piano, il plugin legge i PDF dei temi d'esame (cartelle o nomi con «
 
 Senza temi il Piano segue l'ordine delle lezioni. I capitoli da studiare prima (`needs`) vengono dai collegamenti dopo «Prerequisiti:» in fondo alla nota, oppure da «Prima:» e «Usa:»; se la materia non ne ha, vale il capitolo precedente. I temi già letti restano in memoria sul PC: un PDF si rilegge solo se cambia.
 
+## Flashcard di ogni argomento
+
+Insieme al Piano, il plugin divide le flashcard di ogni nota di teoria fra i suoi argomenti del Programma (`topic-cards.js`, colonna `plan_notes.topic_cards`): confronta le parole del titolo con domanda, paragrafo e risposta di ogni carta. Vale da solo anche per mazzi e materie nuove. Una carta che non somiglia a nessun argomento resta solo nel ripasso della nota. Sul sito il link «Flashcard (n)» accanto a una lezione apre soltanto quelle carte.
+
 ## PDF del corso automatici
 
 I PDF in `<Materia>/Materiale del corso` arrivano da soli sul sito (`program_files`, regole in `course-pdf.js`) e si aprono in Obsidian, quindi solo sul PC:

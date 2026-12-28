@@ -19,6 +19,7 @@ import {
   minutesLeft,
   noteMinutes,
   PIN_MINUTES,
+  pinTopics,
   planExams,
   planWithMoreTime,
   progressPatch,
@@ -218,7 +219,11 @@ export async function recomputeToday(state) {
   state.dropped = droppedItems(state, now)
   const next = todayItems(state, settle((state.planDay?.items || []).filter((i) => i.done), now), now)
   // Restano anche le voci aggiunte a mano che non hanno trovato posto fra le ore di oggi
-  const isPlanned = (i) => next.some((x) => !x.done && x.note_ids.includes(i.note_ids[0]))
+  const isPlanned = (i) => {
+    const same = next.filter((x) => !x.done && x.note_ids.includes(i.note_ids[0]))
+    // Di argomenti scelti uno per uno devono esserci tutti
+    return same.length > 0 && (i.topics || []).every((t) => same.some((x) => x.topics?.some((y) => y.title === t.title)))
+  }
   const kept = (state.planDay?.extras || []).filter((i) => i.done || (i.added && !isPlanned(i)))
   if (state.planDay) state.planDay = await updatePlanDay(state.planDay.id, { items: next })
   else if (next.length) state.planDay = await fixPlanDay(state.today, next, null)
@@ -558,5 +563,36 @@ export async function addToToday(state, note) {
   if (!state.planDay) state.planDay = await fixPlanDay(state.today, [], null)
   const others = (state.planDay.extras || []).filter((i) => !isOpen(i))
   state.planDay = await updatePlanDay(state.planDay.id, { extras: [added, ...others] })
+  return before
+}
+
+// Mette nel piano di oggi solo certi argomenti del Programma. picks: [{ note, keys }], keys = id degli
+// argomenti. Quelli che non trovano posto fra le ore di studio stanno fra le cose in più.
+// Restituisce com'erano le note, per annullare.
+export async function addTopicsToday(state, picks) {
+  const before = picks.map(({ note }) => [note.id, { plan_from: note.plan_from, plan_pin: note.plan_pin, topics: note.topics }])
+  for (const { note, keys } of picks) {
+    // Scelte di un altro giorno, rimaste da fare, non valgono per oggi
+    const isToday = note.plan_pin && note.plan_from <= state.today
+    const topics = pinTopics({ ...note, plan_pin: isToday }, keys)
+    await patchNotes(state, [note.id], { topics, plan_from: state.today, plan_pin: true })
+  }
+  await recomputeToday(state)
+  const isOpen = (i) => !i.done && i.type === 'teoria'
+  const added = picks.flatMap(({ note, keys }) => {
+    const placed = [...(state.planDay?.items || []), ...(state.planDay?.extras || []).filter((i) => i.added)]
+      .filter((i) => isOpen(i) && i.note_ids[0] === note.id)
+      .flatMap((i) => (i.topics || []).map((t) => t.title))
+    const left = openTopics(note).filter((t) => keys.includes(t.key) && !placed.includes(t.title))
+    if (!left.length) return []
+    const minutes = Math.max(5, Math.ceil(left.reduce((tot, t) => tot + t.minutes, 0) / 5) * 5)
+    const topics = left.map((t) => ({ title: t.title, again: t.part > 0 }))
+    return [{ id: crypto.randomUUID(), type: 'teoria', subject_id: note.subject_id, note_ids: [note.id], start: 0, end: minutes, topics, done: false, added: true }]
+  })
+  if (!added.length) return before
+  if (!state.planDay) state.planDay = await fixPlanDay(state.today, [], null)
+  // Al posto degli extra che il piano proponeva per le stesse note
+  const others = (state.planDay.extras || []).filter((i) => i.added || !isOpen(i) || !added.some((a) => a.note_ids[0] === i.note_ids[0]))
+  state.planDay = await updatePlanDay(state.planDay.id, { extras: [...added, ...others] })
   return before
 }

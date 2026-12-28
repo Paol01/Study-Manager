@@ -92,7 +92,8 @@ const NEW_TOPIC = 0.75
 const FOCUS_MIN = 0.5
 const FOCUS_MAX = 1.8
 const LEAST_PRACTICE = 30
-// Una nota scelta a mano per un giorno (plan_pin) ne prende al massimo un tratto di studio
+// Una nota scelta a mano per un giorno (plan_pin) ne prende al massimo un tratto di studio, se non si sono
+// scelti anche i suoi argomenti (pin)
 export const PIN_MINUTES = STUDY_STRETCH
 // Giorni prima dell'esame in cui cadono le simulazioni, dalla più vicina
 const SIMULATION_DAYS = [2, 3, 5, 7, 8, 10, 12, 14]
@@ -255,6 +256,29 @@ export function minutesLeft(note) {
   return note.finished_on ? 0 : Math.max(0, noteMinutes(note) - note.minutes_done)
 }
 
+// Minuti per finire gli argomenti scelti a mano (pin), compreso quello già cominciato che viene prima. 0 = nessuno
+function chosenMinutes(note) {
+  const chosen = sectionSpans(topicsOf(note), noteMinutes(note)).filter((s) => s.section.pin && s.end - note.minutes_done >= ROUNDING)
+  return note.finished_on || !chosen.length ? 0 : chosen.at(-1).end - note.minutes_done
+}
+
+// Quanto studiarne nel giorno scelto a mano (plan_pin)
+function pinMinutes(note) {
+  const chosen = chosenMinutes(note)
+  return chosen ? Math.max(MIN_PIECE, Math.ceil(chosen / 5) * 5) : PIN_MINUTES
+}
+
+// Mette davanti, fra gli argomenti mai cominciati, quelli scelti (keys: gli id). Quelli già scelti per lo
+// stesso giorno restano.
+export function pinTopics(note, keys) {
+  const topics = sectionProgress(note).map((s, i) => {
+    const { pin, ...topic } = topicsOf(note)[i]
+    return { topic: keys.includes(topic.id) || (note.plan_pin && pin) ? { ...topic, pin: true } : topic, part: s.part }
+  })
+  const place = ({ topic, part }) => (part > 0 || topic.known ? 0 : topic.pin ? 1 : 2)
+  return topics.sort((a, b) => place(a) - place(b)).map((t) => t.topic)
+}
+
 // Modifica da salvare quando si segna fatta (o si annulla) una voce del piano
 export function progressPatch(note, item, day, done) {
   // Di una simulazione reviews_done dice se è già stata corretta
@@ -266,7 +290,9 @@ export function progressPatch(note, item, day, done) {
   }
   const minutes = Math.max(0, note.minutes_done + (done ? 1 : -1) * (item.minutes || item.end - item.start))
   // Fatta la voce, la scelta di un giorno per questa nota ha finito il suo compito
-  const moved = done && (note.plan_from || note.plan_pin) ? NOT_MOVED : {}
+  // finché non restano argomenti scelti ancora da fare
+  const left = note.plan_pin && chosenMinutes({ ...note, minutes_done: minutes }) > 0
+  const moved = done && !left && (note.plan_from || note.plan_pin) ? NOT_MOVED : {}
   const finished = noteMinutes(note) - minutes < ROUNDING
   return {
     ...moved,
@@ -558,7 +584,7 @@ function attempt({ frame, notes, exams, simulationDays }, { shares, othersShare 
       // Un capitolo che esce all'esame non resta mai del tutto senza esercizi, se ce n'è per qualcuno
       const least = n.exam_weight && share ? Math.min(full, LEAST_PRACTICE) : 0
       // Una pratica scelta a mano si fa anche se la quota l'avrebbe lasciata fuori
-      const wanted = n.plan_pin ? Math.min(full, n.minutes_done + PIN_MINUTES) : 0
+      const wanted = n.plan_pin ? Math.min(full, n.minutes_done + pinMinutes(n)) : 0
       const target = theory ? full : Math.max(least, wanted, round5(full * share ** (1 / focus)))
       const left = n.finished_on ? 0 : Math.max(0, target - n.minutes_done)
       return {
@@ -582,7 +608,7 @@ function attempt({ frame, notes, exams, simulationDays }, { shares, othersShare 
         known: theory && !n.outside && !full,
         // Spostata a mano: non prima di questo giorno, e con pin quel giorno viene per prima
         from: n.plan_from || '',
-        pin: n.plan_pin ? PIN_MINUTES : 0,
+        pin: n.plan_pin ? pinMinutes(n) : 0,
         reviewedOn: null,
         doneOn: null,
       }

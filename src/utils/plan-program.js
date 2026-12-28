@@ -88,7 +88,7 @@ export function itemsToMark(note, notes, links) {
 const SHORT_STOP = new Set('ad ai al ci da di ed il in la le lo ma ne no se si su un'.split(' '))
 const wordsAlike = (a, b) => a === b || (Math.min(a.length, b.length) > 4 && (a.startsWith(b) || b.startsWith(a)))
 // Nei titoli contano anche le parole di due lettere, come «if» e «do»
-const titleWords = (title) => [
+export const titleWords = (title) => [
   ...new Set([...stems(title), ...(title.toLowerCase().match(/\b[a-z]{2}\b/g) || []).filter((w) => !SHORT_STOP.has(w))]),
 ]
 
@@ -142,12 +142,12 @@ function programTopics(sections, items) {
   return topics
 }
 
-// Rimette le spunte «so già» e l'ordine salvati; gli argomenti nuovi entrano dopo quello che li precede
+// Rimette le spunte «so già», le scelte a mano (pin) e l'ordine salvati; gli argomenti nuovi entrano dopo quello che li precede
 function withSaved(topics, saved) {
   if (!saved?.length) return topics
-  const out = saved.flatMap(({ id, known, part }) => {
+  const out = saved.flatMap(({ id, known, part, pin }) => {
     const topic = topics.find((t) => t.id === id)
-    return topic ? [{ ...topic, ...(known ? { known } : {}), ...(part ? { part } : {}) }] : []
+    return topic ? [{ ...topic, ...(known ? { known } : {}), ...(part ? { part } : {}), ...(pin ? { pin } : {}) }] : []
   })
   topics.forEach((topic, i) => {
     if (out.some((t) => t.id === topic.id)) return
