@@ -1,13 +1,14 @@
 import { shiftISO } from '../../utils/daily.js'
 import { esc } from '../../utils/html.js'
 import { isReview, minutesLeft, planExams } from '../../utils/plan.js'
-import { canRecord, openTopics, shareTime, STUDY_KINDS, topicKey } from '../../utils/plan-done.js'
+import { canRecord, doneBetween, doneTime, openTopics, shareTime, STUDY_KINDS, topicKey } from '../../utils/plan-done.js'
 import { formatHours } from '../timetable/format.js'
-import { itemsMinutes, itemTitle, kindOf } from './format.js'
-import { dayRow, EDIT_DAYS, recomputeToday, removeDone, saveDone, saveDoneList } from './state.js'
+import { clock, itemsMinutes, itemTitle, kindOf } from './format.js'
+import { dayRow, EDIT_DAYS, nowMinutes, recomputeToday, removeDone, saveDone, saveDoneList } from './state.js'
 
 // «Cosa ho fatto»: dire quali argomenti si sono fatti davvero e in quanto tempo, oggi o in un giorno passato.
-// state.did è il riquadro aperto: { key, day, picked, minutes } con noteId (una nota sola; itemId: la voce
+// state.did è il riquadro aperto: { key, day, picked, minutes, from, to } (from e to: orario in minuti, null se
+// non si sa; typed: i minuti li ha scritti lo studente) con noteId (una nota sola; itemId: la voce
 // fatta da correggere) oppure subjectId (gli argomenti di una materia, divisi per lezione come nel Programma;
 // todo: invece di dire cosa si è fatto, si mette una nota da fare oggi).
 
@@ -21,9 +22,17 @@ const isStudy = (item) => STUDY_KINDS.has(item.type)
 const topicBox = (state, t) =>
   `<li><label><input type="checkbox" data-did-topic="${esc(t.key)}" data-min="${t.minutes}" data-title="${esc(t.title)}" ${state.did.picked.has(t.key) ? 'checked' : ''} /><span>${esc(t.title)}${t.review ? ' <span class="muted">(da ripassare)</span>' : ''}</span></label></li>`
 
-const footHTML = (minutes, remove = '') => `
+const timeInput = (name, value) => `<input type="time" data-did-time="${name}" value="${value === null ? '' : clock(value)}" />`
+
+const footHTML = ({ minutes, from, to }, remove = '') => `
+  <div class="pl-did-foot pl-did-times">
+    <label>Dalle ${timeInput('from', from)}</label>
+    <label>alle ${timeInput('to', to)}</label>
+    <label>Minuti di studio <input type="number" data-did-minutes min="1" max="720" inputmode="numeric" value="${minutes || ''}" /></label>
+  </div>
+  <p class="muted pl-did-hint">Se hai fatto delle pause, abbassa i minuti. Se non ricordi l’ora, lasciala vuota.</p>
+  <p class="pl-did-clash" role="status" hidden></p>
   <div class="pl-did-foot">
-    <label>In quanti minuti? <input type="number" data-did-minutes min="1" max="720" inputmode="numeric" value="${minutes || ''}" /></label>
     <button type="button" data-did-save>Salva</button>
     <button type="button" class="ghost" data-did-close>Annulla</button>
     ${remove}
@@ -44,7 +53,7 @@ function boxesHTML(state, topics) {
 
 // Riquadro con gli argomenti da spuntare e i minuti veri
 function formHTML(state) {
-  const { noteId, itemId, picked, minutes, day } = state.did
+  const { noteId, itemId, picked, day } = state.did
   const note = noteOf(state, noteId)
   const item = itemId ? findDone(state, day, itemId) : null
   // Correggendo una voce, i suoi argomenti risultano già fatti: si aggiungono in testa
@@ -59,7 +68,7 @@ function formHTML(state) {
              ${boxesHTML(state, topics)}`
           : `<p>Hai fatto <strong>${esc(note.title)}</strong>.</p>`
       }
-      ${footHTML(minutes, item ? '<button type="button" class="ghost" data-did-remove>Non l’ho fatto</button>' : '')}
+      ${footHTML(state.did, item ? '<button type="button" class="ghost" data-did-remove>Non l’ho fatto</button>' : '')}
     </div>`
 }
 
@@ -165,7 +174,7 @@ function todoHTML(state) {
 
 // Riquadro con le lezioni di una materia, da aprire per spuntare gli argomenti
 function subjectHTML(state) {
-  const { day, subjectId, minutes, todo } = state.did
+  const { day, subjectId, todo } = state.did
   if (todo) return todoHTML(state)
   const lessons = lessonsOf(state, subjectId)
   const others = noteOptions(state, (n) => n.subject_id === subjectId && isOffProgram(n))
@@ -180,7 +189,7 @@ function subjectHTML(state) {
              <div class="pl-did-lessons">${lessons.map((l) => lessonHTML(state, l)).join('')}</div>
              <p class="muted" data-did-none hidden>Nessun argomento con questo nome.</p>
              <p data-did-chosen role="status" hidden></p>
-             ${footHTML(minutes)}`
+             ${footHTML(state.did)}`
           : '<div><button type="button" class="ghost" data-did-close>Annulla</button></div>'
       }
     </div>`
@@ -240,7 +249,7 @@ export function pastHTML(state) {
                           (i) => `
                             <li class="pl-act" style="--subj:${esc(state.subjects.get(i.subject_id)?.color || '#888')}">
                               <h4>${esc(itemTitle(state.notes, i))}</h4>
-                              <p class="pl-meta">${kindOf(i)} · ${formatHours(itemsMinutes([i]))}</p>
+                              <p class="pl-meta">${kindOf(i)} · ${formatHours(itemsMinutes([i]))}${i.end > i.start && hasTime(row, i) ? ` · ${clock(i.start)}–${clock(i.end)}` : ''}</p>
                               ${i.manual && i.topics.length ? `<div class="pl-topics">${i.topics.map((t) => esc(t.title)).join(' · ')}</div>` : ''}
                               ${didHTML(state, [i], day)}
                             </li>`
@@ -254,6 +263,23 @@ export function pastHTML(state) {
         })
         .join('')}
     </details>`
+}
+
+// Gli extra non hanno un orario: il loro parte da mezzanotte
+const hasTime = (row, item) => row.items.includes(item)
+
+// Orario e minuti con cui si apre una voce. Di quelle da fare conta quando dovevano cominciare: se è già
+// passato finiscono adesso, o alla loro ora
+function timeOf(items, day, row, today) {
+  const minutes = itemsMinutes(items)
+  const none = { minutes, from: null, to: null }
+  if (!hasTime(row, items[0])) return none
+  const from = items[0].start
+  if (day < today) return { minutes, from, to: items.at(-1).end }
+  const now = nowMinutes()
+  if (from >= now) return none
+  const to = Math.min(items.at(-1).end, now)
+  return { minutes: Math.min(minutes, to - from), from, to }
 }
 
 export function bindDid(body, state, { save, redraw }) {
@@ -275,12 +301,12 @@ export function bindDid(body, state, { save, redraw }) {
     const note = noteOf(state, items[0].note_ids[0])
     const topics = items.flatMap((i) => i.topics || [])
     const picked = new Set(topics.length ? topics.map((t) => ownKey(note, t)) : openTopics(note).map((t) => t.key))
-    show({ key, day, noteId: note.id, itemId: items[0].done ? items[0].id : null, picked, minutes: itemsMinutes(items) })
+    show({ key, day, noteId: note.id, itemId: items[0].done ? items[0].id : null, picked, typed: Boolean(items[0].done), ...timeOf(items, day, row, state.today) })
   })
   on('[data-did-subject]', 'change', ({ value, dataset: { didSubject: day } }) => {
-    show(value ? { key: `${day}|+`, day, subjectId: value, picked: new Set(), lessons: new Set(), minutes: 0 } : null)
+    show(value ? { key: `${day}|+`, day, subjectId: value, picked: new Set(), lessons: new Set(), minutes: 0, from: null, to: null } : null)
   })
-  on('[data-did-mode]', 'click', (btn) => show({ ...state.did, picked: new Set(), minutes: 0, todo: btn.dataset.didMode === 'todo' }))
+  on('[data-did-mode]', 'click', (btn) => show({ ...state.did, picked: new Set(), minutes: 0, from: null, to: null, typed: false, todo: btn.dataset.didMode === 'todo' }))
   on('[data-did-lesson]', 'toggle', (el) => {
     // Le lezioni aperte dalla ricerca si richiudono da sole
     if (state.did?.lessons && !body.querySelector('[data-did-find]').value) state.did.lessons[el.open ? 'add' : 'delete'](el.dataset.didLesson)
@@ -289,7 +315,7 @@ export function bindDid(body, state, { save, redraw }) {
     const note = noteOf(state, select.value)
     if (!note) return
     const day = select.dataset.didNote
-    show({ key: `${day}|+`, day, noteId: note.id, itemId: null, picked: new Set(), minutes: round5(minutesLeft(note)) })
+    show({ key: `${day}|+`, day, noteId: note.id, itemId: null, picked: new Set(), minutes: round5(minutesLeft(note)), from: null, to: null })
   })
   on('[data-did-close]', 'click', () => show(null))
   on('[data-dropped-close]', 'click', () => {
@@ -302,7 +328,7 @@ export function bindDid(body, state, { save, redraw }) {
     const keys = item.topics?.length ? item.topics.map((t) => ownKey(note, t)) : openTopics(note).map((t) => t.key)
     save(async () => {
       state.dropped = state.dropped.filter((i) => i !== item)
-      await saveDone(state, state.today, { note, keys, minutes: itemsMinutes([item]) })
+      await saveDone(state, state.today, { note, keys, minutes: itemsMinutes([item]), start: item.start, end: item.end })
     })
   })
 
@@ -315,14 +341,46 @@ export function bindDid(body, state, { save, redraw }) {
   // Una materia senza lezioni nel Programma: si sceglie solo una nota
   if (!minutes) return
   const error = form.querySelector('.pl-did-error')
-  // Finché non si scrivono i minuti a mano, seguono gli argomenti scelti
-  let typed = Boolean(did.itemId)
-  minutes.addEventListener('input', () => (typed = true))
+  const clash = form.querySelector('.pl-did-clash')
+  const times = [...form.querySelectorAll('[data-did-time]')]
+  const latest = did.day === state.today ? nowMinutes() : 24 * 60
+  const showClash = () => {
+    const row = dayRow(state, did.day)
+    const time = did.from === null && did.to === null ? {} : doneTime({ ...did, latest })
+    const others = time.end ? doneBetween(row?.items || [], time.start, time.end).filter((i) => i.id !== did.itemId) : []
+    clash.textContent = others.length
+      ? `In quell’orario risulta già fatto: ${others.map((i) => `${itemTitle(state.notes, i)} (${clock(i.start)}–${clock(i.end)})`).join(', ')}.`
+      : ''
+    clash.hidden = !others.length
+  }
+  // I minuti seguono l'orario; senza orario, e finché non si scrivono a mano, gli argomenti scelti
+  minutes.addEventListener('input', () => {
+    did.typed = true
+    did.minutes = Math.round(Number(minutes.value)) || 0
+    showClash()
+  })
+  times.forEach((el) =>
+    el.addEventListener('input', () => {
+      const [h, m] = el.value.split(':').map(Number)
+      did[el.dataset.didTime] = el.value ? h * 60 + m : null
+      if (did.from !== null && did.to > did.from) {
+        did.minutes = did.to - did.from
+        did.typed = true
+        minutes.value = did.minutes
+      }
+      showClash()
+    })
+  )
+  showClash()
   const changed = () => {
     did.picked = new Set(boxes.filter((b) => b.checked).map((b) => b.dataset.didTopic))
     if (all) all.checked = boxes.every((b) => b.checked)
     const sum = boxes.filter((b) => b.checked).reduce((tot, b) => tot + Number(b.dataset.min), 0)
-    if (!typed) minutes.value = did.subjectId && !sum ? '' : round5(sum)
+    if (!did.typed) {
+      did.minutes = did.subjectId && !sum ? 0 : round5(sum)
+      minutes.value = did.minutes || ''
+      showClash()
+    }
     if (did.subjectId) showChosen(form, boxes)
   }
   boxes.forEach((b) => b.addEventListener('change', changed))
@@ -335,8 +393,7 @@ export function bindDid(body, state, { save, redraw }) {
     changed()
   })
   form.querySelector('[data-did-save]').addEventListener('click', () => {
-    const time = Math.round(Number(minutes.value))
-    const problem = boxes.length && !did.picked.size ? 'Scegli almeno un argomento.' : time >= 1 && time <= 720 ? '' : 'Scrivi i minuti, da 1 a 720.'
+    const { problem = '', ...time } = boxes.length && !did.picked.size ? { problem: 'Scegli almeno un argomento.' } : doneTime({ ...did, latest })
     error.textContent = problem
     error.hidden = !problem
     if (problem) return
@@ -344,9 +401,9 @@ export function bindDid(body, state, { save, redraw }) {
     if (did.subjectId) {
       // Gli argomenti scelti possono stare in note diverse: ognuna ha la sua voce e la sua parte dei minuti
       const chosen = openLessonTopics(state, did.subjectId).filter((t) => did.picked.has(t.key))
-      return save(() => saveDoneList(state, did.day, shareTime(chosen, time)))
+      return save(() => saveDoneList(state, did.day, shareTime(chosen, time.minutes, time.end ? time : null)))
     }
-    save(() => saveDone(state, did.day, { replace: did.itemId, note: noteOf(state, did.noteId), keys: [...did.picked], minutes: time }))
+    save(() => saveDone(state, did.day, { replace: did.itemId, note: noteOf(state, did.noteId), keys: [...did.picked], ...time }))
   })
   form.querySelector('[data-did-remove]')?.addEventListener('click', () => {
     state.did = null

@@ -82,7 +82,7 @@ export function realHours(days, plannedOn, sessions) {
   const used = days.flatMap(({ day, items, extras }) => {
     const planned = plannedOn(day) * WORK_PART
     const done = [...(items || []), ...(extras || [])].filter((i) => i.done)
-    const ticked = done.reduce((tot, i) => tot + (i.real || i.end - i.start), 0)
+    const ticked = done.reduce((tot, i) => tot + (i.real || i.studied || i.end - i.start), 0)
     const real = Math.max(ticked, sessions.get(day) || 0)
     return planned && real ? [{ planned, real: Math.min(real, planned) }] : []
   })
