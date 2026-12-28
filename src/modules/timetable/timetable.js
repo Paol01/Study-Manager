@@ -8,6 +8,8 @@ import {
   listTimetablePlan,
   listTimetableDays,
   listExams,
+  listStudySessions,
+  listFixedPlanDays,
 } from '../../services/database.js'
 import { todayISO } from '../../utils/daily.js'
 import { esc } from '../../utils/html.js'
@@ -17,6 +19,7 @@ import { buildSchedule, guessIsStudy, isHoliday, mondayOf, weekStudyMinutes } fr
 import { canEdit, canMoveTo, createBlocks, customDayOf, dateOf, removeBlock, saveBlock } from './actions.js'
 import { bindWeekBar, renderKindNoticeHTML, renderToolsHTML, renderWeekBarHTML } from './weeks.js'
 import { bindMonth, renderMonthHTML } from './month.js'
+import { isPast, studiedTime } from './studied.js'
 import { formatHours } from './format.js'
 
 const HS = 7
@@ -180,7 +183,7 @@ export async function renderTimetable(root) {
     const semester = await getOrCreateSemester(year.id)
     status.textContent = `${semester.name} · Anno accademico ${year.label}`
 
-    const [subjects, blocks, weeks, plan, days, exams, periods] = await Promise.all([
+    const [subjects, blocks, weeks, plan, days, exams, periods, sessions, planDays] = await Promise.all([
       listSubjects(semester.id),
       listAllTimetableBlocks(),
       listTimetableWeeks(),
@@ -188,6 +191,9 @@ export async function renderTimetable(root) {
       listTimetableDays(),
       listExams(),
       listCalendarEvents(),
+      // Se non si leggono, l'Orario funziona lo stesso: mancano solo le ore studiate
+      listStudySessions().catch(() => null),
+      listFixedPlanDays().catch(() => null),
     ])
     if (!body.isConnected) return
 
@@ -200,6 +206,7 @@ export async function renderTimetable(root) {
       days,
       // L'Orario mostra i blocchi anche in vacanza, per poterli modificare: le ore però non contano
       periods,
+      studied: sessions && planDays ? studiedTime(sessions, planDays) : null,
       schedule: null,
       tab: 'week',
       monday: mondayOf(todayISO()),
@@ -297,10 +304,17 @@ export async function renderTimetable(root) {
   }
 }
 
-// Ore di studio sotto il nome del giorno: un blocco del tipo sbagliato si nota subito
+// Ore di studio sotto il nome del giorno: un blocco del tipo sbagliato si nota subito.
+// Fino a oggi ci sono anche quelle studiate davvero
 function studyLabel(state, dow) {
-  if (isHoliday(state.periods, dateOf(state, dow))) return 'vacanza'
-  const minutes = state.schedule.studyMinutesOn(dateOf(state, dow))
+  const iso = dateOf(state, dow)
+  const holiday = isHoliday(state.periods, iso)
+  const minutes = holiday ? 0 : state.schedule.studyMinutesOn(iso)
+  const studied = isPast(state, iso) ? state.studied.on(iso) : null
+  if (studied || (minutes && studied != null)) {
+    return `<b>${formatHours(studied)}<i> fatte</i></b> <span>${holiday ? 'vacanza' : minutes ? `<i>su </i>${formatHours(minutes)}` : ''}</span>`
+  }
+  if (holiday) return 'vacanza'
   return minutes ? `${formatHours(minutes)}<i> studio</i>` : '–'
 }
 
@@ -589,8 +603,12 @@ function updateStats(body, state) {
     .reduce((sum, b) => sum + b.end_minutes - b.start_minutes, 0)
   const study = blocks.filter((b) => b.is_study && !isHoliday(state.periods, dateOf(state, b.day_of_week)))
   const studyDays = new Set(study.map((b) => b.day_of_week)).size
+  const studied = isPast(state, state.monday)
+    ? DAYS.reduce((sum, _, i) => sum + state.studied.on(dateOf(state, i)), 0)
+    : null
   stats.innerHTML = `
-    <span><strong>${formatHours(weekStudyMinutes(study))}</strong> di studio</span>
+    ${studied == null ? '' : `<span><strong>${formatHours(studied)}</strong> studiate</span>`}
+    <span><strong>${formatHours(weekStudyMinutes(study))}</strong> ${studied == null ? 'di studio' : 'previste'}</span>
     <span><strong>${formatHours(other)}</strong> di lezioni e impegni</span>
     <span><strong>${7 - studyDays}</strong> ${7 - studyDays === 1 ? 'giorno' : 'giorni'} senza studio</span>
   `
