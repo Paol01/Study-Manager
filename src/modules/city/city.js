@@ -4,7 +4,6 @@
 //   [{ color, h }]; tag = scritta alla base; x = posizione, per chi non vuole la disposizione automatica
 // options: { hub: antenne con il nome del gruppo, yaw, pitch, region: (w, h) => [x, y, w, h] }
 const STEP = 1.62
-const HALF = 0.56
 const FLOOR = 0.5
 const WHITE = [255, 255, 255]
 const FONT = '"Chakra Petch", system-ui, sans-serif'
@@ -47,11 +46,12 @@ export function mountCity(canvas, groups, options = {}) {
   const bg = rgb(style.getPropertyValue('--bg').trim())
   const gridColor = rgb(style.getPropertyValue('--city-grid').trim() || '#7a86ff')
 
+  let half = 0.56 // mezzo lato di un palazzo
   const blocks = []
   const hubs = []
   const zone = () => (options.region ? options.region(canvas.clientWidth, canvas.clientHeight) : [0, 0, canvas.clientWidth, canvas.clientHeight])
   const [, , zoneW, zoneH] = zone()
-  const wide = zoneW > zoneH * 1.7
+  const wide = options.spread || zoneW > zoneH * 1.7
   for (const g of place(groups, wide)) {
     const cols = g.cols || 1
     const rows = Math.ceil(g.blocks.length / cols)
@@ -71,6 +71,15 @@ export function mountCity(canvas, groups, options = {}) {
         glow: 0,
       })
     )
+  }
+  // Skyline: i palazzi si allargano fino a occupare tutta la larghezza
+  if (options.spread) {
+    const side = Math.max(...blocks.map((b) => Math.abs(b.X))) + 1.2
+    const tall = Math.max(...blocks.map((b) => b.h)) + (options.hub ? 4 : 1)
+    const k = clamp((zoneW / zoneH) * (tall / (side * 2)) * 0.95, 1, 2.4)
+    for (const b of blocks) b.X = b.hub.X * k + (b.X - b.hub.X) * (options.hub ? 1 : k)
+    for (const h of hubs) h.X *= k
+    if (!options.hub) half *= Math.min(k, 1.6)
   }
   const reach = Math.max(4, ...blocks.map((b) => Math.hypot(b.X, b.Y)))
   const dist = reach * 2.6 + 10
@@ -124,16 +133,16 @@ export function mountCity(canvas, groups, options = {}) {
     }
     for (const b of blocks) {
       for (const [a, c] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
-        add(project(b.X + a * 0.7, b.Y + c * 0.7, 0))
-        add(project(b.X + a * 0.7, b.Y + c * 0.7, b.h))
+        add(project(b.X + a * half * 1.25, b.Y + c * half * 1.25, 0))
+        add(project(b.X + a * half * 1.25, b.Y + c * half * 1.25, b.h))
       }
     }
     for (const h of hubs) add(project(h.X, h.Y, h.Z))
     const [rx, ry, rw, rh] = zone()
     const top = hubs.length ? 66 : 16
     narrow = rw / Math.max(1, hubs.length) < 250
-    const bottom = options.tags ? 26 : 12
-    F = Math.min((rw - 48) / (x1 - x0), (rh - top - bottom) / (y1 - y0))
+    const bottom = options.tags ? 26 : options.spread ? 2 : 12
+    F = Math.min((rw - (hubs.length ? (narrow ? 90 : 170) : 48)) / (x1 - x0), (rh - top - bottom) / (y1 - y0))
     cx = rx + rw / 2 - ((x0 + x1) / 2) * F
     cy = ry + top + (rh - top - bottom) / 2 - ((y0 + y1) / 2) * F
   }
@@ -191,27 +200,44 @@ export function mountCity(canvas, groups, options = {}) {
     ctx.fillText(t, x, y)
   }
 
+  // La griglia arriva ben oltre i palazzi e sfuma: i tratti con la stessa luce si disegnano insieme
   const drawGrid = () => {
-    const n = Math.ceil((reach + 2.5) / 1.4)
+    const step = 1.6
+    const n = Math.ceil((reach * 2.1 + 4) / step)
+    const levels = [0.07, 0.13, 0.19, 0.25, 0.31].map((alpha) => ({ alpha, path: new Path2D() }))
     for (let i = -n; i <= n; i++) {
       for (let j = -n; j < n; j++) {
         for (const flip of [0, 1]) {
           const a = flip ? [i, j] : [j, i]
           const b = flip ? [i, j + 1] : [j + 1, i]
-          const X = ((a[0] + b[0]) / 2) * 1.4
-          const Y = ((a[1] + b[1]) / 2) * 1.4
-          const far = 1 - Math.hypot(X, Y) / (n * 1.45)
+          const X = ((a[0] + b[0]) / 2) * step
+          const Y = ((a[1] + b[1]) / 2) * step
+          const far = 1 - Math.hypot(X, Y) / (n * step)
           if (far <= 0) continue
+          const p = project(a[0] * step, a[1] * step, 0)
+          const r = project(b[0] * step, b[1] * step, 0)
+          if (p[2] < 4 || r[2] < 4 || Math.max(p[1], r[1]) < -20 || Math.min(p[1], r[1]) > H + 20) continue
           const q = near(X, Y, 7)
-          line(project(a[0] * 1.4, a[1] * 1.4, 0), project(b[0] * 1.4, b[1] * 1.4, 0), css(mix(gridColor, WHITE, q * 0.6), (0.3 + q * 0.7) * far), 0.8 + q * 1.4)
+          if (q > 0.04) {
+            line(p, r, css(mix(gridColor, WHITE, q * 0.6), 0.3 * far + q * 0.7), 0.8 + q * 1.4)
+            continue
+          }
+          const { path } = levels[Math.min(4, Math.floor(far * 6))]
+          path.moveTo(p[0], p[1])
+          path.lineTo(r[0], r[1])
         }
       }
+    }
+    ctx.lineWidth = 0.9
+    for (const { alpha, path } of levels) {
+      ctx.strokeStyle = css(gridColor, alpha)
+      ctx.stroke(path)
     }
   }
 
   // Un tratto di palazzo fra due altezze; restituisce true se il puntatore ci sta sopra
   const drawBox = (b, z0, z1, color, lit, q, roof) => {
-    const c = [[-HALF, -HALF], [HALF, -HALF], [HALF, HALF], [-HALF, HALF]].map((v) => [b.X + v[0], b.Y + v[1]])
+    const c = [[-half, -half], [half, -half], [half, half], [-half, half]].map((v) => [b.X + v[0], b.Y + v[1]])
     const lo = c.map((v) => project(v[0], v[1], z0))
     const up = c.map((v) => project(v[0], v[1], z1))
     let hit = false
@@ -275,8 +301,8 @@ export function mountCity(canvas, groups, options = {}) {
     dot(p, 6.5 * z, '#fff')
     const size = small ? 14 : 18
     ctx.font = `700 ${size}px ${FONT}`
-    const half = ctx.measureText(name).width / 2 + 6
-    const x = clamp(p[0], half, W - half)
+    const edge = ctx.measureText(name).width / 2 + 6
+    const x = clamp(p[0], edge, W - edge)
     ctx.globalAlpha = hover && !me ? 0.5 : 1
     text(name, x, p[1] - 22 * z - size - 2, size, 700, '#fff')
     text(h.g.sub, x, p[1] - 22 * z - 1, size - 3, 500, css(mix(h.color, WHITE, 0.2)))
@@ -307,15 +333,22 @@ export function mountCity(canvas, groups, options = {}) {
   }
 
   const draw = (dt) => {
-    look(turn, cam.pitch)
+    // Con la città sullo sfondo, scorrere la pagina la fa girare piano
+    const yaw = turn + (options.scroll ? scrollY * 0.0007 : 0)
+    if (options.scroll) canvas.style.opacity = clamp(1.15 - (scrollY / H) * 1.6, 0.3, 1)
+    look(yaw, cam.pitch)
     fit()
     cam.dx += ((mouse.on && !mouse.drag ? mouse.x / W - 0.5 : 0) - cam.dx) * ease(dt, 4)
-    look(turn - cam.dx * 0.22, cam.pitch)
+    look(yaw - cam.dx * 0.22, cam.pitch)
     ground = mouse.on ? onGround(mouse.x, mouse.y) : null
     if (ground && Math.hypot(...ground) > reach + 4) ground = null
     while (waves.length && T - waves[0].t > 4) waves.shift()
     ctx.clearRect(0, 0, W, H)
-    drawGrid()
+    if (options.grid !== false) drawGrid()
+    if (options.spread) {
+      const y = project(0, options.hub ? Math.max(...blocks.map((b) => b.Y)) + 0.6 : half + 0.1, 0)[1]
+      line([0, y], [W, y], css(gridColor, 0.8), 2)
+    }
     for (const h of hubs) h.p = project(h.X, h.Y, h.Z)
     let hit = null
     for (const b of blocks) b.d = project(b.X, b.Y, 0)[2]
@@ -339,7 +372,7 @@ export function mountCity(canvas, groups, options = {}) {
     if (options.tags) {
       for (const b of blocks) {
         if (!b.tag) continue
-        const p = project(b.X + (cs > 0 ? 0.2 : -0.2), b.Y + HALF + 0.55, 0)
+        const p = project(b.X + (cs > 0 ? 0.2 : -0.2), b.Y + half + 0.55, 0)
         text(b.tag, p[0], p[1] + 12, W < 620 ? 12 : 13, b.now || b.today ? 700 : 500, b.now || b.today ? '#fff' : css(mix(gridColor, WHITE, 0.55)))
       }
     }

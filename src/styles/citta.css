@@ -59,29 +59,44 @@ html.citta[data-stile] input[type='checkbox']:not(:checked) {
 /* ---------- Testata con la città ---------- */
 html.citta[data-stile] .bento-date-badge { font-weight: 700; font-size: 2.1rem; }
 html.citta[data-stile] .stats strong { font-weight: 700; font-size: 1.45rem; }
-html.citta[data-stile] .bento-hero.has-city {
-  position: relative;
-  min-height: 236px;
-  padding: 20px 22px;
-  overflow: hidden;
-  background: radial-gradient(ellipse 75% 130% at 68% 55%, var(--city-glow), var(--bg) 72%);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-}
-html.citta[data-stile] .bento-hero.is-tall { min-height: 500px; background-position: center; }
+/* La città non ha cornice: data-scena dice dove sta (vedi POSITIONS in modules/city/scenes.js) */
+html.citta[data-stile] #app-view { position: relative; }
 html.citta[data-stile] .city-scene {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+  z-index: 0;
+  top: 0;
+  right: 0;
+  left: var(--side, 0px);
+  width: calc(100% - var(--side, 0px));
   touch-action: pan-y;
   cursor: grab;
+  background: radial-gradient(ellipse 70% 62% at 62% 45%, var(--city-glow), transparent);
+  -webkit-mask: linear-gradient(#000 calc(100% - 150px), transparent);
+  mask: linear-gradient(#000 calc(100% - 150px), transparent);
 }
 html.citta[data-stile] .city-scene:active { cursor: grabbing; }
-/* Testi sopra la scena: solo i comandi fermano il puntatore */
-html.citta[data-stile] .has-city > :not(.city-scene) { position: relative; pointer-events: none; }
+html.citta[data-stile] .bento-hero.has-city { position: relative; min-height: 380px; }
+html.citta[data-stile] .bento-hero.is-tall { min-height: 580px; }
+html.citta[data-stile][data-scena='sfondo'] .city-scene { position: fixed; height: 100vh; -webkit-mask: none; mask: none; }
+html.citta[data-stile][data-scena='sfondo'] .bento-hero.has-city { min-height: 56vh; }
+html.citta[data-stile][data-scena='sfondo'] .bento-hero.is-tall { min-height: 78vh; }
+/* Il puntatore passa attraverso gli spazi vuoti e arriva alla città: lo fermano solo riquadri e comandi */
+html.citta[data-stile] .city-scene ~ main { position: relative; z-index: 1; pointer-events: none; }
+html.citta[data-stile] .city-scene ~ main .bento-grid > * { pointer-events: auto; }
+html.citta[data-stile] .city-scene ~ main .bento-grid > .bento-hero { pointer-events: none; }
 html.citta[data-stile] .has-city :is(a, button, select, input, .home-notice) { pointer-events: auto; }
-html.citta[data-stile] .has-city .pill { background: color-mix(in srgb, var(--surface) 92%, transparent); }
+/* Skyline: i palazzi stanno in piedi sul bordo di quello che c'è sotto */
+html.citta[data-stile][data-scena='skyline'] .bento-hero.has-city { min-height: 0; padding-bottom: 0; }
+html.citta[data-stile][data-scena='skyline'] .city-scene {
+  position: static;
+  display: block;
+  width: 100%;
+  height: 210px;
+  background: none;
+  -webkit-mask: none;
+  mask: none;
+}
+html.citta[data-stile][data-scena='skyline'] .is-tall .city-scene { height: 330px; }
 
 /* ---------- Menu ---------- */
 html.citta[data-stile] .app-navbar { background: #080a2b; border-color: var(--border); }
@@ -93,13 +108,15 @@ html.citta[data-stile] .bento-brand { font-weight: 700; font-size: 1.2rem; }
   html.citta[data-stile] :is(.app-navbar .bento-nav-item, .bento-icon-btn).active svg { color: inherit; }
 }
 @media (min-width: 1061px) {
-  html.citta[data-stile] .has-city:not(.is-tall) .bento-hero-inner { flex-direction: column; align-items: flex-start; justify-content: center; gap: 16px; max-width: 46%; min-height: 194px; }
+  html.citta[data-stile]:not([data-scena='skyline']) .has-city:not(.is-tall) .bento-hero-inner { flex-direction: column; align-items: flex-start; gap: 18px; max-width: 42%; padding-top: 34px; }
   html.citta[data-stile] .has-city .st-period-btn { padding-inline: 9px; font-size: 0.84rem; }
 }
-/* Telefono e tablet: la scena ha il suo spazio sotto ai numeri */
 @media (max-width: 1060px) {
-  html.citta[data-stile] .bento-hero.has-city { display: flex; flex-direction: column; gap: 12px; min-height: 0; padding: 14px; }
-  html.citta[data-stile] .has-city .city-scene { position: static; order: 2; flex: none; width: calc(100% + 28px); height: 200px; margin: 0 -14px -14px; }
-  html.citta[data-stile] .is-tall .city-scene { height: 330px; }
+  html.citta[data-stile]:not([data-scena='skyline']) .bento-hero.has-city { min-height: 0; padding-bottom: 280px; }
+  html.citta[data-stile]:not([data-scena='skyline']) .bento-hero.is-tall { padding-bottom: 390px; }
+  html.citta[data-stile][data-scena='sfondo'] .bento-hero.has-city { padding-bottom: 46vh; }
+  html.citta[data-stile][data-scena='sfondo'] .bento-hero.is-tall { padding-bottom: 56vh; }
+  html.citta[data-stile][data-scena='skyline'] .city-scene { height: 170px; }
+  html.citta[data-stile][data-scena='skyline'] .is-tall .city-scene { height: 220px; }
   html.citta[data-stile] .bento-date-badge { font-size: 1.7rem; }
 }

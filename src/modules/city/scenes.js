@@ -218,14 +218,25 @@ const SCENES = {
   },
 }
 
+// Dove sta la città: «aperta» in testa alla pagina senza cornice, «sfondo» dietro a tutta la pagina,
+// «skyline» in piedi sul primo riquadro
+const POSITIONS = {
+  aperta: {},
+  sfondo: { scroll: true },
+  skyline: { spread: true, grid: false, pitch: 0.13, yaw: 0 },
+}
+
 // `ready`: la pagina ha finito di caricarsi (il Piano, ad esempio, può aver appena fissato la giornata)
 export async function addScene(view, page, ready) {
   const hero = view.querySelector('.bento-hero')
   if (!SCENES[page] || !hero) return
+  const root = document.documentElement
+  const position = POSITIONS[root.dataset.scena] ? root.dataset.scena : 'aperta'
   const canvas = document.createElement('canvas')
   canvas.className = 'city-scene'
   hero.classList.add('has-city', ...(page === 'home' ? ['is-tall'] : []))
-  hero.prepend(canvas)
+  if (position === 'skyline') hero.append(canvas)
+  else view.prepend(canvas)
   await ready
   if (!canvas.isConnected) return
   const { groups, options, label } = await SCENES[page]()
@@ -236,12 +247,24 @@ export async function addScene(view, page, ready) {
   }
   canvas.setAttribute('role', 'img')
   canvas.setAttribute('aria-label', label)
+  const inner = hero.querySelector('.bento-hero-inner')
+  const bottomOf = (el) => el.getBoundingClientRect().bottom - view.getBoundingClientRect().top
+  // La scena aperta continua un po' sotto la testata e sfuma dietro ai primi riquadri
+  const stretch = () => {
+    if (position === 'aperta') canvas.style.height = `${bottomOf(hero) + 110}px`
+  }
+  stretch()
+  new ResizeObserver(stretch).observe(hero)
   mountCity(canvas, groups, {
     ...options,
-    // Sul PC la scena sta dietro ai testi: a destra di titolo e numeri, nella Home sotto. Sul telefono ha il suo spazio
+    ...POSITIONS[position],
+    // Sul PC la città sta a destra di titolo e numeri (nella Home sotto), sul telefono sempre sotto
     region: (w, h) => {
-      if (getComputedStyle(canvas).position !== 'absolute') return [0, 0, w, h]
-      return page === 'home' ? [0, 74, w, h - 74] : [w * 0.45, 0, w * 0.55, h]
+      if (position === 'skyline') return [0, 0, w, h]
+      const end = bottomOf(hero)
+      if (w > 850 && page !== 'home') return [w * 0.43, 0, w * 0.56, end]
+      const top = bottomOf(inner)
+      return [0, top, w, end - top]
     },
   })
 }
