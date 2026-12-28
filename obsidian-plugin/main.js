@@ -6,9 +6,11 @@ import { createClient } from '@supabase/supabase-js'
 import { matchNotes, unlinkedItems } from './auto-link.js'
 import { classifyPdf, pdfChanges } from './course-pdf.js'
 import { pageText, readExam, weightChanges } from './exam-weights.js'
-import { countCards, openCards } from './flashcards.js'
+import { openCards } from './flashcards.js'
 import { classify, noteTitle, planChanges, readNote, subjectOfFolder } from './plan-notes.js'
 import { newSubjectFolders } from './subject-folders.js'
+import { readDeck, topicCardChanges } from './topic-cards.js'
+import { programLinks } from '../src/utils/plan-program.js'
 
 const SUPABASE_URL = 'https://brqlquwxasnpxfpwvjeu.supabase.co'
 // Chiave pubblica (la stessa del sito): i dati sono protetti dalle policy RLS e dal login.
@@ -24,7 +26,7 @@ const PLAN_QUIET_MS = 2 * 60 * 1000
 // Al ritorno su Obsidian si cercano argomenti nuovi scritti sul sito, non più spesso di così
 const PLAN_FOCUS_MS = 10 * 60 * 1000
 const PLAN_PAGE = 1000
-const PLAN_COLUMNS = 'id,subject_id,kind,title,chapter,vault_path,words,sections,minutes_done,position,cards,exam_weight,needs'
+const PLAN_COLUMNS = 'id,subject_id,kind,title,chapter,vault_path,words,sections,minutes_done,position,cards,exam_weight,needs,topic_cards'
 // Temi d'esame già letti: stanno in questo PC, non nel vault. Un PDF si rilegge solo se cambia
 const EXAMS_KEY = 'study-manager-temi'
 const AUTH_KEY = 'study-manager-accesso-'
@@ -199,25 +201,27 @@ export default class StudyManagerPlugin extends Plugin {
     }
   }
 
-  // Carte di ogni nota nei mazzi di flashcard: Map «cartella della materia/nome della nota» → numero
+  // Carte di ogni nota nei mazzi di flashcard: Map «cartella della materia/nome della nota» → carte
   async readCards() {
     const cards = new Map()
     for (const file of this.app.vault.getMarkdownFiles()) {
       if (/^[_.]/.test(file.path) || !this.app.metadataCache.getFileCache(file)?.tags?.some((t) => /^#flashcards(\/|$)/.test(t.tag))) continue
       const folder = file.path.split('/')[0]
-      for (const [note, count] of countCards(await this.app.vault.cachedRead(file))) {
-        cards.set(`${folder}/${note}`, (cards.get(`${folder}/${note}`) || 0) + count)
+      for (const card of readDeck(await this.app.vault.cachedRead(file))) {
+        const key = `${folder}/${card.note}`
+        cards.set(key, [...(cards.get(key) || []), card])
       }
     }
     return cards
   }
 
-  async openReview({ materia, note, carte, mescola }) {
+  async openReview({ materia, note, carte, mescola, solo }) {
     const notes = String(note || '').split('|').filter(Boolean)
     if (!materia || !notes.length) return
     const message = await openCards(this.app, {
       folder: materia,
       notes,
+      keys: String(solo || '').split('|').filter(Boolean),
       limit: Number.parseInt(carte, 10) || 0,
       mix: mescola === '1',
       onEnd: (count) => new Notice(`Ripasso finito: ${count === 1 ? '1 carta' : `${count} carte`}. Segnalo sul sito e scegli com'è andata.`, 10000),
@@ -228,14 +232,13 @@ export default class StudyManagerPlugin extends Plugin {
     if (message) new Notice(`Study Manager: ${message}`, 8000)
   }
 
-  async readPlanFiles() {
+  async readPlanFiles(cards) {
     const files = []
-    const cards = await this.readCards()
     for (const file of this.app.vault.getMarkdownFiles()) {
       const info = classify(file.path)
       if (!info) continue
       const text = await this.app.vault.cachedRead(file)
-      files.push({ path: file.path, ...info, ...readNote(info.name, text), text, cards: cards.get(`${info.folder}/${info.name}`) || 0 })
+      files.push({ path: file.path, ...info, ...readNote(info.name, text), text, cards: cards.get(`${info.folder}/${info.name}`)?.length || 0 })
     }
     return files
   }
@@ -250,10 +253,11 @@ export default class StudyManagerPlugin extends Plugin {
     this.planSyncing = true
     try {
       if (!(manual ? await this.requireLogin() : await this.isLoggedIn())) return
+      const decks = await this.readCards()
       const [subjects, rows, files] = await Promise.all([
         this.db.from('subjects').select('id,name').order('created_at'),
         this.loadRows('plan_notes', PLAN_COLUMNS),
-        this.readPlanFiles(),
+        this.readPlanFiles(decks),
       ])
       if (subjects.error) throw subjects.error
       if (this.data.autoFolders) await this.makeSubjectFolders(subjects.data, rows)
@@ -265,13 +269,14 @@ export default class StudyManagerPlugin extends Plugin {
         subjects: subjects.data,
         folders: this.data.planFolders,
       }, names)
+      // Gli argomenti servono ai collegamenti e alle flashcard
+      const items = await this.loadRows('program_items', 'id,subject_id,parent_id,title,position,obsidian_path')
+      items.sort((a, b) => a.position - b.position)
       if (this.data.autoLink) {
-        // Gli argomenti servono a tutti e due i collegamenti
-        const items = await this.loadRows('program_items', 'id,subject_id,parent_id,title,position,obsidian_path')
-        items.sort((a, b) => a.position - b.position)
         await this.linkProgram(items, [...rows, ...changes.inserts], files, names)
         await this.linkPdfs(items, { rows, subjects: subjects.data, folders: this.data.planFolders }, names)
       }
+      await this.linkCards(items, decks)
       this.lastPlanSync = Date.now()
       if (manual) new PlanSyncModal(this, changes, names).open()
       else this.notifyPlanChanges(changes, names)
@@ -418,7 +423,7 @@ export default class StudyManagerPlugin extends Plugin {
         if (error) throw error
         this.data.autoLinked.push(...ids)
         await this.saveData(this.data)
-        for (const i of this.items) if (data.some((d) => d.id === i.id)) i.obsidian_path = path
+        for (const i of [...this.items, ...items]) if (data.some((d) => d.id === i.id)) i.obsidian_path = path
         count += data.length
       }
       if (count) {
@@ -430,6 +435,15 @@ export default class StudyManagerPlugin extends Plugin {
         )
       }
     }
+  }
+
+  // Scrive nel piano le flashcard di ogni argomento del Programma (plan_notes.topic_cards)
+  async linkCards(items, decks) {
+    const [rows, programNotes] = await Promise.all([
+      this.loadRows('plan_notes', PLAN_COLUMNS),
+      this.loadRows('program_notes', 'id,program_item_id,kind,vault_path'),
+    ])
+    await this.savePlanChanges({ inserts: [], updates: topicCardChanges(rows, programLinks(rows, items, programNotes), decks) })
   }
 
   // Aggiunge al sito i PDF nuovi di «Materiale del corso»: le lezioni sul loro argomento, gli altri

@@ -1,4 +1,5 @@
 import { esc } from '../../utils/html.js'
+import { flashcardsUrl } from '../../utils/obsidian.js'
 import { placesOf } from '../../utils/plan-program.js'
 
 // Rimandi dal Piano al Programma: la lezione, o il tema, da cui viene ogni voce.
@@ -12,15 +13,22 @@ const glue = (text) => text.replace(/ (?=\d)/g, '\u00a0')
 const placeLink = (place, label = place.title) =>
   `<a class="pl-prog" href="#programma/${place.subject_id}/${place.id}" title="Apri nel Programma: ${esc(place.title)}">${esc(glue(label))}</a>`
 
-// Argomenti divisi per lezione. topics: [{ id, html }], id = argomento del Programma, se c'è.
+// «Flashcard (6)»: solo le carte di questi argomenti della nota, se ce ne sono
+function cardsHTML(note, topics) {
+  const keys = [...new Set(topics.flatMap((t) => note?.topic_cards?.[t.id] || []))]
+  if (!keys.length) return ''
+  return ` · <a class="pl-cards" href="${esc(flashcardsUrl([note], { only: keys }))}" title="Apri in Obsidian solo le flashcard di questi argomenti">Flashcard (${keys.length})</a>`
+}
+
+// Argomenti divisi per lezione, ognuna con le sue flashcard. note: la loro nota di teoria. topics: [{ id, html }], id = argomento del Programma, se c'è.
 // Senza collegamenti al Programma resta il solo elenco.
-export function byPlaceHTML(state, topics) {
+export function byPlaceHTML(state, topics, note) {
   const groups = new Map()
   for (const topic of topics) {
     const place = state.places.get(topic.id) || null
     groups.set(place, [...(groups.get(place) || []), topic])
   }
-  const text = (list) => list.map((t) => t.html).join(' · ')
+  const text = (list) => list.map((t) => t.html).join(' · ') + cardsHTML(note, list)
   return [...groups]
     .map(([place, list]) => {
       if (!place) return groups.size > 1 ? `<div class="pl-lesson">${text(list)}</div>` : text(list)

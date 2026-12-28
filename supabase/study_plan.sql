@@ -92,3 +92,7 @@ alter table public.plan_notes add column if not exists needs text[] not null def
 -- per prima. Quando si segna fatta tornano vuoti.
 alter table public.plan_notes add column if not exists plan_from date;
 alter table public.plan_notes add column if not exists plan_pin boolean not null default false;
+
+-- Flashcard di ogni argomento del Programma di una nota di teoria, scritte dal plugin Obsidian:
+-- { id dell'argomento: [codici delle carte] }. null = nessuna.
+alter table public.plan_notes add column if not exists topic_cards jsonb;

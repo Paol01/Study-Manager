@@ -62,8 +62,21 @@ export function moveHTML(state, items, day) {
     </div>`
 }
 
+// Dove sono finiti gli argomenti appena aggiunti a oggi. topics: i titoli scelti
+function addedText(state, topics) {
+  const items = (state.planDay?.items || []).filter((i) => !i.done)
+  const text = new Map()
+  for (const { noteId, title } of topics) {
+    const placed = items.find((i) => i.note_ids[0] === noteId && i.topics?.some((t) => t.title === title))
+    const where = placed ? `oggi alle ${clock(placed.start)}` : 'fra le cose in più di oggi, perché le ore di studio sono finite'
+    text.set(where, [...(text.get(where) || []), `«${esc(title)}»`])
+  }
+  return `${[...text].map(([where, titles]) => `${titles.join(', ')}: ${where}`).join('; ')}.`
+}
+
 // Dov'è finita la voce appena spostata
-function movedText(state, { item, title, day }) {
+function movedText(state, { item, title, day, topics }) {
+  if (topics?.length) return [addedText(state, topics), item && movedText(state, { item, title, day })].filter(Boolean).join(' ')
   const name = `«${esc(title)}»`
   const has = (i) => !i.done && i.type === item.type && i.note_ids.some((id) => item.note_ids.includes(id))
   if (item.type === 'mescolate') return 'Per oggi niente carte mescolate.'
@@ -111,16 +124,6 @@ export function bindMoves(body, state, { save, redraw }) {
   })
   on('[data-not-today]', (btn) => move(btn.dataset.notToday, null))
   on('[data-move-to]', (btn) => move(btn.dataset.moveTo, body.querySelector('[data-move-day]').value))
-  on('[data-add]', () => {
-    const note = state.notes.find((n) => n.id === body.querySelector('[data-add-note]').value)
-    if (!note) return
-    state.did = null
-    state.moved = null
-    save(async () => {
-      const before = await addToToday(state, note)
-      state.moved = { item: { type: note.kind, note_ids: [note.id] }, title: note.title, day: state.today, before }
-    })
-  })
   on('[data-undo-move]', () => {
     const { before } = state.moved
     state.moved = null
