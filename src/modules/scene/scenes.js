@@ -59,9 +59,11 @@ const SCENES = {
         const days = next.has(s.id) ? daysBetween(todayISO(), next.get(s.id)) : null
         return {
           name: s.name,
+          pct: subjectProgress(roots) ?? 0,
           sub: `${subjectProgress(roots) ?? 0}%${days === null ? '' : days ? `, ${days} ${days === 1 ? 'giorno' : 'giorni'}` : ', oggi'}`,
           color: s.color,
-          blocks: topicBlocks(roots),
+          // Una materia appena aggiunta ha già il suo posto, spento
+          blocks: roots.length ? topicBlocks(roots) : [{ name: s.name, sub: 'Programma ancora vuoto', h: 0.6, part: 0 }],
         }
       })
     },
@@ -166,7 +168,8 @@ const SCENES = {
         const days = daysBetween(todayISO(), date)
         return {
           name: s.name,
-          sub: days ? `${days} ${days === 1 ? 'giorno' : 'giorni'}` : 'oggi',
+          pct,
+          sub: `${pct}%, ${days ? `${days} ${days === 1 ? 'giorno' : 'giorni'}` : 'oggi'}`,
           color: s.color,
           x: (i - (next.length - 1) / 2) * 7,
           blocks: [{ name: s.name, sub: `${pct}% del Programma, esame il ${dayNumber(date)}/${Number(date.slice(5, 7))}`, h: 5.5, part: pct / 100 }],
