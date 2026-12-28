@@ -4,7 +4,7 @@ import { isReview, minutesLeft, planExams } from '../../utils/plan.js'
 import { canRecord, doneBetween, doneTime, openTopics, shareTime, STUDY_KINDS, topicKey } from '../../utils/plan-done.js'
 import { formatHours } from '../timetable/format.js'
 import { clock, itemsMinutes, itemTitle, kindOf } from './format.js'
-import { dayRow, EDIT_DAYS, nowMinutes, recomputeToday, removeDone, saveDone, saveDoneList } from './state.js'
+import { dayRow, EDIT_DAYS, nowMinutes, recomputeToday, removeDone, saveDone, saveDoneList, studiedOn } from './state.js'
 
 // «Cosa ho fatto»: dire quali argomenti si sono fatti davvero e in quanto tempo, oggi o in un giorno passato.
 // state.did è il riquadro aperto: { key, day, picked, minutes, from, to } (from e to: orario in minuti, null se
@@ -238,10 +238,14 @@ export function pastHTML(state) {
         .map((day) => {
           const row = dayRow(state, day)
           const done = [...(row?.items || []), ...(row?.extras || [])].filter((i) => i.done)
+          const studied = studiedOn(state, day)
           return `
             <div class="pl-date">
               <div class="pl-date-head"><h3>${dayName(day)}</h3>${done.length ? `<span class="muted">${formatHours(itemsMinutes(done))}</span>` : ''}</div>
               <div>
+                ${
+                  studied >= itemsMinutes(done) + 5 ? `<p class="muted">Con il timer hai studiato ${formatHours(studied)} in tutto.</p>` : ''
+                }
                 ${
                   done.length
                     ? `<ul class="pl-brief">${done
@@ -273,7 +277,8 @@ const hasTime = (row, item) => row.items.includes(item)
 function timeOf(items, day, row, today) {
   const minutes = itemsMinutes(items)
   const none = { minutes, from: null, to: null }
-  if (!hasTime(row, items[0])) return none
+  // Con il timer si può aver studiato più a lungo del previsto: allora l'orario del piano non vale
+  if (!hasTime(row, items[0]) || minutes > items.at(-1).end - items[0].start) return none
   const from = items[0].start
   if (day < today) return { minutes, from, to: items.at(-1).end }
   const now = nowMinutes()

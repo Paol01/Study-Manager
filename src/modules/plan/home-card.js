@@ -9,7 +9,8 @@ import { computeRest, openPlan, tickItem } from './state.js'
 
 // Riquadro «Piano di oggi» della Home: si carica dopo il resto e, se qualcosa non va, resta nascosto.
 // home: { exams, subjects, items, schedule } già caricati dalla Home.
-export async function renderPlanCard(el, home) {
+// onDone(giorno): chiamata dopo ogni spunta.
+export async function renderPlanCard(el, home, onDone) {
   const today = todayISO()
   if (!planExams(home.exams, today).length) return
   try {
@@ -26,13 +27,13 @@ export async function renderPlanCard(el, home) {
       programNotes,
       planDay,
     })
-    if (el.isConnected) draw(el, state)
+    if (el.isConnected) draw(el, state, onDone)
   } catch (err) {
     console.warn('Piano di oggi non caricato:', err.message)
   }
 }
 
-function draw(el, state) {
+function draw(el, state, onDone) {
   const items = state.planDay?.items || []
   const next = state.rest.days.find((d) => d.items.length)
   el.hidden = true
@@ -61,10 +62,11 @@ function draw(el, state) {
       try {
         await tickItem(state, box.dataset.planDone, box.checked)
         computeRest(state)
+        onDone(state.planDay)
       } catch (err) {
         showAlert('Errore: ' + err.message)
       }
-      if (el.isConnected) draw(el, state)
+      if (el.isConnected) draw(el, state, onDone)
     })
   )
 }

@@ -198,21 +198,15 @@ export async function listStudySessions() {
   )
 }
 
-// Minuti cronometrati di ogni giorno da `from` in poi (Map giorno → minuti)
-export async function listSessionMinutes(from) {
-  const rows = check(
+// Sessioni svolte da `from` in poi, solo con quello che serve a contare i minuti
+export async function listSessionTimes(from) {
+  return check(
     await supabase
       .from('study_sessions')
-      .select('started_at,duration_minutes')
+      .select('subject_id,status,started_at,ended_at,created_at,duration_minutes')
       .eq('status', 'completed')
       .gte('started_at', `${from}T00:00:00`)
   )
-  const byDay = new Map()
-  for (const { started_at, duration_minutes } of rows) {
-    const day = localDate(started_at)
-    byDay.set(day, (byDay.get(day) || 0) + duration_minutes)
-  }
-  return byDay
 }
 
 export async function addStudySession(sessionRow, itemIds = []) {
@@ -594,13 +588,29 @@ export async function deleteTaskSubitem(id) {
 // Com'è andato un ripasso del Piano, sulla scala da 1 a 5 di sessioni e statistiche
 const REVIEW_SCORES = { male: 2, cosi: 3, bene: 5 }
 
+// Tutti i giorni del Piano, bozze comprese. Una pagina che li chiede due volte insieme (ripassi e minuti
+// studiati) fa una lettura sola.
+let planDaysRequest = null
+function allPlanDays() {
+  planDaysRequest ||= supabase
+    .from('plan_days')
+    .select('day,items,extras,draft')
+    .order('day')
+    .then(check)
+    .finally(() => (planDaysRequest = null))
+  return planDaysRequest
+}
+
+// Giorni del Piano già fissati: le loro voci fatte contano nei minuti studiati
+export const listFixedPlanDays = async () => (await allPlanDays()).filter((d) => !d.draft)
+
 // I ripassi del Piano, uno per argomento: quelli fatti e quelli previsti da oggi in poi (il piano di
 // oggi e le bozze dei prossimi giorni). Ci sono anche quelli completati nella vecchia tabella
 // `reviews`, che non si scrive più.
 export async function listReviews() {
   const fields = 'title,subject_id,subjects(id,name,color)'
   const [days, notes, old] = await Promise.all([
-    supabase.from('plan_days').select('day,items').order('day').then(check),
+    allPlanDays(),
     supabase.from('plan_notes').select(`id,${fields}`).in('kind', ['teoria', 'esercizi', 'codice']).then(check),
     supabase
       .from('reviews')

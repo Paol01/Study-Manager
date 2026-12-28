@@ -2,6 +2,7 @@ import {
   listAllSubjects,
   listAllProgramItems,
   listExams,
+  listFixedPlanDays,
   listStudySessions,
   addStudySession,
   updateStudySession,
@@ -15,6 +16,7 @@ import { buildTree, flattenTree, progressFromRating } from '../../utils/calculat
 import { MESI, toISO, localDate } from '../../utils/dates.js'
 import { esc } from '../../utils/html.js'
 import { sceneData } from '../../utils/scene.js'
+import { withPlanTime } from '../../utils/study-time.js'
 import { askConfirm } from '../../utils/confirm.js'
 import { pullTimer } from '../../services/widget.js'
 import {
@@ -264,17 +266,20 @@ async function applySessionProgress(items, itemRows) {
 }
 
 async function reloadData(state) {
-  const [subjects, items, exams, sessions, tasks] = await Promise.all([
+  const [subjects, items, exams, sessions, planDays, tasks] = await Promise.all([
     listAllSubjects(),
     listAllProgramItems(),
     listExams(),
     listStudySessions(),
+    listFixedPlanDays().catch(() => []),
     listTasks().catch(() => []),
   ])
   state.subjects = subjects
   state.items = items
   state.exams = exams
   state.sessions = sessions
+  // Anche lo studio segnato solo nel Piano conta nei minuti in cima alla pagina
+  state.studied = withPlanTime(sessions, planDays, subjects).filter((s) => s.status === 'completed')
   state.tasks = tasks
   if (!state.guidedSubjectId && subjects.length) state.guidedSubjectId = subjects[0].id
   if (!state.plannedSubjectId && subjects.length) state.plannedSubjectId = subjects[0].id
@@ -282,14 +287,14 @@ async function reloadData(state) {
 
 function updateStatusLine(status, heroStats, state) {
   const completed = state.sessions.filter((s) => s.status === 'completed')
-  const totalMins = completed.reduce((sum, s) => sum + (s.duration_minutes || 0), 0)
+  const totalMins = state.studied.reduce((sum, s) => sum + (s.duration_minutes || 0), 0)
   const plannedCount = state.sessions.filter((s) => s.status === 'planned').length
   // La riga sotto il titolo dice quanto si è studiato negli ultimi 7 giorni: i totali sono già nella pillola
   const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000
-  const weekMins = completed
+  const weekMins = state.studied
     .filter((s) => new Date(s.ended_at || s.started_at || s.created_at).getTime() >= weekAgo)
     .reduce((sum, s) => sum + (s.duration_minutes || 0), 0)
-  status.textContent = completed.length
+  status.textContent = state.studied.length
     ? `Ultimi 7 giorni: ${formatDuration(weekMins)} di studio`
     : 'Nessuna sessione svolta finora'
   if (heroStats) {

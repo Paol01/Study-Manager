@@ -3,7 +3,7 @@ import {
   getPlanDay,
   listPlanDays,
   listPlanNotes,
-  listSessionMinutes,
+  listSessionTimes,
   savePlanDrafts,
   updateItem,
   updatePlanDay,
@@ -37,6 +37,7 @@ import {
   programPlaces,
   topicsPatch,
 } from '../../utils/plan-program.js'
+import { studyMinutes } from '../../utils/study-time.js'
 
 // Stato del piano e salvataggi: li usano la pagina Piano e il riquadro della Home
 
@@ -65,10 +66,10 @@ export async function openPlan({ items, programNotes, planDay, ...data }) {
   const since = shiftISO(data.today, -HOURS_DAYS)
   const [past, sessions] = await Promise.all([
     listPlanDays(shiftISO(data.today, -PACE_DAYS), data.today),
-    listSessionMinutes(since),
+    listSessionTimes(since),
   ])
   const paces = studyPaces(past)
-  const hours = realHours(past.filter((d) => d.day >= since), data.schedule.studyMinutesOn, sessions)
+  const hours = realHours(past.filter((d) => d.day >= since), data.schedule.studyMinutesOn, studyMinutes(sessions, past))
   const notes = data.notes.map((n) => withPace(n, paces))
   const state = {
     ...data,
@@ -80,6 +81,7 @@ export async function openPlan({ items, programNotes, planDay, ...data }) {
     planDay: planDay?.draft ? null : planDay,
     rest: null,
     moreTime: [],
+    sessions,
     past: past.filter((d) => d.day >= shiftISO(data.today, -EDIT_DAYS)),
     // Voci passate e non spuntate, tolte da oggi rifacendo il piano
     dropped: [],
@@ -364,6 +366,12 @@ function topicsBack(state, item) {
 // Voci di un giorno: oggi o uno dei giorni passati (state.past)
 export const dayRow = (state, day) => (day === state.today ? state.planDay : state.past.find((d) => d.day === day))
 
+// Minuti studiati in un giorno (oggi o uno di quelli passati), contando anche il timer
+export function studiedOn(state, day) {
+  const row = dayRow(state, day)
+  return studyMinutes(state.sessions, row ? [{ ...row, day }] : []).get(day) || 0
+}
+
 // Riga di un giorno da modificare. Una bozza passata non è mai stata un piano vero: riparte vuota.
 async function openRow(state, day) {
   if (day === state.today && state.planDay) return state.planDay
@@ -397,8 +405,9 @@ function freeTime(state, day, items, minutes) {
 
 // Scrive in un giorno quello che si è fatto di una nota: gli argomenti `keys` in `minutes` minuti veri.
 // Gli argomenti di teoria diventano «Studiato» nel Programma. start ed end: a che ora, se si sa; possono
-// contenere delle pause, e allora la voce ricorda anche i minuti studiati (studied).
-async function recordDone(state, day, { note, keys, minutes, start, end }) {
+// contenere delle pause, e allora la voce ricorda anche i minuti studiati (studied). guess: l'orario è solo
+// un posto libero, non quando si è studiato davvero.
+async function recordDone(state, day, { note, keys, minutes, start, end, guess = start === undefined }) {
   const topics = chosenTopics(note, keys)
   const items = note.kind === 'teoria' ? state.links.get(note.id)?.items || [] : []
   const changes = items.filter((t) => topics.some((c) => c.id === t.id) && !isStudied(t)).map((t) => [t, STUDIED])
@@ -413,6 +422,7 @@ async function recordDone(state, day, { note, keys, minutes, start, end }) {
     ...(minutes < time.end - time.start ? { studied: minutes } : {}),
     done: true,
     manual: true,
+    ...(guess ? { guess } : {}),
     topics,
     // Una nota senza sotto-argomenti si annulla con i minuti di prima
     ...(topics.length ? {} : { from: note.minutes_done }),
@@ -446,7 +456,9 @@ export async function saveDone(state, day, { replace, ...entry }) {
   const list = [...(dayRow(state, day)?.items || []), ...(dayRow(state, day)?.extras || [])]
   const old = list.find((i) => i.id === replace)
   if (old?.done) await removeDone(state, day, old.id)
-  await recordDone(state, day, entry)
+  // Di una voce spuntata, o messa in un posto libero, l'orario è quello vero solo se è stato cambiato
+  const same = old && entry.start === old.start && entry.end === old.end
+  await recordDone(state, day, same && (!old.manual || old.guess) ? { ...entry, guess: true } : entry)
   await recomputeToday(state)
 }
 
@@ -455,7 +467,7 @@ export async function saveDoneList(state, day, entries) {
   const total = entries.reduce((tot, e) => tot + e.minutes, 0)
   let { start } = freeTime(state, day, dayRow(state, day)?.items || [], total)
   for (const entry of entries) {
-    await recordDone(state, day, { start, end: start + entry.minutes, ...entry })
+    await recordDone(state, day, { start, end: start + entry.minutes, guess: entry.start === undefined, ...entry })
     start += entry.minutes
   }
   await recomputeToday(state)

@@ -4,6 +4,7 @@ import {
   listSemesters,
   listAllSubjects,
   listAllProgramItems,
+  listFixedPlanDays,
   listStudySessions,
   listReviews,
   listDailyActivities,
@@ -26,6 +27,8 @@ import {
 import { MESI, toISO, localDate } from '../../utils/dates.js'
 import { esc } from '../../utils/html.js'
 import { sceneData } from '../../utils/scene.js'
+import { withPlanTime } from '../../utils/study-time.js'
+import { formatHours } from '../timetable/format.js'
 import { showAlert } from '../../utils/confirm.js'
 
 const PERIODS = [
@@ -52,7 +55,8 @@ function sessionDateISO(s) {
   return localDate(s.ended_at || s.started_at || s.created_at)
 }
 
-function formatHours(mins) {
+// Sul grafico lo spazio è poco: ore con un decimale
+function formatShort(mins) {
   if (!mins) return '0 h'
   const h = mins / 60
   return h >= 10 ? `${Math.round(h)} h` : `${h.toFixed(1).replace(/\.0$/, '')} h`
@@ -301,7 +305,7 @@ function renderTrendChart({ bars, unit }, goalMins) {
         ${ticks
           .map(
             (t) =>
-              `<span class="st-grid" style="bottom:${(t / max) * 100}%"><i>${formatHours(t)}</i></span>`
+              `<span class="st-grid" style="bottom:${(t / max) * 100}%"><i>${formatShort(t)}</i></span>`
           )
           .join('')}
         ${goal ? `<span class="st-goal" style="bottom:${(goal / max) * 100}%"></span>` : ''}
@@ -313,7 +317,7 @@ function renderTrendChart({ bars, unit }, goalMins) {
               return `
                 <div class="st-bar${b.isCurrent ? ' is-current' : ''}${b.isFuture ? ' is-future' : ''}${side}"
                   ${b.isFuture ? '' : `tabindex="0" role="img" aria-label="${esc(text)}" data-tip="${esc(text)}"`}>
-                  ${showValues && b.minutes ? `<span class="st-bar-val">${formatHours(b.minutes)}</span>` : ''}
+                  ${showValues && b.minutes ? `<span class="st-bar-val">${formatShort(b.minutes)}</span>` : ''}
                   <i style="height:${(b.minutes / max) * 100}%"></i>
                 </div>
               `
@@ -340,7 +344,7 @@ function trendSummary({ bars, unit }) {
   const total = past.reduce((sum, b) => sum + b.minutes, 0)
   if (!total) return 'Nessuna sessione registrata in questo intervallo.'
   const best = past.reduce((a, b) => (b.minutes > a.minutes ? b : a))
-  return `Media ${formatHours(total / past.length)} per ${unit} · Migliore: ${best.label} (${formatHours(best.minutes)})`
+  return `Media ${formatHours(Math.round(total / past.length))} per ${unit} · Migliore: ${best.label} (${formatHours(best.minutes)})`
 }
 
 // Confronto con lo stesso punto del periodo precedente (es. lunedì–giovedì della settimana scorsa)
@@ -680,11 +684,12 @@ export async function renderStatistics(root) {
     } = await supabase.auth.getSession()
     const userId = session?.user?.id
 
-    const [years, subjects, items, sessions, reviews, dailyActivities, dailyLogs, settings] = await Promise.all([
+    const [years, subjects, items, timed, planDays, reviews, dailyActivities, dailyLogs, settings] = await Promise.all([
       listAcademicYears(),
       listAllSubjects(),
       listAllProgramItems(),
       listStudySessions().catch(() => []),
+      listFixedPlanDays().catch(() => []),
       listReviews().catch(() => []),
       listDailyActivities().catch(() => []),
       listDailyActivityLogs().catch(() => []),
@@ -713,7 +718,8 @@ export async function renderStatistics(root) {
       yearSubjectIds,
       subjects,
       items,
-      sessions,
+      // Con lo studio segnato solo nel Piano (from_plan): conta nelle ore, non nel numero di sessioni
+      sessions: withPlanTime(timed, planDays, subjects),
       reviews,
       dailyActivities,
       dailyLogs,
@@ -743,6 +749,8 @@ function draw(status, contextEl, periodsSlot, body, state) {
   const allCompletedSessions = state.sessions.filter((s) => s.status === 'completed')
 
   const totalMinutes = filteredSessions.reduce((sum, s) => sum + (s.duration_minutes || 0), 0)
+  const timed = filteredSessions.filter((s) => !s.from_plan)
+  const timedMinutes = timed.reduce((sum, s) => sum + (s.duration_minutes || 0), 0)
   const today = isoToday()
   const reviewsToday = state.reviews.filter((r) => r.status === 'pending' && r.due_date === today).length
 
@@ -765,7 +773,7 @@ function draw(status, contextEl, periodsSlot, body, state) {
     : '—'
 
   const periodLabel = PERIODS.find((p) => p.id === state.period)?.label || ''
-  status.textContent = `${periodLabel} · ${filteredSessions.length} sessioni · ${formatHours(totalMinutes)}`
+  status.textContent = `${periodLabel} · ${timed.length} sessioni · ${formatHours(totalMinutes)}`
   const ctxParts = []
   if (state.currentYear?.label) ctxParts.push(`Anno ${state.currentYear.label}`)
   if (state.currentSemester?.name) ctxParts.push(state.currentSemester.name)
@@ -869,7 +877,7 @@ function draw(status, contextEl, periodsSlot, body, state) {
       <div class="card st-kpi">
         <div class="st-kpi-head">
           <span class="muted">Ore di studio</span>
-          <span class="badge">${filteredSessions.length} sessioni</span>
+          <span class="badge">${timed.length} sessioni</span>
         </div>
         <strong>${formatHours(totalMinutes)}</strong>
         ${
@@ -881,7 +889,7 @@ function draw(status, contextEl, periodsSlot, body, state) {
         ${
           comparison
             ? `<small class="${comparison.up ? 'st-up' : 'muted'}" title="${esc(comparison.title)}">${esc(comparison.text)}</small>`
-            : `<small class="muted">${filteredSessions.length ? `In media ${formatHours(totalMinutes / filteredSessions.length)} a sessione` : 'Nessuna sessione nel periodo'}</small>`
+            : `<small class="muted">${timed.length ? `In media ${formatHours(Math.round(timedMinutes / timed.length))} a sessione` : 'Nessuna sessione nel periodo'}</small>`
         }
       </div>
 
@@ -963,7 +971,7 @@ function draw(status, contextEl, periodsSlot, body, state) {
                 .map((s) => {
                   const sItems = state.items.filter((i) => i.subject_id === s.id)
                   const progPct = subjectProgress(buildTree(sItems))
-                  const sSessions = allCompletedSessions.filter((x) => x.subject_id === s.id)
+                  const sSessions = allCompletedSessions.filter((x) => x.subject_id === s.id && !x.from_plan)
                   const sReviews = state.reviews.filter(
                     (r) => r.status === 'completed' && r.program_items?.subject_id === s.id
                   )
