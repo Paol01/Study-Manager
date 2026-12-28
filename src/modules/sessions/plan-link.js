@@ -8,11 +8,14 @@ import {
   listTimetablePlan,
 } from '../../services/database.js'
 import { todayISO } from '../../utils/daily.js'
+import { localDate } from '../../utils/dates.js'
 import { esc } from '../../utils/html.js'
-import { KINDS, planExams } from '../../utils/plan.js'
+import { KINDS, minutesLeft, planExams } from '../../utils/plan.js'
+import { openTopics, shareTime } from '../../utils/plan-done.js'
 import { buildSchedule } from '../../utils/timetable.js'
+import { isOffProgram, noteOptions, openLessonTopics } from '../plan/did.js'
 import { clock, isOnManyNotes, itemsMinutes, itemTitle } from '../plan/format.js'
-import { addRealMinutes, computeRest, openPlan, reorderToday, setItemDone } from '../plan/state.js'
+import { addRealMinutes, computeRest, dayRow, openPlan, recomputeToday, removeDone, reorderToday, saveDoneList, setItemDone } from '../plan/state.js'
 import { formatHours } from '../timetable/format.js'
 import { elapsedMs, stretchEnds } from './timer.js'
 
@@ -204,8 +207,73 @@ export function planSummaryHTML(active, plan) {
     </div>`
 }
 
+// Riepilogo: esercizi, quesiti e domande, che nel Programma non ci sono. Le voci seguite dal timer si
+// segnano già con la loro spunta.
+export function practiceHTML(active, plan) {
+  if (!plan || !active.subjectId) return ''
+  const followed = new Set((active.plan?.stretches || []).flatMap((s) => findItem(plan, s.id)?.note_ids || []))
+  const options = noteOptions(plan, (n) => n.subject_id === active.subjectId && isOffProgram(n) && !followed.has(n.id))
+  if (!options) return ''
+  return `
+    <div class="ses-checklist">
+      <label class="muted" for="ses-practice">Hai fatto anche esercizi, quesiti o domande?</label>
+      <select id="ses-practice" name="practice_note"><option value="">Nessuno</option>${options}</select>
+      <div class="ses-chips" id="ses-practice-topics"></div>
+    </div>`
+}
+
+// Parti della nota scelta, da spuntare. Una nota che non ne ha vale intera.
+export function bindPractice(root, plan) {
+  root.querySelector('#ses-practice')?.addEventListener('change', ({ target }) => {
+    const note = plan.notes.find((n) => n.id === target.value)
+    root.querySelector('#ses-practice-topics').innerHTML = (note ? openTopics(note) : [])
+      .map((t) => `<label class="ses-chip"><input type="checkbox" name="practice_topic" value="${esc(t.key)}" /><span>${esc(t.title)}</span></label>`)
+      .join('')
+  })
+}
+
+// Scrive nel Piano quello che si è fatto in una sessione, con il suo orario. Le voci seguite dal timer
+// (itemIds) si spuntano; argomenti e pratica diventano voci fatte legate alla sessione (session).
+// session: { id, subjectId, startedAt, endedAt, minutes }; statuses: id dell'argomento → stato scelto;
+// practice: { noteId, keys } o null.
+export async function recordSession(plan, active, { session, itemIds, statuses, practice }) {
+  const ticked = itemIds.map((id) => findItem(plan, id)).filter(Boolean)
+  const seen = new Set(ticked.flatMap((i) => (i.topics || []).map((t) => t.title)))
+  const topics = openLessonTopics(plan, session.subjectId).filter((t) => statuses[t.id] && !seen.has(t.title))
+  const note = practice && plan.notes.find((n) => n.id === practice.noteId)
+  if (note) {
+    const parts = openTopics(note).filter((t) => practice.keys.includes(t.key))
+    topics.push(...(parts.length ? parts : [{ key: null, minutes: minutesLeft(note) }]).map((t) => ({ ...t, note })))
+  }
+  // I minuti si dividono fra le voci spuntate e il resto, in proporzione a quelli previsti
+  const planned = itemsMinutes(ticked)
+  const others = topics.reduce((tot, t) => tot + t.minutes, 0)
+  const own = topics.length ? Math.round((session.minutes * planned) / (planned + others || 1)) : session.minutes
+  if (!topics.length || ticked.length) await markPlanItems(plan, active, itemIds, own)
+  if (!topics.length) return
+  const day = localDate(session.endedAt)
+  const at = (iso) => Math.round((new Date(iso) - new Date(`${day}T00:00:00`)) / 60000)
+  const end = Math.max(1, at(session.endedAt))
+  const start = Math.max(0, Math.min(at(session.startedAt), end - session.minutes))
+  const minutes = Math.max(1, Math.min(session.minutes - own, end - start))
+  // Il posto delle voci spuntate resta davanti: queste occupano la fine della sessione
+  const from = ticked.length ? Math.max(start, end - minutes) : start
+  const entries = shareTime(topics, minutes, { start: from, end })
+  await saveDoneList(plan, day, entries.map((e) => ({ ...e, statuses, session: session.id })))
+}
+
+// Voci del Piano scritte da una sessione: [{ day, id }]
+export const sessionEntries = (planDays, sessionId) =>
+  planDays.flatMap(({ day, items }) => (items || []).filter((i) => i.session === sessionId).map(({ id }) => ({ day, id })))
+
+// Toglie dal Piano le voci di una sessione che si sta eliminando: gli argomenti tornano com'erano
+export async function removeEntries(plan, entries) {
+  for (const { day, id } of entries) await removeDone(plan, day, id)
+  if (dayRow(plan, plan.today)) await recomputeToday(plan)
+}
+
 // Segna fatte le voci scelte nel riepilogo e ci scrive i minuti veri della sessione
-export async function markPlanItems(plan, active, itemIds, minutes) {
+async function markPlanItems(plan, active, itemIds, minutes) {
   if (!plan || active.plan?.day !== plan.today) return
   for (const id of itemIds) await setItemDone(plan, id, true)
   await addRealMinutes(plan, active.plan.stretches.map((s) => s.id), minutes)

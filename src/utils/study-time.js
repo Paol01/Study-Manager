@@ -12,8 +12,8 @@ const ROUNDING = 2
 
 const sessionDay = (s) => localDate(s.ended_at || s.started_at || s.created_at)
 
-// Una sessione sul suo giorno: { subjectId, start, end, left }, in minuti dalla mezzanotte
-// (left: minuti non ancora abbinati a una voce).
+// Una sessione sul suo giorno: { subjectId, topics, start, end, left }, in minuti dalla mezzanotte
+// (topics: i titoli degli argomenti scelti nel riepilogo; left: minuti non ancora abbinati a una voce).
 // Se i minuti scritti a mano non stanno fra inizio e fine, finiscono alla fine.
 function onDay(session, day) {
   const midnight = new Date(`${day}T00:00:00`).getTime()
@@ -21,8 +21,13 @@ function onDay(session, day) {
   const minutes = session.duration_minutes || 0
   const end = at(session.ended_at || session.started_at || session.created_at)
   const start = Math.min(session.started_at ? at(session.started_at) : end, end - minutes)
-  return { subjectId: session.subject_id, start, end, left: minutes }
+  const topics = new Set((session.session_items || []).map((si) => si.program_items?.title).filter(Boolean))
+  return { subjectId: session.subject_id, topics, start, end, left: minutes }
 }
+
+// Una voce senza orario può essere stata studiata in quella sessione? Se la sessione dice quali argomenti ha
+// trattato, solo quando ne hanno uno in comune: altrimenti sono ore diverse. Con i minuti veri del timer (real) sì.
+const canCover = (timer, item) => item.real || !timer.topics.size || (item.topics || []).some((t) => timer.topics.has(t.title))
 
 // Minuti delle voci fatte di un giorno che il timer non ha contato: [{ item, minutes }].
 // sessions: le sessioni svolte quel giorno.
@@ -49,11 +54,12 @@ export function offTimer({ day, items, extras }, sessions) {
     add(item, rest)
   }
   // Delle altre si sa la durata ma non quando: prima usano il tempo del timer sulla stessa materia
-  // rimasto libero, poi quello delle sessioni senza materia
-  for (const item of done.filter((i) => !placed.includes(i))) {
+  // rimasto libero, poi quello delle sessioni senza materia. Per prime quelle che hanno seguito il timer
+  const others = done.filter((i) => !placed.includes(i)).sort((a, b) => Boolean(b.real) - Boolean(a.real))
+  for (const item of others) {
     let rest = itemMinutes(item)
     for (const subjectId of [item.subject_id, null]) {
-      for (const t of timers.filter((x) => (x.subjectId ?? null) === subjectId)) {
+      for (const t of timers.filter((x) => (x.subjectId ?? null) === subjectId && canCover(x, item))) {
         const part = Math.min(rest, t.left)
         t.left -= part
         rest -= part

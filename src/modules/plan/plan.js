@@ -30,6 +30,7 @@ import {
   sectionProgress,
   topicsOf,
 } from '../../utils/plan.js'
+import { isStarted } from '../../utils/plan-done.js'
 import { buildSchedule, mondayOf, mondaysUntil } from '../../utils/timetable.js'
 import { bindOutcomes, outcomeHTML, pendingOutcomes } from '../exams/outcome.js'
 import { formatHours, formatWeekRange } from '../timetable/format.js'
@@ -262,7 +263,7 @@ function topicsText(state, items) {
     const { title, again } = t
     const topic = topicsOf(notes[0]).find((s) => s.title === title)
     const link = noteLink(notes[0], title, topic?.anchor ?? title)
-    return { id: topic?.id, html: link + (again ? ' (continua)' : '') + (t.review && !review ? ' (ripasso)' : '') }
+    return { id: topic?.id, html: link + (again ? ' (continua)' : '') + (isStarted(t) ? ' (in corso)' : '') + (t.review && !review ? ' (ripasso)' : '') }
   })
   const head = review && links.length ? 'Ripasso veloce: ' : ''
   // La teoria mostra la lezione di ogni argomento, le altre voci quelle del loro capitolo

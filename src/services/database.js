@@ -203,7 +203,7 @@ export async function listSessionTimes(from) {
   return check(
     await supabase
       .from('study_sessions')
-      .select('subject_id,status,started_at,ended_at,created_at,duration_minutes')
+      .select('subject_id,status,started_at,ended_at,created_at,duration_minutes,session_items(program_items(title))')
       .eq('status', 'completed')
       .gte('started_at', `${from}T00:00:00`)
   )
@@ -229,15 +229,10 @@ export async function updateStudySession(id, patch, itemIds = null) {
   return updated
 }
 
-// Ogni voce può essere l'id dell'argomento oppure { id, rating } con il voto dato in sessione
 export async function setSessionItems(sessionId, itemIds) {
   check(await supabase.from('session_items').delete().eq('session_id', sessionId))
   if (!itemIds.length) return
-  const rows = itemIds.map((entry) =>
-    typeof entry === 'string'
-      ? { session_id: sessionId, program_item_id: entry }
-      : { session_id: sessionId, program_item_id: entry.id, rating: entry.rating ?? null }
-  )
+  const rows = itemIds.map((id) => ({ session_id: sessionId, program_item_id: id }))
   check(await supabase.from('session_items').insert(rows))
 }
 
