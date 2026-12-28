@@ -1,4 +1,4 @@
-import{Hn as e,Jn as t,bt as n,nt as r,pn as i,rt as a,ut as o,vn as s,wn as c}from"./index-DjBhWBII.js";import{n as l}from"./scene-CnOH7x2a.js";import{n as u}from"./obsidian-CnmXyIRf.js";import{a as d,i as f,n as p,r as m,t as h}from"./format-Cjjww9m9.js";import{n as g,t as _}from"./review-Con5V6KF.js";import{i as v,x as y}from"./state-CMdHyYr0.js";import{n as b}from"./plan-link-BegtdDzQ.js";import{t as x}from"./format-DgSRRK-8.js";var S=5,C=8,w=(e,t)=>new Date(e+`T12:00:00`).toLocaleDateString(`it-IT`,t),T=e=>w(e,{weekday:`long`,day:`numeric`,month:`long`}),E=e=>w(e,{day:`numeric`,month:`short`}),D=e=>[`ripasso`,`mescolate`,`rifai`].includes(e.type),O=e=>e?`${e} ${e===1?`argomento`:`argomenti`}`:`ancora nessuno`;async function k(e){e.innerHTML=`
+import{Hn as e,Jn as t,bt as n,nt as r,pn as i,rt as a,ut as o,vn as s,wn as c}from"./index-BKv-m7LS.js";import{n as l}from"./scene-CnOH7x2a.js";import{n as u}from"./obsidian-CnmXyIRf.js";import{a as d,i as f,n as p,o as m,r as h}from"./format-CEDqpptE.js";import{n as g,t as _}from"./review-CQdgu3hO.js";import{i as v,x as y}from"./state-DbAJ7jnq.js";import{n as b}from"./plan-link-jpJYfsrM.js";import{t as x}from"./format-DC3oDXi8.js";var S=5,C=8,w=(e,t)=>new Date(e+`T12:00:00`).toLocaleDateString(`it-IT`,t),T=e=>w(e,{weekday:`long`,day:`numeric`,month:`long`}),E=e=>w(e,{day:`numeric`,month:`short`}),D=e=>[`ripasso`,`mescolate`,`rifai`].includes(e.type),O=e=>e?`${e} ${e===1?`argomento`:`argomenti`}`:`ancora nessuno`;async function k(e){e.innerHTML=`
     <main class="pl-page rev-page">
       <div class="bento-grid">
         <section class="card bento-hero">
@@ -22,24 +22,24 @@ import{Hn as e,Jn as t,bt as n,nt as r,pn as i,rt as a,ut as o,vn as s,wn as c}f
         ${i?R(i):``}
         ${z(r.history)}
       </aside>
-    </div>`,i&&B(e,n,r)}function M(e){let t=e.filter(e=>!e.done);return t.length?`Oggi ${x(f(t))} di ripasso.`:e.length?`Per oggi hai ripassato tutto.`:`Oggi niente da ripassare.`}var N=(e,t)=>e.subjects.get(t)||{name:`Materia`,color:`#888`},P=(e,n)=>`--subj:${t(N(e,n).color||`#888`)}`;function F(e,t){return`
+    </div>`,i&&B(e,n,r)}function M(e){let t=e.filter(e=>!e.done);return t.length?`Oggi ${x(d(t))} di ripasso.`:e.length?`Per oggi hai ripassato tutto.`:`Oggi niente da ripassare.`}var N=(e,t)=>e.subjects.get(t)||{name:`Materia`,color:`#888`},P=(e,n)=>`--subj:${t(N(e,n).color||`#888`)}`;function F(e,t){return`
     <section class="card pl-day">
-      <div class="pl-day-head"><h2>Oggi</h2>${t.length?`<span class="muted">${x(f(t))}</span>`:``}</div>
+      <div class="pl-day-head"><h2>Oggi</h2>${t.length?`<span class="muted">${x(d(t))}</span>`:``}</div>
       ${t.length?`<ul class="pl-acts">${t.map(t=>I(e,t)).join(``)}</ul>`:`<p class="muted">Ogni argomento finito nel Piano arriva qui subito con le sue flashcard, poi dopo 2, 7 e 18 giorni.</p>`}
     </section>`}function I(e,n){return`
     <li class="pl-act${n.done?` is-done`:``}" style="${P(e,n.subject_id)}">
-      <h3>${t(p(n)?d(n):m(e.notes,n))}</h3>
-      <p class="pl-meta">${t(N(e,n.subject_id).name)} · ${p(n)?``:`${d(n)} · `}${x(f([n]))}</p>
+      <h3>${t(h(n)?m(n):f(e.notes,n))}</h3>
+      <p class="pl-meta">${t(N(e,n.subject_id).name)} · ${h(n)?``:`${m(n)} · `}${x(d([n]))}</p>
       <ul class="pl-rows">
         <li class="pl-row${n.done?` is-done`:``}">
-          <label class="pl-time"><input type="checkbox" data-done="${n.id}" ${n.done?`checked`:``} aria-label="Fatto dalle ${h(n.start)} alle ${h(n.end)}" />${h(n.start)}–${h(n.end)}</label>
+          <label class="pl-time"><input type="checkbox" data-done="${n.id}" ${n.done?`checked`:``} aria-label="Fatto dalle ${p(n.start)} alle ${p(n.end)}" />${p(n.start)}–${p(n.end)}</label>
           <div class="pl-topics">${g(e,n)}</div>
         </li>
       </ul>
     </li>`}function L(n){let r=n.rest.days.map(({day:e,items:t})=>({day:e,items:t.filter(e=>e.type===`rifai`||e.type===`ripasso`&&!e.fresh)})).filter(e=>e.items.length);if(!r.length)return``;let i=({day:r,items:i})=>`
     <li>
       <h3>${r===e(n.today,1)?`Domani`:T(r)}</h3>
-      ${i.map(e=>{let r=e.note_ids.map(e=>n.notes.find(t=>t.id===e)?.title).filter(Boolean);return`<p style="${P(n,e.subject_id)}"><strong>${t(N(n,e.subject_id).name)}</strong> <span class="muted">${e.type===`rifai`?`Esercizi da rifare · `:``}${x(f([e]))}</span><br />${t(r.join(` · `))}</p>`}).join(``)}
+      ${i.map(e=>{let r=e.note_ids.map(e=>n.notes.find(t=>t.id===e)?.title).filter(Boolean);return`<p style="${P(n,e.subject_id)}"><strong>${t(N(n,e.subject_id).name)}</strong> <span class="muted">${e.type===`rifai`?`Esercizi da rifare · `:``}${x(d([e]))}</span><br />${t(r.join(` · `))}</p>`}).join(``)}
     </li>`,a=r.slice(S);return`
     <section class="card">
       <div class="pl-day-head"><h2>Prossimi giorni</h2></div>
