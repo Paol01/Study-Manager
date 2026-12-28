@@ -191,11 +191,13 @@ export function sectionSpans(sections, minutes) {
 export const isReview = (section) => section.missing > 0 && section.missing <= MISSING[2]
 
 // Sotto-argomenti che cadono fra due momenti dello studio di una nota: [{ title, again, review }].
-// again segna quelli cominciati nella voce precedente, review quelli solo da ripassare. Una parte minima non conta.
+// again segna quelli cominciati nella voce precedente, review quelli solo da ripassare. Una parte minima non conta,
+// e quello a cui mancano meno di ROUNDING minuti è già finito, come in sectionProgress().
 function topicsBetween(spans, from, to) {
   const enough = (s) => Math.min(5, (s.end - s.start) / 2)
   const overlap = (s) => Math.min(s.end, to) - Math.max(s.start, from)
-  let found = spans.filter((s) => overlap(s) >= enough(s))
+  const isOver = (s) => s.start < from && s.end - from < ROUNDING
+  let found = spans.filter((s) => overlap(s) >= enough(s) && !isOver(s))
   if (!found.length && spans.length) found = [[...spans].sort((a, b) => overlap(b) - overlap(a))[0]]
   return found.map((s) => ({
     title: s.section.title,
@@ -246,7 +248,8 @@ export function withParts(note, sections, parts, finishedOn) {
   return {
     // Le spunte sugli argomenti del Programma stanno a parte: sections segue la nota nel vault
     [note.program ? 'topics' : 'sections']: sections,
-    minutes_done: complete ? total : Math.min(Math.round(studied), Math.max(0, total - MIN_PIECE)),
+    // Quello che manca può essere poco: togliere altri minuti farebbe tornare da fare gli ultimi argomenti studiati
+    minutes_done: complete ? total : Math.min(Math.floor(studied + 0.01), Math.max(0, total - ROUNDING)),
     finished_on: complete ? finishedOn : null,
     ...(complete && note.finished_on ? {} : NO_REVIEWS),
   }
