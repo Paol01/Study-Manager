@@ -74,16 +74,14 @@ const SHARE_FULL = 0.9
 // Un'ora e mezza di studio è seguita da un quarto d'ora di pausa
 const WORK_PART = 90 / 105
 
-// days: i piani dei giorni passati; plannedOn(iso) i minuti di studio dell'Orario; sessions: Map
-// giorno → minuti cronometrati. Un giorno senza niente di segnato non si conta: può essere stato
+// days: i piani dei giorni passati; plannedOn(iso) i minuti di studio dell'Orario; studied: Map
+// giorno → minuti studiati, fra timer e Piano (studyMinutes()). Un giorno senza niente di segnato non si conta: può essere stato
 // studiato senza sito. Restituisce null finché non si sa, altrimenti { share, real, planned, days }
 // con le medie al giorno.
-export function realHours(days, plannedOn, sessions) {
-  const used = days.flatMap(({ day, items, extras }) => {
+export function realHours(days, plannedOn, studied) {
+  const used = days.flatMap(({ day }) => {
     const planned = plannedOn(day) * WORK_PART
-    const done = [...(items || []), ...(extras || [])].filter((i) => i.done)
-    const ticked = done.reduce((tot, i) => tot + (i.real || i.studied || i.end - i.start), 0)
-    const real = Math.max(ticked, sessions.get(day) || 0)
+    const real = studied.get(day) || 0
     return planned && real ? [{ planned, real: Math.min(real, planned) }] : []
   })
   if (used.length < MIN_DAYS) return null

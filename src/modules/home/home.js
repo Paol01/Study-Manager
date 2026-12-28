@@ -5,6 +5,7 @@ import {
   listAllSubjects,
   listAllProgramItems,
   listExams,
+  listFixedPlanDays,
   listStudySessions,
   listTasks,
   updateTask,
@@ -29,6 +30,7 @@ import { buildTree, subjectProgress } from '../../utils/calculations.js'
 import { MESI, toISO, localDate } from '../../utils/dates.js'
 import { esc } from '../../utils/html.js'
 import { sceneData } from '../../utils/scene.js'
+import { withPlanTime } from '../../utils/study-time.js'
 import {
   ANN_KINDS,
   createAnnotationDraft,
@@ -38,6 +40,7 @@ import {
 } from '../../utils/annotations.js'
 import { renderCalendar } from '../calendar/calendar.js'
 import { renderPlanCard } from '../plan/home-card.js'
+import { formatHours } from '../timetable/format.js'
 import { parsePeriod } from '../calendar/periods.js'
 import { applyTheme, getSavedTheme } from '../../utils/theme.js'
 import { askConfirm, showAlert } from '../../utils/confirm.js'
@@ -64,12 +67,6 @@ function formatDateShort(iso) {
 
 function fromMinutes(total) {
   return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`
-}
-
-function formatHours(mins) {
-  if (!mins) return '0 h'
-  const h = mins / 60
-  return h >= 10 ? `${Math.round(h)} h` : `${h.toFixed(1).replace(/\.0$/, '')} h`
 }
 
 export async function renderHome(root, session) {
@@ -140,6 +137,7 @@ export async function renderHome(root, session) {
     items: [],
     exams: [],
     sessions: [],
+    planDays: [],
     tasks: [],
     reviews: [],
     annotations: [],
@@ -159,7 +157,16 @@ export async function renderHome(root, session) {
 function drawPlan(root, state) {
   state.planQueue = (state.planQueue || Promise.resolve()).then(() => {
     const el = root.querySelector('#home-plan')
-    return el && renderPlanCard(el, state)
+    return (
+      el &&
+      renderPlanCard(el, state, (row) => {
+        // Una spunta cambia anche i minuti studiati in cima alla pagina
+        const timed = state.sessions.filter((s) => !s.from_plan)
+        state.planDays = [...state.planDays.filter((d) => d.day !== row.day), row]
+        state.sessions = withPlanTime(timed, state.planDays, state.subjects)
+        renderStatsBar(root, state)
+      })
+    )
   })
   return state.planQueue
 }
@@ -177,6 +184,7 @@ async function loadAll(root, state) {
     items,
     exams,
     sessions,
+    planDays,
     tasks,
     reviews,
     annotations,
@@ -193,6 +201,7 @@ async function loadAll(root, state) {
     soft(listAllProgramItems(), []),
     soft(listExams(), []),
     soft(listStudySessions(), []),
+    soft(listFixedPlanDays(), []),
     soft(listTasks(), []),
     soft(listReviews(), []),
     soft(listAnnotations(), []),
@@ -217,7 +226,8 @@ async function loadAll(root, state) {
   state.subjects = subjects
   state.items = items
   state.exams = exams
-  state.sessions = sessions
+  state.sessions = withPlanTime(sessions, planDays, subjects)
+  state.planDays = planDays
   state.tasks = tasks
   state.reviews = reviews
   state.annotations = annotations
@@ -434,7 +444,7 @@ function renderStatsBar(root, state) {
     <span><strong>${avgProg}%</strong> programma</span>
     <span><strong>${doneTasks}/${relevantTasks.length}</strong> cose da fare</span>
     <span><strong>${reviewsToday}</strong> ${reviewsToday === 1 ? 'argomento' : 'argomenti'} da ripassare</span>
-    <span><strong>${completedSessions.length}</strong> sessioni</span>
+    <span><strong>${completedSessions.filter((s) => !s.from_plan).length}</strong> sessioni</span>
   `
 }
 
@@ -912,7 +922,7 @@ function renderDayDetail(root, state) {
       ${
         meta.completedSessions.length
           ? `<div class="day-block">
-        <h4>Sessioni effettivamente svolte</h4>
+        <h4>Studio svolto</h4>
         <ul class="day-list">
                 ${meta.completedSessions
                   .map(

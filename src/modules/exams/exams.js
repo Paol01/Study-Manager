@@ -1,6 +1,7 @@
 import {
   listAllSubjects,
   listAllProgramItems,
+  listFixedPlanDays,
   listStudySessions,
   listReviews,
   listAnnotations,
@@ -25,6 +26,8 @@ import {
   subjectSituation,
   weightedAverage,
 } from '../../utils/exams.js'
+import { withPlanTime } from '../../utils/study-time.js'
+import { formatHours } from '../timetable/format.js'
 import { esc } from '../../utils/html.js'
 import { sceneData } from '../../utils/scene.js'
 import { askConfirm } from '../../utils/confirm.js'
@@ -69,10 +72,6 @@ function formatNumber(n, digits = 1) {
   return n.toLocaleString('it-IT', { maximumFractionDigits: digits })
 }
 
-function formatHours(mins) {
-  return `${formatNumber(mins / 60, mins >= 600 ? 0 : 1)} h`
-}
-
 function formatPace(perDay) {
   const weekly = formatNumber(perDay * 7)
   return weekly === '1' ? '1 argomento a settimana' : `${weekly} argomenti a settimana`
@@ -115,14 +114,16 @@ export async function renderExams(root) {
 }
 
 async function reload(state) {
-  const [subjects, exams, items, sessions, reviews, annotations] = await Promise.all([
+  const [subjects, exams, items, timed, planDays, reviews, annotations] = await Promise.all([
     listAllSubjects(),
     listExams(),
     listAllProgramItems(),
     listStudySessions().catch(() => []),
+    listFixedPlanDays().catch(() => []),
     listReviews().catch(() => []),
     listAnnotations().catch(() => []),
   ])
+  const sessions = withPlanTime(timed, planDays, subjects)
   Object.assign(state, { subjects, exams, items, sessions, reviews, annotations })
 }
 

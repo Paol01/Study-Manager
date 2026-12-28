@@ -39,7 +39,7 @@ import { bindMoves, movedHTML, moveHTML } from './move.js'
 import { byPlaceHTML, placesHTML } from './program-links.js'
 import { bindRatings, reviewHTML } from './review.js'
 import { bindResults, resultsHTML, resultsLine, resultText } from './results.js'
-import { computeRest, nowMinutes, openPlan, recomputeToday, reloadNotes, saveNote, tickItem } from './state.js'
+import { computeRest, nowMinutes, openPlan, recomputeToday, reloadNotes, saveNote, studiedOn, tickItem } from './state.js'
 
 const TABS = [
   ['today', 'Oggi'],
@@ -324,6 +324,7 @@ function activityHTML(state, items, day, checkable) {
 
 function dayHTML(state, items, day, { title, checkable = false, note = '', foot = '', extra = '' }) {
   const done = itemsMinutes(items.filter((i) => i.done))
+  const studied = checkable ? studiedOn(state, day) : 0
   const total = formatHours(itemsMinutes(items))
   return `
     <section class="card pl-day">
@@ -331,6 +332,7 @@ function dayHTML(state, items, day, { title, checkable = false, note = '', foot 
         <h2>${title}</h2>
         ${items.length ? `<span class="muted">${checkable ? `${formatHours(done)} fatte su ${total}` : total}</span>` : ''}
       </div>
+      ${checkable && Math.abs(studied - done) >= 5 ? `<p class="muted">In tutto oggi hai studiato ${formatHours(studied)}, fra Piano e timer.</p>` : ''}
       ${note}
       ${items.length ? `<ul class="pl-acts">${activities(items).map((a) => activityHTML(state, a, day, checkable)).join('')}</ul>` : ''}
       ${foot}

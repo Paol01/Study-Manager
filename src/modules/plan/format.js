@@ -1,4 +1,5 @@
 import { KINDS } from '../../utils/plan.js'
+import { itemMinutes } from '../../utils/study-time.js'
 
 export const clock = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
 
@@ -9,8 +10,7 @@ export const isOnManyNotes = (item) => ON_MANY_NOTES.has(item.type)
 // Come si chiama una voce: le carte subito dopo lo studio (fresh) non sono ancora un ripasso
 export const kindOf = (item) => (item.fresh ? 'Flashcard' : KINDS[item.type])
 
-// Una voce scritta a mano con delle pause dura meno del suo orario: studied sono i minuti studiati
-export const itemsMinutes = (items) => items.reduce((tot, i) => tot + (i.studied || i.end - i.start), 0)
+export const itemsMinutes = (items) => items.reduce((tot, i) => tot + itemMinutes(i), 0)
 
 // Titolo di una voce del piano, senza link
 export function itemTitle(notes, item) {
