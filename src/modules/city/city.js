@@ -2,19 +2,45 @@
 // groups: [{ name, sub, color, cols, x, blocks: [{ name, sub, h, part, now, color, seg, tag }] }]
 //   h = altezza; part = quanto è acceso (0-1); now = palazzo bianco; seg = piani di colori diversi
 //   [{ color, h }]; tag = scritta alla base; x = posizione, per chi non vuole la disposizione automatica
-// options: { hub: antenne con il nome del gruppo, yaw, pitch, region: (w, h) => [x, y, w, h] }
+// options: { hub: antenne con il nome del gruppo, avenue: un gruppo per strada, tags, yaw, pitch,
+//   region: (w, h) => [x, y, w, h], la zona della scena da riempire }
+// Restituisce { set(groups) } per aggiornare i palazzi quando i dati cambiano.
 const STEP = 1.62
+const HALF = 0.56 // mezzo lato di un palazzo
+const MAX_SCALE = 58 // pixel per unità: con pochi palazzi la città non diventa enorme
 const FLOOR = 0.5
 const WHITE = [255, 255, 255]
 const FONT = '"Chakra Petch", system-ui, sans-serif'
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
 const mix = (a, b, t) => [0, 1, 2].map((i) => a[i] + (b[i] - a[i]) * t)
 const css = (c, a = 1) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`
+// I colori delle materie sono scelti per sfondi neutri: sul blu notte servono più accesi, con la stessa tinta
+function neon([r, g, b]) {
+  const max = Math.max(r, g, b)
+  const min = Math.min(r, g, b)
+  if (max - min < 12) return [r, g, b].map((v) => Math.max(v, 170))
+  const full = [r, g, b].map((v) => ((v - min) / (max - min)) * 255)
+  // Rossi e viola sono scuri anche se pieni: si schiariscono di più di gialli e azzurri
+  const light = (full[0] * 0.3 + full[1] * 0.59 + full[2] * 0.11) / 255
+  return mix(full, WHITE, clamp(0.46 - light * 0.4, 0.12, 0.42))
+}
 const ease = (dt, speed) => 1 - Math.exp(-dt * speed)
 
-function place(groups, wide) {
+function place(groups, wide, avenue) {
   if (groups.some((g) => g.x != null)) {
     return groups.map((g) => ({ ...g, X: g.x, Y: 0 }))
+  }
+  if (avenue) {
+    // Una strada per gruppo, una davanti all'altra; dove lo spazio è stretto la strada va a capo
+    let y = 0
+    const list = groups.map((g) => {
+      const cols = wide ? g.blocks.length : Math.ceil(Math.sqrt(g.blocks.length * 2.4))
+      const depth = Math.ceil(g.blocks.length / cols) * STEP
+      const Y = y + depth / 2
+      y += depth + 1.5
+      return { ...g, cols, X: 0, Y }
+    })
+    return list.map((g) => ({ ...g, Y: g.Y - (y - 1.5) / 2 }))
   }
   // Quartieri in fila se c'è spazio, altrimenti su una griglia quasi quadrata: vale per qualunque numero di materie
   const perRow = wide && groups.length < 5 ? groups.length : Math.ceil(Math.sqrt(groups.length))
@@ -46,43 +72,45 @@ export function mountCity(canvas, groups, options = {}) {
   const bg = rgb(style.getPropertyValue('--bg').trim())
   const gridColor = rgb(style.getPropertyValue('--city-grid').trim() || '#7a86ff')
 
-  let half = 0.56 // mezzo lato di un palazzo
-  const blocks = []
-  const hubs = []
   const zone = () => (options.region ? options.region(canvas.clientWidth, canvas.clientHeight) : [0, 0, canvas.clientWidth, canvas.clientHeight])
   const [, , zoneW, zoneH] = zone()
-  const wide = options.spread || zoneW > zoneH * 1.7
-  for (const g of place(groups, wide)) {
-    const cols = g.cols || 1
-    const rows = Math.ceil(g.blocks.length / cols)
-    const color = rgb(g.color)
-    const hub = { g, color, X: g.X, Y: g.Y, Z: Math.max(4.6, ...g.blocks.map((b) => b.h + 2.4)) + (options.hubUp || 0) }
-    if (options.hub) hubs.push(hub)
-    g.blocks.forEach((b, i) =>
-      blocks.push({
-        ...b,
-        hub,
-        i,
-        rgb: b.now ? WHITE : b.color ? rgb(b.color) : color,
-        seg: b.seg?.map((s) => ({ ...s, rgb: rgb(s.color) })),
-        X: g.X + ((i % cols) - (cols - 1) / 2) * STEP,
-        Y: g.Y + (Math.floor(i / cols) - (rows - 1) / 2) * STEP,
-        z: 0,
-        glow: 0,
+  const wide = zoneW > zoneH * 1.7
+  let blocks = []
+  let hubs = []
+  let reach = 4
+  let dist = 20
+  const build = (groups) => {
+    const before = new Map(blocks.map((b) => [b.id, b]))
+    blocks = []
+    hubs = []
+    place(groups, wide, options.avenue).forEach((g, n) => {
+      const cols = g.cols || 1
+      const rows = Math.ceil(g.blocks.length / cols)
+      const color = neon(rgb(g.color))
+      const hub = { g, color, X: g.X, Y: g.Y, Z: Math.max(4.6, ...g.blocks.map((b) => b.h + 2.4)) + (options.hubUp || 0) }
+      if (options.hub) hubs.push(hub)
+      g.blocks.forEach((b, i) => {
+        // Dopo una modifica i palazzi rimasti crescono da dov'erano, senza ricominciare da terra
+        const id = `${n}-${i}`
+        const old = before.get(id)
+        blocks.push({
+          ...b,
+          id,
+          hub,
+          i,
+          rgb: b.now ? WHITE : b.color ? neon(rgb(b.color)) : color,
+          seg: b.seg?.map((s) => ({ ...s, rgb: neon(rgb(s.color)) })),
+          X: g.X + ((i % cols) - (cols - 1) / 2) * STEP,
+          Y: g.Y + (Math.floor(i / cols) - (rows - 1) / 2) * STEP,
+          z: old?.z || 0,
+          glow: old?.glow || 0,
+        })
       })
-    )
+    })
+    reach = Math.max(4, ...blocks.map((b) => Math.hypot(b.X, b.Y)))
+    dist = reach * 2.6 + 10
   }
-  // Skyline: i palazzi si allargano fino a occupare tutta la larghezza
-  if (options.spread) {
-    const side = Math.max(...blocks.map((b) => Math.abs(b.X))) + 1.2
-    const tall = Math.max(...blocks.map((b) => b.h)) + (options.hub ? 4 : 1)
-    const k = clamp((zoneW / zoneH) * (tall / (side * 2)) * 0.95, 1, 2.4)
-    for (const b of blocks) b.X = b.hub.X * k + (b.X - b.hub.X) * (options.hub ? 1 : k)
-    for (const h of hubs) h.X *= k
-    if (!options.hub) half *= Math.min(k, 1.6)
-  }
-  const reach = Math.max(4, ...blocks.map((b) => Math.hypot(b.X, b.Y)))
-  const dist = reach * 2.6 + 10
+  build(groups)
   const cam = { yaw: options.yaw ?? (wide ? 0.42 : 0.78), pitch: options.pitch ?? 0.56, dx: 0 }
   const mouse = { x: 0, y: 0, on: false, drag: null, moved: 0, last: -9 }
   let turn = cam.yaw
@@ -133,16 +161,16 @@ export function mountCity(canvas, groups, options = {}) {
     }
     for (const b of blocks) {
       for (const [a, c] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
-        add(project(b.X + a * half * 1.25, b.Y + c * half * 1.25, 0))
-        add(project(b.X + a * half * 1.25, b.Y + c * half * 1.25, b.h))
+        add(project(b.X + a * HALF * 1.25, b.Y + c * HALF * 1.25, 0))
+        add(project(b.X + a * HALF * 1.25, b.Y + c * HALF * 1.25, b.h))
       }
     }
     for (const h of hubs) add(project(h.X, h.Y, h.Z))
     const [rx, ry, rw, rh] = zone()
     const top = hubs.length ? 66 : 16
     narrow = rw / Math.max(1, hubs.length) < 250
-    const bottom = options.tags ? 26 : options.spread ? 2 : 12
-    F = Math.min((rw - (hubs.length ? (narrow ? 90 : 170) : 48)) / (x1 - x0), (rh - top - bottom) / (y1 - y0))
+    const bottom = options.tags ? 26 : 12
+    F = Math.min((rw - (hubs.length ? (narrow ? 90 : 170) : 48)) / (x1 - x0), (rh - top - bottom) / (y1 - y0), MAX_SCALE * dist)
     cx = rx + rw / 2 - ((x0 + x1) / 2) * F
     cy = ry + top + (rh - top - bottom) / 2 - ((y0 + y1) / 2) * F
   }
@@ -237,7 +265,7 @@ export function mountCity(canvas, groups, options = {}) {
 
   // Un tratto di palazzo fra due altezze; restituisce true se il puntatore ci sta sopra
   const drawBox = (b, z0, z1, color, lit, q, roof) => {
-    const c = [[-half, -half], [half, -half], [half, half], [-half, half]].map((v) => [b.X + v[0], b.Y + v[1]])
+    const c = [[-HALF, -HALF], [HALF, -HALF], [HALF, HALF], [-HALF, HALF]].map((v) => [b.X + v[0], b.Y + v[1]])
     const lo = c.map((v) => project(v[0], v[1], z0))
     const up = c.map((v) => project(v[0], v[1], z1))
     let hit = false
@@ -333,22 +361,15 @@ export function mountCity(canvas, groups, options = {}) {
   }
 
   const draw = (dt) => {
-    // Con la città sullo sfondo, scorrere la pagina la fa girare piano
-    const yaw = turn + (options.scroll ? scrollY * 0.0007 : 0)
-    if (options.scroll) canvas.style.opacity = clamp(1.15 - (scrollY / H) * 1.6, 0.3, 1)
-    look(yaw, cam.pitch)
+    look(turn, cam.pitch)
     fit()
     cam.dx += ((mouse.on && !mouse.drag ? mouse.x / W - 0.5 : 0) - cam.dx) * ease(dt, 4)
-    look(yaw - cam.dx * 0.22, cam.pitch)
+    look(turn - cam.dx * 0.22, cam.pitch)
     ground = mouse.on ? onGround(mouse.x, mouse.y) : null
     if (ground && Math.hypot(...ground) > reach + 4) ground = null
     while (waves.length && T - waves[0].t > 4) waves.shift()
     ctx.clearRect(0, 0, W, H)
-    if (options.grid !== false) drawGrid()
-    if (options.spread) {
-      const y = project(0, options.hub ? Math.max(...blocks.map((b) => b.Y)) + 0.6 : half + 0.1, 0)[1]
-      line([0, y], [W, y], css(gridColor, 0.8), 2)
-    }
+    drawGrid()
     for (const h of hubs) h.p = project(h.X, h.Y, h.Z)
     let hit = null
     for (const b of blocks) b.d = project(b.X, b.Y, 0)[2]
@@ -372,7 +393,7 @@ export function mountCity(canvas, groups, options = {}) {
     if (options.tags) {
       for (const b of blocks) {
         if (!b.tag) continue
-        const p = project(b.X + (cs > 0 ? 0.2 : -0.2), b.Y + half + 0.55, 0)
+        const p = project(b.X + (cs > 0 ? 0.2 : -0.2), b.Y + HALF + 0.55, 0)
         text(b.tag, p[0], p[1] + 12, W < 620 ? 12 : 13, b.now || b.today ? 700 : 500, b.now || b.today ? '#fff' : css(mix(gridColor, WHITE, 0.55)))
       }
     }
@@ -450,6 +471,7 @@ export function mountCity(canvas, groups, options = {}) {
   canvas.addEventListener('pointercancel', leave)
   canvas.addEventListener('pointerleave', leave)
   const seen = new IntersectionObserver(([e]) => {
+    if (!canvas.isConnected) return stop()
     visible = e.isIntersecting
     if (visible) wake()
   })
@@ -464,5 +486,12 @@ export function mountCity(canvas, groups, options = {}) {
   seen.observe(canvas)
   sized.observe(canvas)
   document.fonts?.ready.then(wake)
-  return stop
+  return {
+    set(next) {
+      hover = null
+      build(next)
+      draw(0)
+      wake()
+    },
+  }
 }

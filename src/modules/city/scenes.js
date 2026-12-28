@@ -1,270 +1,257 @@
 import { mountCity } from './city.js'
-import * as db from '../../services/database.js'
-import { buildTree, flattenTree, leafPct, nodeProgress } from '../../utils/calculations.js'
-import { shiftISO, todayISO } from '../../utils/daily.js'
+import { flattenTree, buildTree, leafPct, nodeProgress, subjectProgress } from '../../utils/calculations.js'
+import { daysBetween, shiftISO, todayISO } from '../../utils/daily.js'
 import { localDate } from '../../utils/dates.js'
-import { buildSchedule } from '../../utils/timetable.js'
+import { nextExamBySubject } from '../../utils/exams.js'
+import { onSceneData } from '../../utils/scene.js'
+import { isHoliday } from '../../utils/timetable.js'
+import { clock, isOnManyNotes, itemTitle, kindOf } from '../plan/format.js'
+import { formatHours } from '../timetable/format.js'
 
-// Cosa rappresentano i palazzi in ogni pagina. Le pagine senza una voce qui restano senza scena.
-const ACCENT = () => getComputedStyle(document.documentElement).getPropertyValue('--home-accent').trim()
-const STATE = { not_started: 'da fare', in_progress: 'in corso', studied: 'studiato', to_consolidate: 'da consolidare', mastered: 'padroneggiato' }
+// Cosa rappresentano i palazzi in ogni pagina dello stile «Città». Ogni funzione riceve i dati che la
+// pagina ha già caricato (utils/scene.js) e non legge niente dal database. Le pagine senza una voce qui
+// restano senza scena.
 const DAYS = ['lun', 'mar', 'mer', 'gio', 'ven', 'sab', 'dom']
-const hours = (min) => `${Math.floor(min / 60) ? `${Math.floor(min / 60)} h ` : ''}${min % 60 ? `${min % 60} min` : ''}`.trim() || '0 h'
+const MAX_BLOCKS = 40 // palazzi per materia: con più argomenti si passa ai loro gruppi (le lezioni)
+const accent = () => getComputedStyle(document.documentElement).getPropertyValue('--home-accent').trim()
 const dayName = (iso) => DAYS[(new Date(iso + 'T12:00:00').getDay() + 6) % 7]
-const daysTo = (iso) => Math.round((new Date(iso + 'T12:00:00') - new Date(todayISO() + 'T12:00:00')) / 86400000)
-// Una fila di palazzi, dal primo all'ultimo
-const row = (blocks, color = ACCENT()) => [{ name: '', sub: '', color, blocks, cols: blocks.length || 1 }]
+const dayNumber = (iso) => Number(iso.slice(8))
+const shortDay = (iso) => `${dayName(iso)} ${dayNumber(iso)}`
+const row = (blocks) => [{ name: '', sub: '', color: accent(), blocks, cols: blocks.length || 1 }]
 const ROW = { yaw: 0.27, pitch: 0.4, tags: true }
 
-async function program() {
-  const [subjects, items, exams] = await Promise.all([db.listAllSubjects(), db.listAllProgramItems(), db.listExams()])
-  return subjects.map((s) => {
-    const tree = buildTree(items.filter((i) => i.subject_id === s.id))
-    const next = exams
-      .filter((e) => e.subject_id === s.id && e.status !== 'passed')
-      .flatMap((e) => e.exam_appointments.map((a) => a.exam_date))
-      .filter((d) => d >= todayISO())
-      .sort()[0]
-    const leaves = flattenTree(tree).map((n) => n.item).filter((i) => !i.children.length)
-    const pct = leaves.length ? Math.round(leaves.reduce((t, l) => t + leafPct(l), 0) / leaves.length) : 0
-    return { ...s, tree, leaves, pct, next }
+const isLeaf = (node) => !node.children.length
+const leavesOf = (nodes) => flattenTree(nodes).map((n) => n.item).filter(isLeaf)
+
+// Un palazzo per argomento; se sono troppi per una materia, uno per ogni gruppo del primo livello
+function topicBlocks(roots) {
+  const leaves = leavesOf(roots)
+  const nodes = leaves.length <= MAX_BLOCKS ? leaves : roots
+  return nodes.map((node, i) => {
+    const inside = leavesOf([node])
+    const pct = nodeProgress(node)
+    const done = inside.filter((l) => leafPct(l) >= 100).length
+    const single = isLeaf(node)
+    return {
+      name: node.title,
+      sub: single ? (pct >= 100 ? 'studiato' : pct ? 'in corso' : 'da fare') : `${done} di ${inside.length} argomenti`,
+      // Un gruppo è alto quanto gli argomenti che ha e cresce mentre lo si studia; un argomento solo ha
+      // un'altezza che varia un po'
+      h: single ? (pct ? 1.6 + ((i * 7 + 3) % 6) * 0.5 : 0.3 + ((i * 5) % 4) * 0.36) : (0.9 + Math.min(inside.length, 16) * 0.36) * (0.25 + 0.75 * (pct / 100)),
+      part: pct / 100,
+      now: single && pct > 0 && pct < 100,
+    }
   })
 }
 
 const SCENES = {
-  // Un quartiere per materia, un palazzo per argomento
-  async home() {
-    const subjects = (await program()).filter((s) => s.leaves.length)
-    return {
-      label: 'La città del programma: ogni palazzo è un argomento, acceso se lo hai finito',
-      groups: subjects.map((s) => ({
-        name: s.name,
-        sub: `${s.pct}%${s.next ? `, ${daysTo(s.next)} giorni` : ''}`,
-        color: s.color,
-        blocks: s.leaves.map((l, i) => {
-          const pct = leafPct(l)
-          return {
-            name: l.title,
-            sub: `${s.name}, ${STATE[l.status]}`,
-            h: pct >= 100 ? 1.6 + ((i * 7 + 3) % 6) * 0.5 : pct > 0 ? 3.6 : 0.3 + ((i * 5) % 4) * 0.36,
-            part: pct / 100,
-            now: l.status === 'in_progress',
-          }
-        }),
-      })),
-      options: { hub: true },
-    }
+  // Un quartiere per materia: i palazzi si accendono con il Programma
+  home: {
+    label: 'La città del Programma: un quartiere per materia, acceso fin dove sei arrivato',
+    options: { hub: true },
+    build({ subjects, items, exams }) {
+      const next = nextExamBySubject(exams, todayISO())
+      return subjects.map((s) => {
+        const roots = buildTree(items.filter((i) => i.subject_id === s.id))
+        const days = next.has(s.id) ? daysBetween(todayISO(), next.get(s.id)) : null
+        return {
+          name: s.name,
+          sub: `${subjectProgress(roots) ?? 0}%${days === null ? '' : days ? `, ${days} ${days === 1 ? 'giorno' : 'giorni'}` : ', oggi'}`,
+          color: s.color,
+          blocks: topicBlocks(roots),
+        }
+      })
+    },
   },
-  // Un palazzo per capitolo, alto quanto gli argomenti che ha e acceso fin dove sei arrivato
-  async programma() {
-    const subjects = (await program()).filter((s) => s.tree.length)
-    return {
-      label: 'I capitoli di ogni materia, accesi fin dove sei arrivato',
-      groups: subjects.map((s) => ({
-        name: s.name,
-        sub: `${s.pct}%`,
-        color: s.color,
-        cols: Math.ceil(Math.sqrt(s.tree.length)),
-        // i primi capitoli, di solito finiti, stanno davanti
-        blocks: s.tree.toReversed().map((c) => {
-          const n = Math.max(1, flattenTree([c]).filter((x) => !x.item.children.length).length)
-          const pct = nodeProgress(c)
-          return { name: c.title, sub: `${pct}% di ${n} argomenti`, h: 0.8 + n * 0.55, part: pct / 100 }
-        }),
-      })),
-      options: { pitch: 0.5 },
-    }
+  // Una strada per materia, con le lezioni nell'ordine del Programma
+  programma: {
+    label: 'Una strada per materia, con le lezioni in ordine, accese fin dove sei arrivato',
+    options: { avenue: true, yaw: 0.2, pitch: 0.55 },
+    build: ({ subjects, roots }) => subjects.map((s) => ({ name: s.name, sub: '', color: s.color, blocks: topicBlocks(roots.get(s.id) || []) })),
   },
   // Le voci di oggi in ordine di orario: alte quanto durano, accese quando sono fatte
-  async piano() {
-    const [day, subjects, notes] = await Promise.all([db.getPlanDay(todayISO()), db.listAllSubjects(), db.listPlanNotes()])
-    const byId = new Map(subjects.map((s) => [s.id, s]))
-    const clock = (m) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`
-    const items = day?.items || []
-    const next = items.find((i) => !i.done)
-    return {
-      label: 'Le voci del piano di oggi: accese quelle fatte',
-      groups: row(
+  piano: {
+    label: 'Le voci del piano di oggi: accese quelle fatte, bianca la prossima',
+    options: ROW,
+    build({ planDay, subjects, notes }) {
+      const items = planDay?.items || []
+      const next = items.find((i) => !i.done)
+      return row(
         items.map((i) => ({
-          name: notes.find((n) => n.id === i.note_ids[0])?.title || 'Ripasso',
-          sub: `${clock(i.start)}, ${hours(i.end - i.start)}, ${i.done ? 'fatto' : i === next ? 'adesso' : 'da fare'}`,
-          color: byId.get(i.subject_id)?.color,
+          name: isOnManyNotes(i) ? kindOf(i) : itemTitle(notes, i),
+          sub: `${clock(i.start)}, ${formatHours(i.end - i.start)}, ${i.done ? 'fatto' : i === next ? 'la prossima' : 'da fare'}`,
+          color: subjects.get(i.subject_id)?.color,
           h: 0.6 + (i.end - i.start) / 16,
           part: i.done ? 1 : 0,
           now: i === next,
           tag: clock(i.start),
         }))
-      ),
-      options: ROW,
-    }
+      )
+    },
   },
-  // Sette palazzi, uno per giorno della settimana
-  async orario() {
-    const [blocks, weeks, plan, days] = await Promise.all([db.listAllTimetableBlocks(), db.listTimetableWeeks(), db.listTimetablePlan(), db.listTimetableDays()])
-    const schedule = buildSchedule({ blocks, weeks, plan, days })
-    const today = todayISO()
-    const monday = shiftISO(today, -DAYS.indexOf(dayName(today)))
-    return {
-      label: 'Le ore di studio di ogni giorno della settimana',
-      groups: row(
-        DAYS.map((d, i) => {
+  // La settimana aperta, un palazzo per giorno
+  orario: {
+    label: 'Le ore di studio di ogni giorno della settimana',
+    options: ROW,
+    build({ schedule, monday, periods }) {
+      const today = todayISO()
+      return row(
+        DAYS.map((tag, i) => {
           const iso = shiftISO(monday, i)
-          const min = schedule.studyMinutesOn(iso)
-          return { name: `${hours(min)} di studio`, sub: iso === today ? 'oggi' : `${d} ${Number(iso.slice(8))}`, h: 0.3 + min / 110, part: min ? 1 : 0, now: iso === today, tag: d }
+          const min = isHoliday(periods, iso) ? 0 : schedule.studyMinutesOn(iso)
+          return { name: min ? `${formatHours(min)} di studio` : 'Niente studio', sub: iso === today ? 'oggi' : shortDay(iso), h: 0.3 + min / 110, part: min ? 1 : 0, now: iso === today && min > 0, today: iso === today, tag }
         })
-      ),
-      options: ROW,
-    }
+      )
+    },
   },
-  // Le ultime sessioni svolte, poi quelle programmate (spente)
-  async sessioni() {
-    const all = await db.listStudySessions()
-    const date = (s) => (s.started_at ? localDate(s.started_at) : s.planned_date)
-    const done = all.filter((s) => s.status === 'completed').sort((a, b) => a.started_at.localeCompare(b.started_at)).slice(-9)
-    const planned = all.filter((s) => s.status === 'planned').slice(0, 3)
-    return {
-      label: 'Le ultime sessioni di studio e quelle programmate',
-      groups: row(
-        [...done, ...planned].map((s) => ({
-          name: s.subjects?.name || 'Studio',
-          sub: s.status === 'completed' ? `${hours(s.duration_minutes)}, ${dayName(date(s))} ${Number(date(s).slice(8))}` : 'programmata',
-          color: s.subjects?.color,
-          h: 0.6 + (s.duration_minutes || 90) / 32,
-          part: s.status === 'completed' ? 1 : 0,
-          tag: `${Number(date(s).slice(8))}`,
-        }))
-      ),
-      options: ROW,
-    }
+  // Le ultime sessioni svolte, poi le prossime programmate (spente)
+  sessioni: {
+    label: 'Le ultime sessioni di studio e le prossime programmate',
+    options: ROW,
+    build({ sessions }) {
+      const dayOf = (s) => (s.status === 'completed' ? localDate(s.started_at || s.created_at) : s.planned_date || todayISO())
+      const inOrder = (status) => sessions.filter((s) => s.status === status).sort((a, b) => dayOf(a).localeCompare(dayOf(b)))
+      return row(
+        [...inOrder('completed').slice(-10), ...inOrder('planned').slice(0, 3)].map((s) => {
+          const done = s.status === 'completed'
+          return {
+            name: s.subjects?.name || 'Studio',
+            sub: done ? `${formatHours(s.duration_minutes)}, ${shortDay(dayOf(s))}` : `programmata, ${shortDay(dayOf(s))}`,
+            color: s.subjects?.color,
+            h: 0.6 + (done ? s.duration_minutes : 90) / 32,
+            part: done ? 1 : 0,
+            tag: `${dayNumber(dayOf(s))}`,
+          }
+        })
+      )
+    },
   },
-  // Le ore degli ultimi quattordici giorni, un piano di colore per materia
-  async statistiche() {
-    const sessions = (await db.listStudySessions()).filter((s) => s.status === 'completed')
-    const today = todayISO()
-    return {
-      label: 'Le ore studiate negli ultimi quattordici giorni, divise per materia',
-      groups: row(
+  // Le ore degli ultimi quattordici giorni, con un colore per materia
+  statistiche: {
+    label: 'Le ore studiate negli ultimi quattordici giorni, divise per materia',
+    options: { ...ROW, yaw: 0.22 },
+    build({ sessions }) {
+      const today = todayISO()
+      const byDay = new Map()
+      for (const s of sessions) {
+        if (s.status !== 'completed' || !s.duration_minutes) continue
+        const day = localDate(s.started_at || s.created_at)
+        const colors = byDay.get(day) || new Map()
+        const color = s.subjects?.color || accent()
+        byDay.set(day, colors.set(color, (colors.get(color) || 0) + s.duration_minutes))
+      }
+      return row(
         Array.from({ length: 14 }, (_, i) => {
           const iso = shiftISO(today, i - 13)
-          const mine = sessions.filter((s) => localDate(s.started_at) === iso)
-          const bySubject = new Map()
-          for (const s of mine) {
-            const key = s.subjects?.color || ACCENT()
-            bySubject.set(key, (bySubject.get(key) || 0) + s.duration_minutes)
-          }
-          const min = mine.reduce((t, s) => t + s.duration_minutes, 0)
-          return {
-            name: hours(min),
-            sub: `${dayName(iso)} ${Number(iso.slice(8))}`,
-            h: min ? min / 45 : 0.25,
-            seg: [...bySubject].map(([color, m]) => ({ color, h: m / 45 })),
-            tag: `${Number(iso.slice(8))}`,
-            today: iso === today,
-          }
+          const seg = [...(byDay.get(iso) || [])].map(([color, min]) => ({ color, min, h: min / 45 }))
+          const min = seg.reduce((tot, s) => tot + s.min, 0)
+          return { name: min ? formatHours(min) : 'Niente studio', sub: iso === today ? 'oggi' : shortDay(iso), h: min ? min / 45 : 0.25, seg, tag: `${dayNumber(iso)}`, today: iso === today }
         })
-      ),
-      options: { ...ROW, yaw: 0.22 },
-    }
+      )
+    },
   },
-  // Un grattacielo per esame lungo la strada dei giorni, acceso quanto il programma fatto
-  async esami() {
-    const list = (await program()).filter((s) => s.next).sort((a, b) => a.next.localeCompare(b.next))
-    return {
-      label: 'Gli esami in ordine di data, accesi quanto il programma che hai fatto',
-      groups: list.map((s, i) => ({
-        name: s.name,
-        sub: `${daysTo(s.next)} giorni`,
-        color: s.color,
-        x: (i - (list.length - 1) / 2) * 7,
-        blocks: [{ name: s.name, sub: `${s.pct}% del programma, esame il ${Number(s.next.slice(8))}/${Number(s.next.slice(5, 7))}`, h: 5.5, part: s.pct / 100 }],
-      })),
-      options: { yaw: 0.25, pitch: 0.36, hub: true, hubUp: -0.8 },
-    }
+  // Un grattacielo per esame in ordine di data, acceso quanto il Programma fatto
+  esami: {
+    label: 'Gli esami in ordine di data, accesi quanto il Programma che hai fatto',
+    options: { yaw: 0.25, pitch: 0.36, hub: true, hubUp: -0.8 },
+    build({ subjects, exams, items }) {
+      const next = [...nextExamBySubject(exams, todayISO())].sort((a, b) => a[1].localeCompare(b[1]))
+      return next.flatMap(([id, date], i) => {
+        const s = subjects.find((x) => x.id === id)
+        if (!s) return []
+        const pct = subjectProgress(buildTree(items.filter((x) => x.subject_id === id))) ?? 0
+        const days = daysBetween(todayISO(), date)
+        return {
+          name: s.name,
+          sub: days ? `${days} ${days === 1 ? 'giorno' : 'giorni'}` : 'oggi',
+          color: s.color,
+          x: (i - (next.length - 1) / 2) * 7,
+          blocks: [{ name: s.name, sub: `${pct}% del Programma, esame il ${dayNumber(date)}/${Number(date.slice(5, 7))}`, h: 5.5, part: pct / 100 }],
+        }
+      })
+    },
   },
-  // I ripassi previsti nei prossimi giorni
-  async ripassi() {
-    const reviews = await db.listReviews()
-    const today = todayISO()
-    return {
-      label: 'I ripassi dei prossimi dieci giorni',
-      groups: row(
-        Array.from({ length: 10 }, (_, i) => {
-          const iso = shiftISO(today, i)
-          const mine = reviews.filter((r) => r.due_date === iso && r.status === 'pending')
-          return {
-            name: mine.length === 1 ? '1 ripasso' : `${mine.length} ripassi`,
-            sub: i ? `${dayName(iso)} ${Number(iso.slice(8))}` : 'oggi',
-            h: mine.length ? mine.length * 1.1 : 0.25,
-            seg: mine.map((r) => ({ color: r.program_items.subjects?.color || ACCENT(), h: 1.1 })),
-            tag: `${Number(iso.slice(8))}`,
-            today: !i,
-          }
-        })
-      ),
-      options: ROW,
-    }
+  // I ripassi di oggi e dei prossimi giorni, un piano per argomento
+  ripassi: {
+    label: 'I ripassi dei prossimi dieci giorni',
+    options: ROW,
+    build({ plan, isReview }) {
+      if (!plan) return []
+      const byDay = new Map(plan.rest.days.map((d) => [d.day, d.items]))
+      byDay.set(plan.today, (plan.planDay?.items || []).filter((i) => !i.done))
+      const blocks = Array.from({ length: 10 }, (_, n) => {
+        const iso = shiftISO(plan.today, n)
+        const topics = (byDay.get(iso) || []).filter((i) => isReview(i) && i.type !== 'mescolate').flatMap((i) => i.note_ids.map(() => i.subject_id))
+        return {
+          name: topics.length === 1 ? '1 ripasso' : `${topics.length} ripassi`,
+          sub: n ? shortDay(iso) : 'oggi',
+          h: topics.length ? topics.length * 1.1 : 0.25,
+          seg: topics.sort().map((id) => ({ color: plan.subjects.get(id)?.color || accent(), h: 1.1 })),
+          tag: `${dayNumber(iso)}`,
+          today: !n,
+        }
+      })
+      return blocks.some((b) => b.seg.length) ? row(blocks) : []
+    },
   },
   // Un palazzo per cosa da fare, più alto se è più importante
-  async 'cose-da-fare'() {
-    const tasks = await db.listTasks()
-    const H = { high: 3.6, medium: 2.4, low: 1.4 }
-    return {
-      label: 'Le cose da fare: accese quelle finite',
-      groups: row(
-        tasks.slice(-12).map((t) => ({ name: t.title, sub: `${t.subjects?.name || 'Personale'}, ${t.is_done ? 'fatta' : 'da fare'}`, color: t.subjects?.color, h: H[t.priority] || 2.4, part: t.is_done ? 1 : 0 }))
-      ),
-      options: { ...ROW, tags: false },
-    }
+  'cose-da-fare': {
+    label: 'Le cose da fare: accese quelle finite, più alte le più importanti',
+    options: { ...ROW, tags: false },
+    build({ tasks }) {
+      const heights = { high: 3.6, medium: 2.4, low: 1.4 }
+      // Tutte quelle aperte e le ultime finite
+      const open = tasks.filter((t) => !t.is_done)
+      const done = tasks.filter((t) => t.is_done).slice(-Math.max(3, 12 - open.length))
+      return row(
+        [...done, ...open.slice(0, 16)].map((t) => ({ name: t.title, sub: `${t.subjects?.name || 'Personale'}, ${t.is_done ? 'fatta' : 'da fare'}`, color: t.subjects?.color, h: heights[t.priority] || 2.4, part: t.is_done ? 1 : 0 }))
+      )
+    },
   },
 }
 
-// Dove sta la città: «aperta» in testa alla pagina senza cornice, «sfondo» dietro a tutta la pagina,
-// «skyline» in piedi sul primo riquadro
-const POSITIONS = {
-  aperta: {},
-  sfondo: { scroll: true },
-  skyline: { spread: true, grid: false, pitch: 0.13, yaw: 0 },
-}
-
-// `ready`: la pagina ha finito di caricarsi (il Piano, ad esempio, può aver appena fissato la giornata)
-export async function addScene(view, page, ready) {
+export function addScene(view, page) {
+  onSceneData(null)
   const hero = view.querySelector('.bento-hero')
-  if (!SCENES[page] || !hero) return
-  const root = document.documentElement
-  const position = POSITIONS[root.dataset.scena] ? root.dataset.scena : 'aperta'
+  const scene = SCENES[page]
+  if (!scene || !hero) return
   const canvas = document.createElement('canvas')
   canvas.className = 'city-scene'
-  hero.classList.add('has-city', ...(page === 'home' ? ['is-tall'] : []))
-  if (position === 'skyline') hero.append(canvas)
-  else view.prepend(canvas)
-  await ready
-  if (!canvas.isConnected) return
-  const { groups, options, label } = await SCENES[page]()
-  if (!canvas.isConnected) return
-  if (!groups.some((g) => g.blocks.length)) {
-    hero.classList.remove('has-city', 'is-tall')
-    return canvas.remove()
-  }
   canvas.setAttribute('role', 'img')
-  canvas.setAttribute('aria-label', label)
+  canvas.setAttribute('aria-label', scene.label)
+  hero.classList.add('has-city', ...(page === 'home' ? ['is-tall'] : []))
+  view.prepend(canvas)
+
   const inner = hero.querySelector('.bento-hero-inner')
   const bottomOf = (el) => el.getBoundingClientRect().bottom - view.getBoundingClientRect().top
-  // La scena aperta continua un po' sotto la testata e sfuma dietro ai primi riquadri
-  const stretch = () => {
-    if (position === 'aperta') canvas.style.height = `${bottomOf(hero) + 110}px`
-  }
+  // La scena continua un po' sotto la testata e sfuma dietro ai primi riquadri
+  const stretch = () => (canvas.style.height = `${bottomOf(hero) + 110}px`)
   stretch()
   new ResizeObserver(stretch).observe(hero)
-  mountCity(canvas, groups, {
-    ...options,
-    ...POSITIONS[position],
-    // Sul PC la città sta a destra di titolo e numeri (nella Home sotto), sul telefono sempre sotto
-    region: (w, h) => {
-      if (position === 'skyline') return [0, 0, w, h]
-      const end = bottomOf(hero)
-      if (w > 850 && page !== 'home') return [w * 0.43, 0, w * 0.56, end]
-      const top = bottomOf(inner)
-      return [0, top, w, end - top]
-    },
+
+  let city = null
+  let shown = ''
+  onSceneData((latest) => {
+    if (!canvas.isConnected) return onSceneData(null)
+    if (latest.page !== page) return
+    const groups = scene.build(latest.data).filter((g) => g.blocks.length)
+    const key = JSON.stringify(groups)
+    if (key === shown) return
+    shown = key
+    // Senza niente da mostrare la testata torna quella normale
+    canvas.hidden = !groups.length
+    hero.classList.toggle('has-city', !!groups.length)
+    if (!groups.length) return
+    if (city) return city.set(groups)
+    city = mountCity(canvas, groups, {
+      ...scene.options,
+      // Sul PC la città sta a destra di titolo e numeri (nella Home sotto), sul telefono sempre sotto
+      region: (w) => {
+        const end = bottomOf(hero)
+        if (w > 850 && page !== 'home') return [w * 0.43, 0, w * 0.56, end]
+        const top = bottomOf(inner)
+        return [0, top, w, end - top]
+      },
+    })
   })
 }

@@ -14,6 +14,7 @@ import {
 import { askConfirm } from '../../utils/confirm.js'
 import { shiftISO, todayISO } from '../../utils/daily.js'
 import { esc } from '../../utils/html.js'
+import { sceneData } from '../../utils/scene.js'
 import { paceOf } from '../../utils/pace.js'
 import { obsidianUrl } from '../../utils/obsidian.js'
 import {
@@ -207,6 +208,7 @@ function chooserHTML(state) {
 
 function draw(status, body, state) {
   status.textContent = summary(state)
+  sceneData('piano', state)
   body.innerHTML = `
     ${state.error ? `<p class="muted tt-err" role="alert">${esc(state.error)}</p>` : ''}
     ${pendingOutcomes(state.exams, state.today)

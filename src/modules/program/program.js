@@ -25,6 +25,7 @@ import {
 import { buildTree, leafPct, subjectProgress, pctColor } from '../../utils/calculations.js'
 import { daysBetween, todayISO } from '../../utils/daily.js'
 import { esc } from '../../utils/html.js'
+import { sceneData } from '../../utils/scene.js'
 import { groupPoints, splitPoints } from '../../utils/points.js'
 import { nextExamBySubject } from '../../utils/exams.js'
 import {
@@ -271,6 +272,7 @@ export async function renderProgram(root, focusSubjectId = null) {
   /* --- Disegno --- */
 
   function drawHeader() {
+    sceneData('programma', { subjects: state.subjects, roots: state.rootsBySubject })
     const leaves = state.subjects.flatMap((s) => state.rootsBySubject.get(s.id).flatMap(collectLeafDescendants))
     const pcts = state.subjects.map((s) => subjectProgress(state.rootsBySubject.get(s.id))).filter((p) => p != null)
     const avg = pcts.length ? Math.round(pcts.reduce((sum, p) => sum + p, 0) / pcts.length) : 0

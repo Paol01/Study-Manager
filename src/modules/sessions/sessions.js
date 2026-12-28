@@ -14,6 +14,7 @@ import {
 import { buildTree, flattenTree, progressFromRating } from '../../utils/calculations.js'
 import { MESI, toISO, localDate } from '../../utils/dates.js'
 import { esc } from '../../utils/html.js'
+import { sceneData } from '../../utils/scene.js'
 import { askConfirm } from '../../utils/confirm.js'
 import { pullTimer } from '../../services/widget.js'
 import {
@@ -1010,6 +1011,7 @@ function draw(status, heroStats, body, state) {
     state.tickTimer = null
   }
   updateStatusLine(status, heroStats, state)
+  sceneData('sessioni', state)
 
   const suggestionsHTML = renderSuggestionsHTML(state)
 

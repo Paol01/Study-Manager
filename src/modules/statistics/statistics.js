@@ -25,6 +25,7 @@ import {
 } from '../../utils/daily.js'
 import { MESI, toISO, localDate } from '../../utils/dates.js'
 import { esc } from '../../utils/html.js'
+import { sceneData } from '../../utils/scene.js'
 import { showAlert } from '../../utils/confirm.js'
 
 const PERIODS = [
@@ -729,6 +730,7 @@ export async function renderStatistics(root) {
 }
 
 function draw(status, contextEl, periodsSlot, body, state) {
+  sceneData('statistiche', state)
   const context = {
     year: state.currentYear,
     semester: state.currentSemester,

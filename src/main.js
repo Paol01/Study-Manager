@@ -200,9 +200,13 @@ function route() {
       loadedPages.add(key)
       // se nel frattempo si è cambiata pagina, questa non va più disegnata
       if (routeId !== routeCount) return
-      const args = key === 'programma' ? [id || null] : key === 'home' || key === 'impostazioni' ? [session] : key === 'altro' ? [MORE_SECTIONS] : []
-      const ready = render(view, ...args)
-      if (getSavedStyle() === 'citta') import('./modules/city/scenes.js').then((m) => m.addScene(view, key, ready))
+      if (key === 'programma') render(view, id || null)
+      else if (key === 'home' || key === 'impostazioni') render(view, session)
+      else if (key === 'altro') render(view, MORE_SECTIONS)
+      else render(view)
+      if (getSavedStyle() === 'citta') {
+        import('./modules/city/scenes.js').then((m) => routeId === routeCount && m.addScene(view, key))
+      }
     })
     .catch((err) => {
       if (routeId !== routeCount) return

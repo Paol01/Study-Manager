@@ -1,6 +1,7 @@
 import { listAllProgramItems, listAllSubjects, listExams, listReviews } from '../../services/database.js'
 import { shiftISO } from '../../utils/daily.js'
 import { esc } from '../../utils/html.js'
+import { sceneData } from '../../utils/scene.js'
 import { obsidianUrl } from '../../utils/obsidian.js'
 import { nextReview, planExams, reviewsLeft } from '../../utils/plan.js'
 import { clock, isOnManyNotes, itemsMinutes, itemTitle, kindOf } from '../plan/format.js'
@@ -55,6 +56,7 @@ const loadHistory = async () => (await listReviews()).filter((r) => r.status ===
 function draw(status, body, state) {
   const { plan } = state
   const today = (plan?.planDay?.items || []).filter(isReview)
+  sceneData('ripassi', { plan, isReview })
   status.textContent = plan ? summary(today) : 'I ripassi partono dal Piano di studio.'
   body.innerHTML = `
     ${state.error ? `<p class="muted tt-err" role="alert">${esc(state.error)}</p>` : ''}

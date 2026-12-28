@@ -28,6 +28,7 @@ import { buildSchedule } from '../../utils/timetable.js'
 import { buildTree, subjectProgress } from '../../utils/calculations.js'
 import { MESI, toISO, localDate } from '../../utils/dates.js'
 import { esc } from '../../utils/html.js'
+import { sceneData } from '../../utils/scene.js'
 import {
   ANN_KINDS,
   createAnnotationDraft,
@@ -397,6 +398,7 @@ function renderStatsBar(root, state) {
       ? state.subjects
       : state.subjects.filter((s) => s.semester_id === state.selectedSemesterId)
   const semSubjIds = new Set(semSubjects.map((s) => s.id))
+  sceneData('home', { subjects: semSubjects, items: state.items, exams: state.exams })
 
   const completedSessions = state.sessions.filter(
     (s) =>
