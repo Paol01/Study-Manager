@@ -179,8 +179,6 @@ export function asciiPainter(s) {
     }
   }
 
-  // In prova: dietro ai segni la cella è evidenziata, come un testo selezionato nel terminale
-  const marked = localStorage.getItem('sm-segni') === 'evidenziati'
   const print = () => {
     const { ctx, mouse } = s
     const ratio = Math.min(devicePixelRatio || 1, 2)
@@ -199,11 +197,6 @@ export function asciiPainter(s) {
           g = GLYPHS.indexOf(NOISE[(i + (tick >> 2)) % NOISE.length])
           a = 1
         }
-      }
-      if (marked && owner[i] >= 0) {
-        ctx.globalAlpha = GLYPHS[g] === ' ' || GLYPHS[g] === '.' ? 0.12 : 0.3
-        ctx.fillStyle = palette[color[i]].key
-        ctx.fillRect(x, y, cw, ch)
       }
       if (GLYPHS[g] === ' ') continue
       ctx.globalAlpha = a
