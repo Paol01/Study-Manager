@@ -77,8 +77,9 @@ export function donePatch(note, parts, { day, full = 0, from = 0, done }) {
 export const canRecord = (note) => STUDY_KINDS.has(note.kind) && !note.outside && minutesLeft(note) > 0
 
 // Divide i minuti veri fra le note degli argomenti scelti ([{ note, key, minutes }]), in proporzione a
-// quelli previsti: [{ note, keys, minutes }]. La somma resta quella scritta.
-export function shareTime(topics, total) {
+// quelli previsti: [{ note, keys, minutes }]. La somma resta quella scritta. Con `time` ({ start, end })
+// le note stanno una dopo l'altra in quell'orario, che può contenere anche delle pause.
+export function shareTime(topics, total, time) {
   const found = new Map()
   for (const { note, key, minutes } of topics) {
     const entry = found.get(note) || { note, keys: [], expected: 0 }
@@ -86,12 +87,55 @@ export function shareTime(topics, total) {
     entry.expected += minutes
     found.set(note, entry)
   }
-  let expected = [...found.values()].reduce((tot, e) => tot + e.expected, 0)
-  let left = total
-  return [...found.values()].map(({ note, keys, expected: own }) => {
-    const minutes = Math.max(1, Math.round((left * own) / (expected || 1)))
-    left = Math.max(0, left - minutes)
-    expected -= own
-    return { note, keys, minutes }
+  const entries = [...found.values()]
+  const lengths = divide(total, entries.map((e) => e.expected))
+  const spans = time ? divide(time.end - time.start, lengths) : []
+  let start = time?.start
+  return entries.map(({ note, keys }, i) => {
+    const entry = { note, keys, minutes: lengths[i] }
+    if (!time) return entry
+    start += spans[i]
+    return { ...entry, start: start - spans[i], end: start }
   })
+}
+
+// Parti intere di `total` in proporzione ai pesi, almeno 1 ciascuna
+function divide(total, weights) {
+  let left = total
+  let rest = weights.reduce((tot, w) => tot + w, 0)
+  return weights.map((w) => {
+    const part = Math.max(1, Math.round((left * w) / (rest || 1)))
+    left = Math.max(0, left - part)
+    rest -= w
+    return part
+  })
+}
+
+// Orario di quello che si è fatto (minuti dalla mezzanotte, null se non si sa) e minuti studiati:
+// { start, end, minutes } oppure { problem }. Basta un orario solo: l'altro viene dai minuti.
+// Senza orari start ed end mancano, e la voce va nel primo posto libero. latest: non oltre quest'ora.
+export function doneTime({ from, to, minutes, latest }) {
+  if (from === null && to === null) return minutes >= 1 && minutes <= 720 ? { minutes } : { problem: 'Scrivi a che ora l’hai fatto, o almeno i minuti.' }
+  if (from !== null && to !== null && to <= from) return { problem: 'L’ora di fine deve venire dopo quella di inizio.' }
+  if ((from === null || to === null) && !(minutes >= 1)) return { problem: `Scrivi anche l’ora di ${to === null ? 'fine' : 'inizio'}, o i minuti.` }
+  const start = from ?? to - minutes
+  const end = to ?? from + minutes
+  if (start < 0 || end > 24 * 60) return { problem: 'Così esce dalla giornata: controlla orario e minuti.' }
+  if (end > latest) return { problem: 'Così finisce più tardi di adesso: controlla l’orario.' }
+  const studied = minutes || end - start
+  if (studied > end - start) return { problem: `In quell’orario ci stanno ${end - start} minuti, non ${studied}.` }
+  return { start, end, minutes: studied }
+}
+
+// Voci già fatte che cadono in un orario
+export const doneBetween = (items, start, end) => items.filter((i) => i.done && i.start < end && i.end > start)
+
+// Fine dell'ultimo posto libero lungo `minutes`, prima di `latest`: due cose non si fanno insieme.
+// Se non c'è posto resta `latest`.
+export function freeEnd(items, minutes, latest) {
+  let end = latest
+  for (const item of items.filter((i) => i.done).toSorted((a, b) => b.end - a.end)) {
+    if (item.start < end && item.end > end - minutes) end = item.start
+  }
+  return end >= minutes ? end : latest
 }

@@ -25,7 +25,7 @@ import {
   reviewPatch,
   weakPatches,
 } from '../../utils/plan.js'
-import { chosenTopics, donePatch, openTopics, partsOf, STUDY_KINDS, undoneParts } from '../../utils/plan-done.js'
+import { chosenTopics, donePatch, freeEnd, openTopics, partsOf, STUDY_KINDS, undoneParts } from '../../utils/plan-done.js'
 import {
   followProgram,
   isOutdated,
@@ -386,23 +386,31 @@ async function saveParts(state, note, parts, options) {
   await syncProgram(state)
 }
 
+// Dove mettere una cosa fatta di cui non si sa l'ora: oggi nell'ultimo posto libero prima di adesso,
+// nei giorni passati dopo le altre
+function freeTime(state, day, items, minutes) {
+  const last = Math.max(9 * 60, ...items.filter((i) => i.done).map((i) => i.end))
+  const end = freeEnd(items, minutes, day === state.today ? nowMinutes() : Math.min(24 * 60, last + minutes))
+  const start = Math.max(0, end - minutes)
+  return { start, end: start + minutes }
+}
+
 // Scrive in un giorno quello che si è fatto di una nota: gli argomenti `keys` in `minutes` minuti veri.
-// Gli argomenti di teoria diventano «Studiato» nel Programma. end: a che ora è finita, se si sa.
-async function recordDone(state, day, { note, keys, minutes, end }) {
+// Gli argomenti di teoria diventano «Studiato» nel Programma. start ed end: a che ora, se si sa; possono
+// contenere delle pause, e allora la voce ricorda anche i minuti studiati (studied).
+async function recordDone(state, day, { note, keys, minutes, start, end }) {
   const topics = chosenTopics(note, keys)
   const items = note.kind === 'teoria' ? state.links.get(note.id)?.items || [] : []
   const changes = items.filter((t) => topics.some((c) => c.id === t.id) && !isStudied(t)).map((t) => [t, STUDIED])
   const row = await openRow(state, day)
-  const now = nowMinutes()
-  const latest = Math.max(9 * 60, ...row.items.filter((i) => i.done).map((i) => i.end))
-  const start = Math.max(0, (end ?? (day === state.today ? now : latest + minutes)) - minutes)
+  const time = start === undefined ? freeTime(state, day, row.items, minutes) : { start, end }
   const entry = {
     id: crypto.randomUUID(),
     type: note.kind,
     subject_id: note.subject_id,
     note_ids: [note.id],
-    start,
-    end: start + minutes,
+    ...time,
+    ...(minutes < time.end - time.start ? { studied: minutes } : {}),
     done: true,
     manual: true,
     topics,
@@ -437,20 +445,18 @@ export async function removeDone(state, day, id) {
 export async function saveDone(state, day, { replace, ...entry }) {
   const list = [...(dayRow(state, day)?.items || []), ...(dayRow(state, day)?.extras || [])]
   const old = list.find((i) => i.id === replace)
-  // Una voce corretta resta alla sua ora, se era già passata
-  const end = old && old.end > old.start && old.start > 0 && (day < state.today || old.end <= nowMinutes()) ? old.end : undefined
   if (old?.done) await removeDone(state, day, old.id)
-  await recordDone(state, day, { end, ...entry })
+  await recordDone(state, day, entry)
   await recomputeToday(state)
 }
 
 // Salva insieme gli argomenti fatti di più note ([{ note, keys, minutes }]), una voce dopo l'altra
 export async function saveDoneList(state, day, entries) {
-  let end = nowMinutes() - entries.reduce((tot, e) => tot + e.minutes, 0)
+  const total = entries.reduce((tot, e) => tot + e.minutes, 0)
+  let { start } = freeTime(state, day, dayRow(state, day)?.items || [], total)
   for (const entry of entries) {
-    end += entry.minutes
-    // In un giorno passato ogni voce segue da sola l'ultima
-    await recordDone(state, day, day === state.today ? { ...entry, end } : entry)
+    await recordDone(state, day, { start, end: start + entry.minutes, ...entry })
+    start += entry.minutes
   }
   await recomputeToday(state)
 }

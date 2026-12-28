@@ -2840,7 +2840,7 @@ main.pl-page { max-width: 1296px; }
 .pl-did .pl-did-all { font-weight: 600; }
 .pl-did :is(li, .pl-did-all) input { flex: none; width: 20px; height: 20px; margin: 0; }
 .pl-page .pl-did h5 { margin: 4px 0 -6px; font-size: 0.88rem; }
-.pl-did :is(.pl-add, .pl-did-lesson, li)[hidden] { display: none; }
+.pl-did :is(.pl-did-clash, .pl-add, .pl-did-lesson, li)[hidden] { display: none; }
 .pl-page .pl-did .pl-add { margin-top: 0; }
 .pl-did input[type='search'] { width: 100%; max-width: 360px; margin: 0; }
 .pl-did-mode { justify-self: start; }
@@ -2858,6 +2858,9 @@ main.pl-page { max-width: 1296px; }
 .pl-did-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .pl-did-foot label { display: flex; white-space: nowrap; align-items: center; gap: 8px; margin: 0; color: var(--text); font-size: inherit; }
 .pl-did-foot input { width: 84px; }
+.pl-did-foot input[type='time'] { width: 116px; }
+.pl-did-times { gap: 10px 16px; }
+.pl-did-clash { color: var(--home-accent); }
 .pl-page .pl-dropped { display: grid; gap: 10px; justify-items: start; margin-bottom: 14px; }
 .pl-page .pl-dropped ul { display: grid; gap: 8px; width: 100%; }
 .pl-dropped li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 16px; }
