@@ -1,4 +1,4 @@
-import{Kn as e}from"./index-DjBAoi4e.js";function t(e,{ok:t=`Conferma`,cancel:n=`Annulla`}={}){let i=/^(eliminare|scartare|annullare|rimuovere|togliere)/i.test(e.trim());return r(e,t===`Conferma`&&i?`Elimina`:t,n,i)}function n(e){return r(e,`OK`,null,!1)}function r(t,n,r,i){return new Promise(a=>{let o=document.createElement(`div`);o.className=`sub-modal-backdrop confirm-backdrop`,o.innerHTML=`
+import{qn as e}from"./index-BlWhp9Rk.js";function t(e,{ok:t=`Conferma`,cancel:n=`Annulla`}={}){let i=/^(eliminare|scartare|annullare|rimuovere|togliere)/i.test(e.trim());return r(e,t===`Conferma`&&i?`Elimina`:t,n,i)}function n(e){return r(e,`OK`,null,!1)}function r(t,n,r,i){return new Promise(a=>{let o=document.createElement(`div`);o.className=`sub-modal-backdrop confirm-backdrop`,o.innerHTML=`
       <div class="sub-modal card confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="confirm-msg">
         <p id="confirm-msg" class="confirm-msg">${e(t)}</p>
         <div class="confirm-actions">

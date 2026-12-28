@@ -1,4 +1,4 @@
-import{ir as e,qn as t,rr as n}from"./index-DjBAoi4e.js";function r(r,i){r.innerHTML=`
+import{Jn as e,ar as t,ir as n}from"./index-BlWhp9Rk.js";function r(r,i){r.innerHTML=`
     <main class="set-page more-page">
       <div class="bento-grid">
         <section class="card bento-hero">
@@ -14,4 +14,4 @@ import{ir as e,qn as t,rr as n}from"./index-DjBAoi4e.js";function r(r,i){r.inner
         <button type="button" class="ghost more-logout" id="more-logout">Esci</button>
       </div>
     </main>
-  `,e(r),r.querySelector(`#more-logout`).addEventListener(`click`,()=>t())}export{r as renderMore};
+  `,t(r),r.querySelector(`#more-logout`).addEventListener(`click`,()=>e())}export{r as renderMore};
