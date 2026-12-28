@@ -1428,6 +1428,8 @@ body.tt-resizing * { cursor: ns-resize !important; }
 .tt-check { display: inline-flex; align-items: center; gap: 5px; padding: 5px 0; }
 .sh > div > small i { font-style: normal; }
 .sh > div > small { display: block; font-size: 0.7rem; font-weight: 500; color: var(--muted); white-space: nowrap; }
+.sh > div > small > :is(b, span) { display: block; }
+.sh > div > small b { color: var(--text); }
 .tt-day-only { padding: 1px 6px; font-size: 0.66rem; border-radius: 6px; background: transparent; border: 1px dashed var(--accent); color: var(--text); white-space: nowrap; }
 .bl.is-other { background-image: repeating-linear-gradient(135deg, rgba(0, 0, 0, 0.16) 0 6px, transparent 6px 12px) !important; }
 .tt-grid-hint { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 14px; }
@@ -1449,10 +1451,14 @@ body.tt-resizing * { cursor: ns-resize !important; }
 .tt-month-week strong { font-size: 0.86rem; }
 .tt-month-week select { width: 100%; min-width: 0; }
 .tt-month-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; width: 100%; padding: 4px; text-align: center; }
-.tt-month-day { display: grid; gap: 2px; padding: 5px 2px; border-radius: 8px; border: 1px solid transparent; font-size: 0.82rem; }
+.tt-month-day { display: grid; gap: 2px; align-content: start; padding: 5px 2px; border-radius: 8px; border: 1px solid transparent; font-size: 0.82rem; }
 .tt-month-day small { color: var(--muted); }
+.tt-month-day:not(.is-past) b { font-weight: 500; color: var(--muted); }
+.tt-month-day b + small { font-size: 0.68rem; }
+.tt-month-day i { font-style: normal; }
+.tt-month-total span { white-space: nowrap; }
 .tt-month-day.is-out { opacity: 0.45; }
-.tt-month-day.today small { color: #ff6b5e; font-weight: 800; }
+.tt-month-day.today small:first-child { color: #ff6b5e; font-weight: 800; }
 .tt-month-day.is-custom { border: 1px dashed var(--accent); }
 .tt-month-total { font-size: 0.85rem; }
 @media (max-width: 640px) {
@@ -1465,7 +1471,10 @@ body.tt-resizing * { cursor: ns-resize !important; }
   .tt-month-row { grid-template-columns: minmax(0, 1fr) auto; }
   .tt-month-row > .tt-month-days { grid-column: 1 / -1; grid-row: 2; }
   .tt-month-head > span { display: none; }
-  .tt-month-day { font-size: 0.7rem; }
+  .tt-month-day { font-size: 0.7rem; padding-inline: 0; white-space: nowrap; }
+  .tt-month-day b { font-size: 0.62rem; }
+  .tt-month-day b + small { font-size: 0.56rem; }
+  .tt-month-day i { display: none; }
 }
 /* Telefono: un giorno alla volta, scelto toccando il nome del giorno */
 @media (max-width: 640px) {
