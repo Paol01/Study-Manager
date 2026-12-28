@@ -7,7 +7,7 @@ import { stems } from './words.js'
 // che la elencano fra le loro note (program_notes).
 
 const LEVEL_OF_STATUS = { not_started: 0, in_progress: 1, studied: 2, to_consolidate: 2, mastered: 3 }
-const isStudied = (item) => LEVEL_OF_STATUS[item.status] >= 2
+export const isStudied = (item) => LEVEL_OF_STATUS[item.status] >= 2
 
 // Map: id della nota → { items }. Un gruppo del Programma (es. «Lezione 4») non ha un suo stato:
 // se è collegato a una nota, vale per i suoi argomenti che non hanno già una nota loro.

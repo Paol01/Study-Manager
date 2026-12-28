@@ -1,6 +1,7 @@
 import { shiftISO } from '../../utils/daily.js'
 import { esc } from '../../utils/html.js'
 import { fitsSimulation, minutesLeft, planExams } from '../../utils/plan.js'
+import { noteOptions } from './did.js'
 import { clock, itemTitle } from './format.js'
 import { addToToday, moveItem, undoMove } from './state.js'
 
@@ -65,23 +66,11 @@ export function moveHTML(state, items, day) {
 // Note che si possono aggiungere a oggi, divise per materia
 export function addHTML(state) {
   const today = new Set((state.planDay?.items || []).filter((i) => !i.done).flatMap((i) => i.note_ids))
-  const groups = planExams(state.exams, state.today)
-    .map(({ subjectId }) => ({
-      name: state.subjects.get(subjectId)?.name || 'Materia',
-      notes: state.notes.filter(
-        (n) => n.subject_id === subjectId && n.kind !== 'simulazione' && !today.has(n.id) && minutesLeft(n) > 0
-      ),
-    }))
-    .filter((g) => g.notes.length)
-  if (!groups.length) return ''
+  const options = noteOptions(state, (n) => n.kind !== 'simulazione' && !today.has(n.id) && minutesLeft(n) > 0)
+  if (!options) return ''
   return `
     <div class="pl-add">
-      <label>Aggiungi a oggi <select data-add-note><option value="">Scegli un argomento…</option>${groups
-        .map(
-          (g) =>
-            `<optgroup label="${esc(g.name)}">${g.notes.map((n) => `<option value="${n.id}">${esc(n.title)}</option>`).join('')}</optgroup>`
-        )
-        .join('')}</select></label>
+      <label>Aggiungi a oggi <select data-add-note><option value="">Scegli un argomento…</option>${options}</select></label>
       <button type="button" class="ghost" data-add>Aggiungi</button>
     </div>`
 }
