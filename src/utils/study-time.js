@@ -27,6 +27,14 @@ function onDay(session, day) {
   return { subjectId: session.subject_id, topics, start, end, left: minutes }
 }
 
+// Studio già segnato quel giorno (rows: le righe di withPlanTime()) nello stesso orario: [{ row, start, end }]
+export function studiedBetween(rows, day, start, end) {
+  return rows
+    .filter((s) => s.status === 'completed' && sessionDay(s) === day)
+    .map((row) => ({ row, ...onDay(row, day) }))
+    .filter((t) => Math.min(t.end, end) - Math.max(t.start, start) > ROUNDING)
+}
+
 // Una voce senza orario può essere stata studiata in quella sessione? Se la sessione dice quali argomenti ha
 // trattato, solo quando ne hanno uno in comune: altrimenti sono ore diverse. Con i minuti veri del timer (real) sì.
 const canCover = (timer, item) => item.real || !timer.topics.size || (item.topics || []).some((t) => timer.topics.has(t.title))

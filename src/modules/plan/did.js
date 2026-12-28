@@ -267,7 +267,7 @@ export function pastHTML(state) {
           const studied = studiedOn(state, day)
           return `
             <div class="pl-date">
-              <div class="pl-date-head"><h3>${dayName(day)}</h3>${done.length ? `<span class="muted">${formatHours(itemsMinutes(done))}</span>` : ''}</div>
+              <div class="pl-date-head"><h3>${dayName(day)}</h3>${done.length ? `<span class="muted">${formatHours(Math.min(studied, itemsMinutes(done)))}</span>` : ''}</div>
               <div>
                 ${
                   studied >= itemsMinutes(done) + 5 ? `<p class="muted">Con il timer hai studiato ${formatHours(studied)} in tutto.</p>` : ''

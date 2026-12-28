@@ -5,7 +5,7 @@ import { esc } from '../../utils/html.js'
 import { KINDS, planExams } from '../../utils/plan.js'
 import { clock, isOnManyNotes, itemsMinutes, itemTitle } from './format.js'
 import { formatHours } from '../timetable/format.js'
-import { computeRest, openPlan, tickItem } from './state.js'
+import { computeRest, openPlan, studiedOn, tickItem } from './state.js'
 
 // Riquadro «Piano di oggi» della Home: si carica dopo il resto e, se qualcosa non va, resta nascosto.
 // home: { exams, subjects, items, schedule } già caricati dalla Home.
@@ -40,12 +40,15 @@ function draw(el, state, onDone) {
   if (!items.length && !next) return
   const extras = (state.planDay?.extras || []).filter((i) => !i.done)
   const more = itemsMinutes((state.planDay?.extras || []).filter((i) => i.done))
+  const marked = itemsMinutes(items.filter((i) => i.done)) + more
+  // Come nella pagina Piano: due voci fatte nello stesso orario contano una volta sola
+  const done = Math.min(marked, studiedOn(state, state.today))
   el.hidden = false
   el.innerHTML = `
     <div class="home-ov-head">
       <h3>Piano di oggi</h3>
       <div class="bento-daily-meta">
-        ${items.length ? `<span class="badge">${formatHours(itemsMinutes(items.filter((i) => i.done)) + more)} di ${formatHours(itemsMinutes(items) + more)}</span>` : ''}
+        ${items.length ? `<span class="badge">${formatHours(done)} di ${formatHours(itemsMinutes(items) + more - (marked - done))}</span>` : ''}
         <a class="home-ov-link" href="#piano">Apri ›</a>
       </div>
     </div>

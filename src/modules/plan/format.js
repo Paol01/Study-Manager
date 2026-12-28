@@ -10,6 +10,21 @@ export const isOnManyNotes = (item) => ON_MANY_NOTES.has(item.type)
 // Come si chiama una voce: le carte subito dopo lo studio (fresh) non sono ancora un ripasso
 export const kindOf = (item) => (item.fresh ? 'Flashcard' : KINDS[item.type])
 
+// Tipo di voce del piano → attività della sessione
+export const ACTIVITY_OF_TYPE = {
+  teoria: 'Studio teorico',
+  esercizi: 'Esercizi',
+  codice: 'Esercizi',
+  quesiti: 'Esercizi',
+  domande: 'Riproduzione',
+  simulazione: 'Esercizi',
+  correzione: 'Revisione',
+  ripasso: 'Ripasso programmato',
+  mescolate: 'Ripasso programmato',
+  rifai: 'Esercizi',
+  finale: 'Ripasso programmato',
+}
+
 export const itemsMinutes = (items) => items.reduce((tot, i) => tot + itemMinutes(i), 0)
 
 // Titolo di una voce del piano, senza link

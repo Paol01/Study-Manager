@@ -203,7 +203,7 @@ export async function listSessionTimes(from) {
   return check(
     await supabase
       .from('study_sessions')
-      .select('subject_id,status,started_at,ended_at,created_at,duration_minutes,session_items(program_items(title))')
+      .select('id,subject_id,status,started_at,ended_at,created_at,duration_minutes,session_items(program_items(title))')
       .eq('status', 'completed')
       .gte('started_at', `${from}T00:00:00`)
   )
