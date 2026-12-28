@@ -1,0 +1,1 @@
+import{Hn as e,Wn as t}from"./index-DPokHEqk.js";function n(e){let t=Math.floor(e/60),n=Math.round(e%60);return!t&&n?`${n}m`:n?`${t}h ${n}m`:`${t}h`}function r(n){let r=e=>`${Number(e.slice(8))} ${t[Number(e.slice(5,7))-1].slice(0,3).toLowerCase()}`;return`${r(n)} – ${r(e(n,6))}`}export{r as n,n as t};
