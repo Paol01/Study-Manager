@@ -1,5 +1,4 @@
 import {
-  isReview,
   minutesLeft,
   NO_REVIEWS,
   noteMinutes,
@@ -11,7 +10,6 @@ import {
   sectionSpans,
   topicsOf,
 } from './plan.js'
-import { isStudied } from './plan-program.js'
 
 // Quello che si è fatto davvero di una nota, argomento per argomento: funzioni pure.
 // Un argomento si riconosce dal suo id nel Programma o, nelle note senza Programma, dal titolo.
@@ -76,24 +74,24 @@ export function donePatch(note, parts, { day, full = 0, from = 0, done }) {
   }
 }
 
-// Argomenti di teoria che il piano voleva far studiare (items) e che nel Programma adesso sono studiati:
-// [{ note, keys, minutes }]. skip: gli id di quelli segnati dal Piano stesso.
-export function passedTopics(items, notes, skip) {
+export const canRecord = (note) => STUDY_KINDS.has(note.kind) && !note.outside && minutesLeft(note) > 0
+
+// Divide i minuti veri fra le note degli argomenti scelti ([{ note, key, minutes }]), in proporzione a
+// quelli previsti: [{ note, keys, minutes }]. La somma resta quella scritta.
+export function shareTime(topics, total) {
   const found = new Map()
-  for (const item of items.filter((i) => i.type === 'teoria')) {
-    const note = notes.find((n) => n.id === item.note_ids[0])
-    const passed = (item.topics || []).filter(({ title, review }) => {
-      const topic = note?.program?.find((t) => t.title === title)
-      return topic && !review && !skip.has(topic.id) && isStudied(topic) && (isReview(topic) || !topic.missing)
-    })
-    if (!passed.length) continue
-    const minutes = Math.max(5, Math.round(((item.end - item.start) * passed.length) / item.topics.length / 5) * 5)
-    const entry = found.get(note) || { note, keys: [], minutes: 0 }
-    entry.keys.push(...passed.map(({ title }) => note.program.find((t) => t.title === title).id))
-    entry.minutes += minutes
+  for (const { note, key, minutes } of topics) {
+    const entry = found.get(note) || { note, keys: [], expected: 0 }
+    entry.keys.push(key)
+    entry.expected += minutes
     found.set(note, entry)
   }
-  return [...found.values()]
+  let expected = [...found.values()].reduce((tot, e) => tot + e.expected, 0)
+  let left = total
+  return [...found.values()].map(({ note, keys, expected: own }) => {
+    const minutes = Math.max(1, Math.round((left * own) / (expected || 1)))
+    left = Math.max(0, left - minutes)
+    expected -= own
+    return { note, keys, minutes }
+  })
 }
-
-export const canRecord = (note) => STUDY_KINDS.has(note.kind) && !note.outside && minutesLeft(note) > 0

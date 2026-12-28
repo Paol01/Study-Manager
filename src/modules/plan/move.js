@@ -1,7 +1,6 @@
 import { shiftISO } from '../../utils/daily.js'
 import { esc } from '../../utils/html.js'
-import { fitsSimulation, minutesLeft, planExams } from '../../utils/plan.js'
-import { noteOptions } from './did.js'
+import { fitsSimulation, planExams } from '../../utils/plan.js'
 import { clock, itemTitle } from './format.js'
 import { addToToday, moveItem, undoMove } from './state.js'
 
@@ -63,18 +62,6 @@ export function moveHTML(state, items, day) {
     </div>`
 }
 
-// Note che si possono aggiungere a oggi, divise per materia
-export function addHTML(state) {
-  const today = new Set((state.planDay?.items || []).filter((i) => !i.done).flatMap((i) => i.note_ids))
-  const options = noteOptions(state, (n) => n.kind !== 'simulazione' && !today.has(n.id) && minutesLeft(n) > 0)
-  if (!options) return ''
-  return `
-    <div class="pl-add">
-      <label>Aggiungi a oggi <select data-add-note><option value="">Scegli un argomento…</option>${options}</select></label>
-      <button type="button" class="ghost" data-add>Aggiungi</button>
-    </div>`
-}
-
 // Dov'è finita la voce appena spostata
 function movedText(state, { item, title, day }) {
   const name = `«${esc(title)}»`
@@ -127,6 +114,7 @@ export function bindMoves(body, state, { save, redraw }) {
   on('[data-add]', () => {
     const note = state.notes.find((n) => n.id === body.querySelector('[data-add-note]').value)
     if (!note) return
+    state.did = null
     state.moved = null
     save(async () => {
       const before = await addToToday(state, note)
