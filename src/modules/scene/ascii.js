@@ -1,3 +1,4 @@
+import { formPainter } from './forms.js'
 import { clamp, css, ease, mix, WHITE } from './stage.js'
 
 // Stile «Terminale»: la scena 3D è fatta di caratteri. Ogni forma viene campionata a punti, i punti cadono in una
@@ -21,7 +22,12 @@ const SHAPES = [
   (v) => (v < 0.2 ? [1.9 * v * 5, -2.3, 0, -1] : v > 0.8 ? [1.9 * (1 - v) * 5, 2.3, 0, 1] : [1.9, -2.3 + ((v - 0.2) / 0.6) * 4.6, 1, 0]),
 ]
 
+// Prova delle forme: la scelta sta in sm-forma finché non ne resta una
+const chosen = () => localStorage.getItem('sm-forma') || 'solidi'
+
 export function asciiPainter(s) {
+  const kind = chosen()
+  const form = s.options.hub && kind !== 'solidi' ? formPainter(s, kind) : null
   const accent = s.colorOf('--home-accent')
   const { hub: withHubs, avenue } = s.options
   const solids = [] // { hub, list, shape }
@@ -103,6 +109,7 @@ export function asciiPainter(s) {
     if (!withHubs) return
     const byHub = new Map()
     for (const b of s.blocks) byHub.set(b.hub, [...(byHub.get(b.hub) || []), b])
+    if (form) return form.arrange([...byHub].map(([hub, list]) => ({ hub, list })), s.ctx.canvas.clientWidth < 620)
     // In fila davanti a chi guarda; con tante materie si va su due o più piani
     const perRow = s.ctx.canvas.clientWidth < 620 ? 3 : 6
     let n = 0
@@ -269,12 +276,17 @@ export function asciiPainter(s) {
 
   return {
     arrange,
-    ...(withHubs && { yaw: 0.14, pitch: 0.34, margin: 24 }),
+    ...(withHubs && { yaw: form?.yaw ?? 0.14, pitch: form?.pitch ?? 0.34, margin: 24 }),
     draw(dt) {
       tick++
       resize()
       for (const b of s.blocks) b.glow += ((s.hover === b ? 1 : 0) - b.glow) * (s.calm ? 1 : ease(dt, 10))
       drawFloor()
+      if (form) {
+        drawRain(dt)
+        print()
+        return form.draw(dt)
+      }
       if (withHubs) {
         solids.forEach((solid, i) => drawSolid(solid, i, dt))
         for (const b of s.blocks) b.top = s.project(b.hub.X, b.hub.Y, b.hub.up)
