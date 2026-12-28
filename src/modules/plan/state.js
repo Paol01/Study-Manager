@@ -25,7 +25,7 @@ import {
   reviewPatch,
   weakPatches,
 } from '../../utils/plan.js'
-import { chosenTopics, donePatch, openTopics, partsOf, passedTopics, STUDY_KINDS, undoneParts } from '../../utils/plan-done.js'
+import { chosenTopics, donePatch, openTopics, partsOf, STUDY_KINDS, undoneParts } from '../../utils/plan-done.js'
 import {
   followProgram,
   isOutdated,
@@ -94,7 +94,6 @@ export async function openPlan({ items, programNotes, planDay, ...data }) {
   // più vacanza (vedi clearToday)
   const cleared = state.planDay && !state.planDay.extras && state.planDay.items.every((i) => i.done)
   if (cleared || state.planDay?.items.some((i) => isOutdated(i, state.notes))) {
-    await recordFromProgram(state)
     await recomputeToday(state)
     return state
   }
@@ -389,7 +388,7 @@ async function saveParts(state, note, parts, options) {
 
 // Scrive in un giorno quello che si è fatto di una nota: gli argomenti `keys` in `minutes` minuti veri.
 // Gli argomenti di teoria diventano «Studiato» nel Programma. end: a che ora è finita, se si sa.
-async function recordDone(state, day, { note, keys, minutes, end, auto }) {
+async function recordDone(state, day, { note, keys, minutes, end }) {
   const topics = chosenTopics(note, keys)
   const items = note.kind === 'teoria' ? state.links.get(note.id)?.items || [] : []
   const changes = items.filter((t) => topics.some((c) => c.id === t.id) && !isStudied(t)).map((t) => [t, STUDIED])
@@ -410,7 +409,6 @@ async function recordDone(state, day, { note, keys, minutes, end, auto }) {
     // Una nota senza sotto-argomenti si annulla con i minuti di prima
     ...(topics.length ? {} : { from: note.minutes_done }),
     ...(changes.length ? { program: changes.map(([t]) => topicBefore(t)) } : {}),
-    ...(auto ? { auto } : {}),
   }
   await saveRow(state, day, row, { items: [...row.items, entry].sort((a, b) => a.start - b.start) })
   const parts = partsOf(note, topics)
@@ -446,16 +444,15 @@ export async function saveDone(state, day, { replace, ...entry }) {
   await recomputeToday(state)
 }
 
-// Un argomento del piano di oggi segnato «Studiato» nel Programma è stato fatto oggi: resta fra le cose
-// fatte, con i minuti previsti, invece di sparire.
-async function recordFromProgram(state) {
-  const { items, extras } = state.planDay
-  const all = [...items, ...(extras || [])]
-  // Gli argomenti segnati dal Piano stesso hanno già la loro voce
-  const own = new Set(all.flatMap((i) => (i.done && i.program ? i.program.map((t) => t.id) : [])))
-  for (const { note, keys, minutes } of passedTopics(items.filter((i) => !i.done), state.notes, own)) {
-    await recordDone(state, state.today, { note, keys, minutes, auto: true })
+// Salva insieme gli argomenti fatti di più note ([{ note, keys, minutes }]), una voce dopo l'altra
+export async function saveDoneList(state, day, entries) {
+  let end = nowMinutes() - entries.reduce((tot, e) => tot + e.minutes, 0)
+  for (const entry of entries) {
+    end += entry.minutes
+    // In un giorno passato ogni voce segue da sola l'ultima
+    await recordDone(state, day, day === state.today ? { ...entry, end } : entry)
   }
+  await recomputeToday(state)
 }
 
 // Com'è andato il ripasso di un argomento (REVIEW_RATINGS): decide quando torna. Segna fatta la voce, se non lo era.

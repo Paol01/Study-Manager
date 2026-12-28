@@ -35,7 +35,7 @@ import { bindOutcomes, outcomeHTML, pendingOutcomes } from '../exams/outcome.js'
 import { formatHours, formatWeekRange } from '../timetable/format.js'
 import { bindDid, didHTML, didOtherHTML, droppedHTML, pastHTML } from './did.js'
 import { clock, isOnManyNotes, itemsMinutes, kindOf } from './format.js'
-import { addHTML, bindMoves, movedHTML, moveHTML } from './move.js'
+import { bindMoves, movedHTML, moveHTML } from './move.js'
 import { byPlaceHTML, placesHTML } from './program-links.js'
 import { bindRatings, reviewHTML } from './review.js'
 import { bindResults, resultsHTML, resultsLine, resultText } from './results.js'
@@ -294,7 +294,7 @@ function activityMeta(state, items, day) {
   const [item] = items
   const chosen = itemNotes(state, item).some((n) => n.plan_pin && n.plan_from <= day && n.kind === item.type)
   const kind = isOnManyNotes(item) ? '' : `${KINDS[item.type]} · `
-  return `<span class="pl-subject">${esc(subjectOf(state, item.subject_id).name)}</span> · ${kind}${formatHours(itemsMinutes(items))}${chosen ? ' · scelto da te' : ''}${item.auto ? ' · segnato nel Programma' : ''}`
+  return `<span class="pl-subject">${esc(subjectOf(state, item.subject_id).name)}</span> · ${kind}${formatHours(itemsMinutes(items))}${chosen ? ' · scelto da te' : ''}`
 }
 
 // Attività con una riga per ogni tratto di studio; nel piano di oggi ogni tratto si spunta
@@ -420,7 +420,7 @@ function todayHTML(state) {
             ${
               holiday
                 ? HOLIDAY_NOTE
-                : `<p>Per il resto di oggi non c’è niente nel piano. Le ore di studio vengono dall’<a href="#orario">Orario</a>.</p>${button}${addHTML(state)}`
+                : `<p>Per il resto di oggi non c’è niente nel piano. Le ore di studio vengono dall’<a href="#orario">Orario</a>.</p>${button}`
             }
             ${didOtherHTML(state, state.today)}
           </section>
@@ -437,7 +437,7 @@ function todayHTML(state) {
           title: longDate(state.today),
           checkable: true,
           note: examNote + (holiday ? HOLIDAY_NOTE : ''),
-          foot: holiday ? didOtherHTML(state, state.today) : `${addHTML(state)}${didOtherHTML(state, state.today)}<div class="pl-foot"><span class="muted">${late ? 'Per spostare più avanti le voci già passate, ricalcola.' : 'Quello che non spunti torna nei prossimi giorni.'}</span>${button}</div>`,
+          foot: holiday ? didOtherHTML(state, state.today) : `${didOtherHTML(state, state.today)}<div class="pl-foot"><span class="muted">${late ? 'Per spostare più avanti le voci già passate, ricalcola.' : 'Quello che non spunti torna nei prossimi giorni.'}</span>${button}</div>`,
           extra: extrasHTML(state, extras, true) || noExtrasText(state),
         })}
         ${next ? `<section class="card pl-next"><div class="pl-day-head"><h2>${longDate(next.day)}</h2><span class="muted">${formatHours(itemsMinutes(next.items))}</span></div>${briefHTML(state, next.items, next.day)}${nextExtra}</section>` : ''}
