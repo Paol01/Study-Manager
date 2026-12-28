@@ -1,0 +1,42 @@
+/* Effetti dello stile sobrio (utils/motion.js): valgono solo con la classe effetti su <html> */
+@property --spot { syntax: '<percentage>'; inherits: false; initial-value: 0%; }
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  html.effetti .card:not(.bento-hero) {
+    background-image: radial-gradient(420px circle at var(--mx, 50%) var(--my, 0%), color-mix(in srgb, var(--home-accent) var(--spot), transparent), transparent 70%);
+    transition: --spot 0.3s ease, border-color 0.3s ease;
+  }
+  html.effetti .card:not(.bento-hero):hover { --spot: 9%; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html.effetti :is(button, .bento-nav-item, .bento-icon-btn, .home-ov-link) { transition: transform 0.16s ease, background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease; }
+  html.effetti :is(button, .bento-nav-item, .bento-icon-btn):active { transform: scale(0.96); }
+  html.effetti input[type='checkbox'] { transition: transform 0.2s cubic-bezier(0.3, 1.8, 0.5, 1); }
+  html.effetti input[type='checkbox']:active { transform: scale(0.75); }
+}
+
+/* Segno della pagina aperta, che scivola da una voce all'altra */
+html.effetti .nav-ghost { position: fixed; z-index: -1; border-radius: 8px; background: var(--raised); pointer-events: none; }
+html.effetti .is-moving :is(.bento-nav-item, .bento-icon-btn).active { background: none !important; }
+@media (max-width: 1060px) {
+  html.effetti .nav-ghost { background: none; }
+  html.effetti .bento-nav-item { position: relative; }
+  html.effetti :is(.bento-nav-item.active, .nav-ghost)::before {
+    content: '';
+    position: absolute;
+    top: -5px;
+    left: 50%;
+    width: 34px;
+    height: 3px;
+    margin-left: -17px;
+    border-radius: 0 0 3px 3px;
+    background: var(--home-accent);
+  }
+  html.effetti .is-moving .bento-nav-item.active::before { opacity: 0; }
+}
+
+.sparks { position: fixed; inset: 0; z-index: 300; overflow: hidden; pointer-events: none; }
+.sparks i { position: absolute; width: 7px; height: 7px; margin: -3.5px; border-radius: 2px; }
+/* Entrando di lato i riquadri non devono allargare la pagina */
+html.effetti #app-view { overflow-x: clip; }

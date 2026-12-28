@@ -18,6 +18,7 @@ import {
 } from '../../services/database.js'
 import { toISO } from '../../utils/dates.js'
 import { esc } from '../../utils/html.js'
+import { applyMotion, getSavedMotion } from '../../utils/motion.js'
 import { themeButtonsHTML, wireThemeButtons, getSavedStyle, applyStyle, getSavedGlass, applyGlass } from '../../utils/theme.js'
 import { askConfirm } from '../../utils/confirm.js'
 
@@ -131,6 +132,10 @@ function draw(status, body, session, state) {
       </div>
       <p class="muted set-row">Colore del sito</p>
       ${themeButtonsHTML()}
+      <div class="set-row" id="set-motion-row" ${getSavedStyle() === 'sobrio' ? '' : 'hidden'}>
+        <label for="set-motion" class="muted">Transizioni ed effetti</label>
+        <input type="checkbox" id="set-motion" ${getSavedMotion() ? 'checked' : ''} />
+      </div>
       <div class="set-row" id="set-glass-row" ${getSavedStyle() === 'classico' ? '' : 'hidden'}>
         <label for="set-glass" class="muted">Effetto vetro (liquid glass)</label>
         <input type="checkbox" id="set-glass" ${getSavedGlass() ? 'checked' : ''} />
@@ -255,8 +260,11 @@ function draw(status, body, session, state) {
 
   body.querySelector('#set-style').addEventListener('change', (e) => {
     const style = applyStyle(e.target.value)
+    applyMotion()
     body.querySelector('#set-glass-row').hidden = style !== 'classico'
+    body.querySelector('#set-motion-row').hidden = style !== 'sobrio'
   })
+  body.querySelector('#set-motion').addEventListener('change', (e) => applyMotion(e.target.checked))
 
   body.querySelector('#set-glass').addEventListener('change', (e) => {
     applyGlass(e.target.checked)

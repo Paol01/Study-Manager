@@ -2,6 +2,8 @@ import './styles/main.css'
 import './styles/liquid-glass.css'
 import './styles/sobrio.css'
 import './styles/citta.css'
+import './styles/effetti.css'
+import { applyMotion, enterPage, navState, watchMotion } from './utils/motion.js'
 import { applyTheme, getSavedTheme, applyStyle, getSavedStyle } from './utils/theme.js'
 import { onAuthChange, signOut } from './services/auth.js'
 import { renderLogin } from './modules/auth/login.js'
@@ -89,6 +91,7 @@ const MORE_SECTIONS = [
 const app = document.getElementById('app')
 applyTheme(getSavedTheme())
 applyStyle(getSavedStyle())
+applyMotion()
 
 let session = null
 let rendered = false
@@ -136,6 +139,7 @@ function ensureShell() {
     app.innerHTML = `<header id="app-navbar" class="app-navbar"></header><div id="app-view"></div>`
     navbar = app.querySelector('#app-navbar')
     view = app.querySelector('#app-view')
+    watchMotion(view)
     if (navbarObserver) navbarObserver.disconnect()
     if (typeof ResizeObserver !== 'undefined') {
       navbarObserver = new ResizeObserver(() => syncNavbarHeight(navbar))
@@ -186,12 +190,16 @@ function route() {
   const { navbar, view } = ensureShell()
   const [page, id] = location.hash.replace('#', '').split('/')
   const activePage = NAV_SECTIONS.some((s) => s.id === page) || ['impostazioni', 'palestra', 'altro'].includes(page) ? page : 'home'
+  const before = navState(navbar)
   renderNavbar(navbar, activePage)
 
   const key = PAGES[page] ? page : 'home'
   document.title = `${PAGE_TITLES[key]} · Study Manager`
   // Cambiando pagina si riparte dall'alto (prima restava lo scorrimento della pagina precedente)
-  if (key !== lastPage) window.scrollTo(0, 0)
+  if (key !== lastPage) {
+    window.scrollTo(0, 0)
+    enterPage(navbar, before)
+  }
   lastPage = key
   const routeId = ++routeCount
   if (!loadedPages.has(key)) view.innerHTML = '<p class="muted page-loading">Caricamento…</p>'
