@@ -99,8 +99,18 @@ returns json language sql stable security definer set search_path = '' as $$
     -- piano di studio di oggi e di domani (study_plan.sql): fissato dal sito o ancora in bozza
     'plan', coalesce((
       select json_agg(json_build_object('d', d.day, 's', (x.v->>'start')::int, 'e', (x.v->>'end')::int, 'k', x.v->>'type',
-        't', case x.v->>'type' when 'ripasso' then case when x.v->>'fresh' = 'true' then 'Flashcard' else 'Ripasso' end when 'finale' then 'Ripasso finale' when 'mescolate' then 'Carte mescolate'
-          else left(case x.v->>'type' when 'correzione' then 'Correzione: ' when 'rifai' then 'Da rifare: ' else '' end || coalesce(n.title, 'Studio'), 120) end,
+        -- label: le lezioni del Programma, scritte dal sito (le note solo dove non c'è). Simulazioni e simili hanno il loro nome
+        't', left(case
+          when x.v->>'type' = 'finale' then 'Ripasso finale'
+          when x.v->>'type' = 'mescolate' then 'Carte mescolate'
+          when x.v->>'type' in ('simulazione', 'correzione') or coalesce(x.v->>'label', '') = '' then
+            case x.v->>'type' when 'ripasso' then case when x.v->>'fresh' = 'true' then 'Flashcard' else 'Ripasso' end
+              when 'correzione' then 'Correzione: ' || coalesce(n.title, 'Studio')
+              when 'rifai' then 'Da rifare: ' || coalesce(n.title, 'Studio')
+              else coalesce(n.title, 'Studio') end
+          else case x.v->>'type' when 'esercizi' then 'Esercizi: ' when 'codice' then 'Codice: ' when 'quesiti' then 'Quesiti: '
+            when 'domande' then 'Domande: ' when 'rifai' then 'Da rifare: ' else '' end || (x.v->>'label')
+          end, 120),
         'n', s.name, 'c', s.color, 'ok', coalesce((x.v->>'done')::boolean, false)) order by d.day, (x.v->>'start')::int)
       from public.plan_days d
       cross join lateral jsonb_array_elements(d.items) x(v)
