@@ -1,8 +1,8 @@
 import { clamp, css, ease, mix, WHITE } from './stage.js'
 
 // Figure del Terminale per le scene con le materie (Home ed Esami): ogni materia ha un solido al neon tutto suo,
-// scelto dal nome, quindi una materia nuova ha la sua figura senza aggiungere niente. In prova tre modi di
-// mostrare i progressi (sm-forma): la figura si riempie, è fatta di strati (le lezioni) o ha un anello attorno.
+// scelto dal nome, quindi una materia nuova ha la sua figura senza aggiungere niente. La figura è fatta di strati,
+// uno per lezione: le lezioni finite stanno in basso e sono accese, quindi si vede subito quanto manca.
 const TAU = Math.PI * 2
 const SLICES = 20 // parti di una figura quando la materia ha una voce sola (Esami)
 const RADIUS = 2.9
@@ -116,7 +116,6 @@ function slice(faces, z) {
 
 export function figurePainter(s) {
   const { ctx } = s
-  const mode = localStorage.getItem('sm-forma') || 'riempi'
   let all = []
   let hit = null
 
@@ -148,32 +147,18 @@ export function figurePainter(s) {
     ctx.fillStyle = g
     ctx.fillRect(p[0] - r, p[1] - r, r * 2, r * 2)
   }
-  const number = (o, x, y, size) => {
-    ctx.font = `700 ${size}px ${s.font}`
-    ctx.textAlign = 'center'
-    ctx.lineJoin = 'round'
-    ctx.lineWidth = size * 0.22
-    ctx.strokeStyle = css(s.bg, 0.85)
-    const label = `${Math.round(o.full * 100)}%`
-    ctx.strokeText(label, x, y + size * 0.35)
-    ctx.fillStyle = '#fff'
-    ctx.fillText(label, x, y + size * 0.35)
-    ctx.lineJoin = 'miter'
-  }
 
   const drawFigure = (o, dt) => {
     const mid = s.project(o.hub.X, 0, o.hub.up)
     const k = mid[3]
     const { color } = o.hub
-    const above = [mid[0], mid[1] - k * 1.4] // l'etichetta non copre la percentuale
+    const above = [mid[0], mid[1] - k * 1.4]
     const dx = s.mouse.x - mid[0]
     const over = s.mouse.on && Math.hypot(dx, s.mouse.y - mid[1]) < k * RADIUS * 1.15
     o.lean += ((over && !s.calm ? dx / (k * 3) : 0) - o.lean) * (s.calm ? 1 : ease(dt, 6))
     if (!s.calm && !over) o.spin += dt * 0.3
     const [ca, sa] = [Math.cos(o.spin + o.lean), Math.sin(o.spin + o.lean)]
-    const scale = mode === 'anello' ? 0.62 : 1
-    const lift = mode === 'anello' ? 0.25 : 0
-    const at = ([x, y, z]) => s.project(o.hub.X + (x * ca - y * sa) * scale, (x * sa + y * ca) * scale, o.hub.up + lift + z * scale)
+    const at = ([x, y, z]) => s.project(o.hub.X + x * ca - y * sa, x * sa + y * ca, o.hub.up + z)
     const shade = (pts) => {
       const xs = pts.map((p) => p[0])
       return clamp((Math.max(...xs) + Math.min(...xs)) / 2 - mid[0], -k * 3, k * 3) / (k * 3)
@@ -191,80 +176,28 @@ export function figurePainter(s) {
     glow([0, 0], k * 2.9, color, 0.08 + 0.26 * o.full)
     ctx.restore()
 
-    if (mode === 'riempi') {
-      const z = o.low + (o.high - o.low) * o.full
-      for (const f of faces) if (!f.front) s.poly(f.pts, css(dim, 0.28), css(dim), w * 0.8)
-      if (o.full > 0.004) {
-        for (const f of faces) {
-          if (!f.front) continue
-          const part = cut(f.face, z, 1)
-          const body = mix(mix(color, s.bg, 0.12), s.bg, 0.22 + shade(f.pts) * 0.2)
-          if (part.length > 2) s.poly(part.map(at), css(body), css(mix(color, WHITE, 0.25)), w)
-        }
-        const top = o.full < 0.996 ? slice(o.faces, z).map(at) : []
-        if (top.length > 2) s.poly(top, css(mix(color, WHITE, 0.38)), css(mix(color, WHITE, 0.8)), w)
+    const n = o.cells.length
+    const tall = (o.high - o.low) / n
+    const air = n > 1 ? Math.min(tall * 0.34, 0.2) : 0
+    const last = o.on.findLastIndex((q) => q > 0.5)
+    o.cells.forEach((c, j) => {
+      const [from, to] = [o.low + tall * j + air / 2, o.low + tall * (j + 1) - air / 2]
+      const me = c === s.hover
+      const top = slice(o.faces, to - 1e-4).map(at)
+      const col = me ? WHITE : color
+      const on = clamp(o.on[j], 0, 1)
+      const ys = top.map((p) => p[1])
+      const low = slice(o.faces, from + 1e-4).map(at)
+      if (over && low.length && s.mouse.y >= Math.min(...ys) && s.mouse.y <= Math.max(...low.map((p) => p[1])) + 2) hit = Object.assign(c, { top: above })
+      for (const f of faces) {
+        if (!f.front) continue
+        const band = cut(cut(f.face, to, 1), from, -1)
+        if (band.length < 3) continue
+        const body = mix(mix(s.bg, color, 0.1), mix(col, s.bg, 0.24 + shade(f.pts) * 0.22), on)
+        s.poly(band.map(at), css(body), css(mix(dim, mix(col, s.bg, 0.05), on)), w * 0.5)
       }
-      for (const f of faces) if (f.front) s.poly(f.pts, css(color, 0.05), css(mix(color, s.bg, 0.25), 0.75), w)
-      number(o, mid[0], mid[1], clamp(k * 1.25, 15, 38))
-    }
-
-    if (mode === 'pezzi') {
-      const n = o.cells.length
-      const tall = (o.high - o.low) / n
-      const air = n > 1 ? Math.min(tall * 0.34, 0.2) : 0
-      const last = o.on.findLastIndex((q) => q > 0.5)
-      o.cells.forEach((c, j) => {
-        const [from, to] = [o.low + tall * j + air / 2, o.low + tall * (j + 1) - air / 2]
-        const me = c === s.hover
-        const top = slice(o.faces, to - 1e-4).map(at)
-        const col = me ? WHITE : color
-        const on = clamp(o.on[j], 0, 1)
-        const ys = top.map((p) => p[1])
-        const low = slice(o.faces, from + 1e-4).map(at)
-        if (over && low.length && s.mouse.y >= Math.min(...ys) && s.mouse.y <= Math.max(...low.map((p) => p[1])) + 2) hit = Object.assign(c, { top: above })
-        for (const f of faces) {
-          if (!f.front) continue
-          const band = cut(cut(f.face, to, 1), from, -1)
-          if (band.length < 3) continue
-          const body = mix(mix(s.bg, color, 0.1), mix(col, s.bg, 0.24 + shade(f.pts) * 0.22), on)
-          s.poly(band.map(at), css(body), css(mix(dim, mix(col, s.bg, 0.05), on)), w * 0.5)
-        }
-        if (top.length > 2) s.poly(top, css(mix(mix(s.bg, color, 0.14), mix(col, WHITE, j === last ? 0.4 : 0.12), on)), css(mix(dim, mix(col, WHITE, j === last ? 0.7 : 0.2), on)), w * 0.5)
-      })
-      number(o, mid[0], mid[1], clamp(k * 1.25, 15, 38))
-    }
-
-    if (mode === 'anello') {
-      for (const f of faces) if (!f.front) s.poly(f.pts, css(dim, 0.3), css(dim), w * 0.7)
-      for (const f of faces) if (f.front) s.poly(f.pts, css(mix(color, s.bg, 0.5 + shade(f.pts) * 0.25), 0.8), css(mix(color, WHITE, 0.3)), w)
-      const n = o.cells.length
-      const open = 0.9 // apertura in basso, dove sta il numero
-      const span = TAU - open
-      const first = Math.PI / 2 + open / 2
-      const r = k * RADIUS * 1.02
-      const air = n > 1 ? Math.min(0.045, (span / n) * 0.3) : 0
-      ctx.lineCap = 'butt'
-      o.cells.forEach((c, j) => {
-        const [a, b] = [first + (span * j) / n + air / 2, first + (span * (j + 1)) / n - air / 2]
-        const angle = (Math.atan2(s.mouse.y - mid[1], dx) + TAU * 2 - first) % TAU
-        const far = Math.hypot(dx, s.mouse.y - mid[1])
-        if (s.mouse.on && far > r * 0.8 && far < r * 1.25 && angle >= (span * j) / n && angle < (span * (j + 1)) / n) hit = Object.assign(c, { top: above })
-        const arc = (e, col, wide) => {
-          ctx.beginPath()
-          ctx.arc(mid[0], mid[1], r, a, e)
-          ctx.strokeStyle = col
-          ctx.lineWidth = wide
-          ctx.stroke()
-        }
-        const me = c === s.hover
-        arc(b, css(mix(s.bg, me ? WHITE : color, me ? 0.6 : 0.24)), k * 0.42)
-        if (o.on[j] > 0.01) {
-          arc(a + (b - a) * o.on[j], css(color, 0.25), k * 0.8)
-          arc(a + (b - a) * o.on[j], css(me ? WHITE : mix(color, WHITE, 0.2)), k * 0.42)
-        }
-      })
-      number(o, mid[0], mid[1] + r * 0.9, clamp(k * 1.05, 15, 32))
-    }
+      if (top.length > 2) s.poly(top, css(mix(mix(s.bg, color, 0.14), mix(col, WHITE, j === last ? 0.4 : 0.12), on)), css(mix(dim, mix(col, WHITE, j === last ? 0.7 : 0.2), on)), w * 0.5)
+    })
 
     // Dentro alla figura, ma su nessuna lezione precisa: il conto della materia
     if (over && !hit) {

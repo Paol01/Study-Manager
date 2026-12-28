@@ -169,7 +169,7 @@ const SCENES = {
         return {
           name: s.name,
           pct,
-          sub: days ? `${days} ${days === 1 ? 'giorno' : 'giorni'}` : 'oggi',
+          sub: `${pct}%, ${days ? `${days} ${days === 1 ? 'giorno' : 'giorni'}` : 'oggi'}`,
           color: s.color,
           x: (i - (next.length - 1) / 2) * 7,
           blocks: [{ name: s.name, sub: `${pct}% del Programma, esame il ${dayNumber(date)}/${Number(date.slice(5, 7))}`, h: 5.5, part: pct / 100 }],
