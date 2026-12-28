@@ -12,6 +12,8 @@ const ROUNDING = 2
 
 const sessionDay = (s) => localDate(s.ended_at || s.started_at || s.created_at)
 
+export const daySessions = (sessions, day) => sessions.filter((s) => sessionDay(s) === day)
+
 // Una sessione sul suo giorno: { subjectId, topics, start, end, left }, in minuti dalla mezzanotte
 // (topics: i titoli degli argomenti scelti nel riepilogo; left: minuti non ancora abbinati a una voce).
 // Se i minuti scritti a mano non stanno fra inizio e fine, finiscono alla fine.

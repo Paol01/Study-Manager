@@ -386,13 +386,14 @@ function examsHTML(state) {
         .map((e) => {
           const notes = state.notes.filter((n) => n.subject_id === e.subjectId)
           const left = notes.reduce((tot, n) => tot + minutesLeft(n), 0)
-          const done = studiedFor(state, e.subjectId)
-          const part = done + left ? Math.round((done / (done + left)) * 100) : 100
+          const { total, today } = studiedFor(state, e.subjectId)
+          const studied = total ? `${formatHours(total)} studiate in tutto${today ? `, ${formatHours(today)} oggi` : ''} · ` : ''
+          const part = total + left ? Math.round((total / (total + left)) * 100) : 100
           return `
             <div class="pl-goal" style="${colorOf(state, e.subjectId)}">
               <div class="pl-goal-head"><strong>${esc(subjectOf(state, e.subjectId).name)}</strong><span>${daysTo(state, e.date)}</span></div>
               <div class="pl-bar" role="img" aria-label="Studiato il ${part}%"><i style="width:${part}%"></i></div>
-              <p class="pl-meta">${shortDate(e.date)} · ${done ? `${formatHours(done)} studiate, ` : ''}${formatHours(left)} da fare</p>
+              <p class="pl-meta">${shortDate(e.date)} · ${studied}${formatHours(left)} da fare</p>
               ${resultsLine(state, e.subjectId)}
             </div>`
         })

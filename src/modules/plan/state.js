@@ -38,7 +38,7 @@ import {
   programPlaces,
   topicsPatch,
 } from '../../utils/plan-program.js'
-import { studyMinutes, subjectMinutes } from '../../utils/study-time.js'
+import { daySessions, studyMinutes, subjectMinutes } from '../../utils/study-time.js'
 
 // Stato del piano e salvataggi: li usano la pagina Piano e il riquadro della Home
 
@@ -382,10 +382,15 @@ export function studiedOn(state, day) {
 }
 
 // Minuti studiati per una materia, fra Piano e timer. Quelli segnati prima di STUDY_DAYS restano nelle note.
+// Restituisce { total, today }: tutti i minuti e quelli di oggi.
 export function studiedFor(state, subjectId) {
-  const days = [...state.older, ...state.past, ...(state.planDay ? [{ ...state.planDay, day: state.today }] : [])]
+  const today = state.planDay ? [{ ...state.planDay, day: state.today }] : []
+  const days = [...state.older, ...state.past, ...today]
   const inNotes = state.notes.reduce((tot, n) => tot + (n.subject_id === subjectId ? n.minutes_done : 0), 0)
-  return Math.max(subjectMinutes(state.sessions, days, subjectId), inNotes)
+  return {
+    total: Math.max(subjectMinutes(state.sessions, days, subjectId), inNotes),
+    today: subjectMinutes(daySessions(state.sessions, state.today), today, subjectId),
+  }
 }
 
 // Riga di un giorno da modificare. Una bozza passata non è mai stata un piano vero: riparte vuota.
