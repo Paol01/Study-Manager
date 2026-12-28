@@ -1,12 +1,13 @@
 // Base comune delle scene 3D (canvas 2D, senza librerie): camera, puntatore, onde, scritte e ciclo di
-// disegno. Cosa si vede lo decide il disegnatore dello stile (city.js, net.js, holo.js).
+// disegno. Cosa si vede lo decide il disegnatore dello stile (city.js, net.js, galaxy.js).
 // groups: [{ name, sub, color, cols, x, blocks: [{ name, sub, h, part, now, color, seg, tag }] }]
 //   h = altezza; part = quanto è acceso (0-1); now = elemento bianco; seg = tratti di colori diversi
 //   [{ color, h }]; tag = scritta alla base; x = posizione, per chi non vuole la disposizione automatica
 // options: { hub: nome del gruppo sopra ai suoi elementi, avenue: un gruppo per riga, tags, yaw, pitch,
 //   region: (w, h) => [x, y, w, h], la zona della scena da riempire }
 // makePainter(s) → { arrange(): sposta gli elementi dopo la disposizione automatica, draw(dt): disegna e
-//   restituisce l'elemento sotto al puntatore, after(dt): quello che va sopra, hubMark, tagY }
+//   restituisce l'elemento sotto al puntatore, after(dt): quello che va sopra, hubMark, tagY,
+//   frame: punti [X, Y, Z] da inquadrare al posto degli elementi, per chi li fa muovere, pitch }
 // Restituisce { set(groups) } per aggiornare la scena quando i dati cambiano.
 export const STEP = 1.62
 export const HALF = 0.56 // mezzo lato di un palazzo
@@ -163,13 +164,14 @@ export function mountScene(canvas, groups, options, makePainter) {
       y0 = Math.min(y0, p[1])
       y1 = Math.max(y1, p[1])
     }
-    for (const b of blocks) {
+    if (painter.frame) for (const [X, Y, Z] of painter.frame) add(project(X, Y, Z))
+    else for (const b of blocks) {
       for (const [a, c] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
         add(project(b.X + a * (b.r || HALF * 1.25), b.Y + c * (b.r || HALF * 1.25), 0))
         add(project(b.X + a * (b.r || HALF * 1.25), b.Y + c * (b.r || HALF * 1.25), b.h))
       }
     }
-    for (const h of hubs) add(project(h.X, h.Y, h.Z))
+    if (!painter.frame) for (const h of hubs) add(project(h.X, h.Y, h.Z))
     const [rx, ry, rw, rh] = zone()
     const top = hubs.length ? 66 : 28
     narrow = rw / Math.max(1, hubs.length) < 250
@@ -342,6 +344,8 @@ export function mountScene(canvas, groups, options, makePainter) {
   const painter = makePainter({
     ctx, options, wide, calm, mouse, bg, gridColor, colorOf, project, near, wave, poly, line, dot, inside, drawGrid,
     get W() { return W },
+    get H() { return H },
+    get shift() { return cam.dx },
     get T() { return T },
     get blocks() { return blocks },
     get hubs() { return hubs },
@@ -349,6 +353,7 @@ export function mountScene(canvas, groups, options, makePainter) {
     get turn() { return [cs, sn] },
   })
   build(groups)
+  cam.pitch = painter.pitch ?? cam.pitch
 
   // Il disegno si ferma fuori dallo schermo e rallenta quando nessuno tocca la scena
   let visible = true

@@ -1,5 +1,5 @@
 import { cityPainter } from './city.js'
-import { holoPainter } from './holo.js'
+import { galaxyPainter } from './galaxy.js'
 import { netPainter } from './net.js'
 import { mountScene } from './stage.js'
 import { flattenTree, buildTree, leafPct, nodeProgress, subjectProgress } from '../../utils/calculations.js'
@@ -11,10 +11,10 @@ import { isHoliday } from '../../utils/timetable.js'
 import { clock, isOnManyNotes, itemTitle, kindOf } from '../plan/format.js'
 import { formatHours } from '../timetable/format.js'
 
-// Cosa mostra la scena 3D in ogni pagina: gli elementi sono palazzi, nodi o cime secondo lo stile. Ogni funzione riceve i dati che la
+// Cosa mostra la scena 3D in ogni pagina: gli elementi sono palazzi, nodi o stelle secondo lo stile. Ogni funzione riceve i dati che la
 // pagina ha già caricato (utils/scene.js) e non legge niente dal database. Le pagine senza una voce qui
 // restano senza scena.
-const PAINTERS = { citta: cityPainter, rete: netPainter, ologramma: holoPainter }
+const PAINTERS = { citta: cityPainter, rete: netPainter, galassia: galaxyPainter }
 const DAYS = ['lun', 'mar', 'mer', 'gio', 'ven', 'sab', 'dom']
 const MAX_BLOCKS = 40 // elementi per materia: con più argomenti si passa ai loro gruppi (le lezioni)
 const accent = () => getComputedStyle(document.documentElement).getPropertyValue('--home-accent').trim()

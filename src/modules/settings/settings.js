@@ -127,7 +127,7 @@ function draw(status, body, session, state) {
           <option value="sobrio" ${getSavedStyle() === 'sobrio' ? 'selected' : ''}>Nuovo (sobrio)</option>
           <option value="citta" ${getSavedStyle() === 'citta' ? 'selected' : ''}>Città 3D</option>
           <option value="rete" ${getSavedStyle() === 'rete' ? 'selected' : ''}>Rete 3D</option>
-          <option value="ologramma" ${getSavedStyle() === 'ologramma' ? 'selected' : ''}>Ologramma 3D</option>
+          <option value="galassia" ${getSavedStyle() === 'galassia' ? 'selected' : ''}>Galassia 3D</option>
           <option value="classico" ${getSavedStyle() === 'classico' ? 'selected' : ''}>Vecchio (classico)</option>
         </select>
       </div>

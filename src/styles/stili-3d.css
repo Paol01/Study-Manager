@@ -1,13 +1,13 @@
 /*
-  Stili con una scena 3D in testa alle pagine (modules/scene): Città, Rete e Ologramma.
+  Stili con una scena 3D in testa alle pagine (modules/scene): Città, Rete e Galassia.
   Si appoggiano a sobrio.css (data-stile resta «sobrio»). La classe tre-d su <html> vale per tutti e tre,
-  citta / rete / ologramma danno colori, carattere e angoli.
+  citta / rete / galassia danno colori, carattere e angoli.
 */
 @font-face { font-family: 'Chakra Petch'; font-weight: 400 500; font-display: swap; src: url('../assets/fonts/chakra-petch-latin-500-normal.woff2') format('woff2'); }
 @font-face { font-family: 'Chakra Petch'; font-weight: 600; font-display: swap; src: url('../assets/fonts/chakra-petch-latin-600-normal.woff2') format('woff2'); }
 @font-face { font-family: 'Chakra Petch'; font-weight: 700; font-display: swap; src: url('../assets/fonts/chakra-petch-latin-700-normal.woff2') format('woff2'); }
 @font-face { font-family: 'Sora'; font-weight: 100 800; font-display: swap; src: url('../assets/fonts/sora-latin-wght-normal.woff2') format('woff2'); }
-@font-face { font-family: 'Oxanium'; font-weight: 200 800; font-display: swap; src: url('../assets/fonts/oxanium-latin-wght-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Jost'; font-weight: 100 900; font-display: swap; src: url('../assets/fonts/jost-latin-wght-normal.woff2') format('woff2'); }
 
 /* ---------- Città: blu notte e neon ---------- */
 html.citta[data-stile][data-theme] {
@@ -50,26 +50,27 @@ html.rete[data-stile][data-theme] {
   --r-ctl: 8px;
 }
 
-/* ---------- Ologramma: tutto della tinta scelta in Impostazioni, su un fondo quasi nero ---------- */
-html.ologramma[data-stile][data-theme] {
-  --bg: color-mix(in oklab, var(--home-accent) 17%, #000);
-  --surface: color-mix(in oklab, var(--home-accent) 22%, #000);
-  --raised: color-mix(in oklab, var(--home-accent) 31%, #000);
-  --card: color-mix(in oklab, var(--home-accent) 31%, #000);
-  --card-elevated: color-mix(in oklab, var(--home-accent) 26%, #000);
-  --border: color-mix(in oklab, var(--home-accent) 50%, #000);
-  --text: #fff7ef;
-  --muted: color-mix(in oklab, var(--home-accent) 30%, #dedede);
-  --on-accent: #120a06;
-  --scene-grid: var(--home-accent);
-  --scene-line: var(--home-accent);
-  --scene-glow: color-mix(in oklab, var(--home-accent) 36%, #000);
-  --home-accent: #ff9d3c;
-  --menu-bg: color-mix(in oklab, var(--home-accent) 13%, #000);
-  --font: 'Oxanium';
-  --r-box: 2px;
-  --r-ctl: 2px;
+/* ---------- Galassia: nero spaziale e viola, angoli tondi ---------- */
+html.galassia[data-stile][data-theme] {
+  --bg: #080617;
+  --surface: #110d29;
+  --raised: #221a4a;
+  --card: #221a4a;
+  --card-elevated: #19133a;
+  --border: #43367f;
+  --text: #f7f4ff;
+  --muted: #bdb3e6;
+  --on-accent: #0d0820;
+  --scene-grid: #9a86ff;
+  --scene-line: #ffe3b0;
+  --scene-glow: #2a1a63;
+  --home-accent: #ffb03d;
+  --menu-bg: #05040f;
+  --font: 'Jost';
+  --r-box: 14px;
+  --r-ctl: 10px;
 }
+html.galassia[data-stile] body { font-size: 1.05rem; }
 
 /* ---------- I sei colori del sito, uguali nei tre stili ---------- */
 html.tre-d[data-stile][data-theme='teal'], html.tre-d[data-stile] [data-theme-pick='teal'] { --home-accent: #3ce7ff; --pick: #3ce7ff; }

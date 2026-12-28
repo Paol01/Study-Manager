@@ -20,7 +20,7 @@ export function applyTheme(themeId) {
 
 // Stile del sito: "sobrio" (sobrio.css, predefinito), quelli con la scena 3D (sobrio con sopra stili-3d.css)
 // oppure "classico", quello di prima del 26/12/2026
-export const STYLES_3D = ['citta', 'rete', 'ologramma']
+export const STYLES_3D = ['citta', 'rete', 'galassia']
 const STYLES = ['sobrio', ...STYLES_3D, 'classico']
 
 export function getSavedStyle() {

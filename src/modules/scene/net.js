@@ -1,5 +1,6 @@
+import { nearest, node, partOf } from './shapes.js'
 import { WHITE, clamp, css, ease, mix } from './stage.js'
-import { makeTerrain, nearest } from './terrain.js'
+import { makeTerrain } from './terrain.js'
 
 // Stile «Rete»: ogni elemento è un nodo sospeso su un terreno a maglie, pieno se è fatto e vuoto se è da fare
 const GOLDEN = 2.399 // angolo che distribuisce i nodi attorno al centro senza sovrapporli
@@ -50,26 +51,6 @@ export function netPainter(s) {
     terrain.rebuild()
   }
 
-  const node = (p, r, color, part, glow, dim = 1) => {
-    const on = part > 0
-    if (on || glow > 0.1) s.dot(p, r * 2.1, css(color, (0.2 + glow * 0.2) * dim))
-    s.dot(p, r, css(s.bg, dim))
-    if (on) {
-      // Un nodo a metà è pieno per la parte già studiata
-      s.ctx.beginPath()
-      s.ctx.moveTo(p[0], p[1])
-      s.ctx.arc(p[0], p[1], r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(part, 1))
-      s.ctx.fillStyle = css(color, dim)
-      s.ctx.fill()
-    }
-    s.ctx.beginPath()
-    s.ctx.arc(p[0], p[1], r, 0, 7)
-    s.ctx.strokeStyle = css(mix(color, WHITE, glow * 0.6), dim)
-    s.ctx.lineWidth = 1.6
-    s.ctx.stroke()
-  }
-
-  const partOf = (b) => (b.now ? 1 : clamp(b.part ?? 0, 0, 1))
   const alone = (b) => withHubs && b.r === 2.5
 
   return {
@@ -115,7 +96,7 @@ export function netPainter(s) {
             const p = s.project(b.X + 2.4 * Math.cos(a), b.Y + 2.4 * Math.sin(a), b.z)
             const on = (i + 0.5) / RING <= partOf(b)
             if (on) s.line(b.hub.p, p, css(b.rgb, me ? 0.9 : 0.45), 1.1)
-            node(p, (on ? 5 : 3.6) * clamp(p[3] / 30, 0.6, 1.2), b.rgb, on ? 1 : 0, me ? 0.6 : 0)
+            node(s, p, (on ? 5 : 3.6) * clamp(p[3] / 30, 0.6, 1.2), b.rgb, on ? 1 : 0, me ? 0.6 : 0)
           }
         } else if (withHubs) {
           const other = hover && hover.hub !== b.hub
@@ -138,14 +119,14 @@ export function netPainter(s) {
         const r = (withHubs ? 6 : 8.5) * clamp(b.top[3] / 30, 0.62, 1.25) * (1 + b.glow * 0.6)
         const dim = hover && withHubs && hover.hub !== b.hub ? 0.4 : 1
         if (!b.seg?.length) {
-          node(b.top, r, b.rgb, partOf(b), b.glow, dim)
+          node(s, b.top, r, b.rgb, partOf(b), b.glow, dim)
           continue
         }
         // Un nodo per materia, infilati sullo stesso stelo
         let z = 0
         for (const seg of b.seg) {
           z += seg.h * (b.z / b.h)
-          node(s.project(b.X, b.Y, z), r, seg.rgb, 1, b.glow)
+          node(s, s.project(b.X, b.Y, z), r, seg.rgb, 1, b.glow)
         }
       }
     },
