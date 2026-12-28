@@ -1,5 +1,5 @@
-import { formPainter } from './forms.js'
 import { clamp, css, ease, mix, WHITE } from './stage.js'
+import { symbolPainter } from './symbols.js'
 
 // Stile «Terminale»: la scena 3D è fatta di caratteri. Ogni forma viene campionata a punti, i punti cadono in una
 // griglia di celle con la loro profondità e ogni cella diventa una lettera, più piena dove batte la luce.
@@ -27,7 +27,7 @@ const chosen = () => localStorage.getItem('sm-forma') || 'solidi'
 
 export function asciiPainter(s) {
   const kind = chosen()
-  const form = s.options.hub && kind !== 'solidi' ? formPainter(s, kind) : null
+  const form = s.options.hub && kind !== 'solidi' ? symbolPainter(s, kind) : null
   const accent = s.colorOf('--home-accent')
   const { hub: withHubs, avenue } = s.options
   const solids = [] // { hub, list, shape }
@@ -109,7 +109,7 @@ export function asciiPainter(s) {
     if (!withHubs) return
     const byHub = new Map()
     for (const b of s.blocks) byHub.set(b.hub, [...(byHub.get(b.hub) || []), b])
-    if (form) return form.arrange([...byHub].map(([hub, list]) => ({ hub, list })), s.ctx.canvas.clientWidth < 620)
+    if (form) return form.arrange([...byHub].map(([hub, list]) => ({ hub, list })))
     // In fila davanti a chi guarda; con tante materie si va su due o più piani
     const perRow = s.ctx.canvas.clientWidth < 620 ? 3 : 6
     let n = 0
@@ -276,7 +276,7 @@ export function asciiPainter(s) {
 
   return {
     arrange,
-    ...(withHubs && { yaw: form?.yaw ?? 0.14, pitch: form?.pitch ?? 0.34, margin: 24 }),
+    ...(withHubs && { yaw: form ? 0.02 : 0.14, pitch: form ? 0.2 : 0.34, margin: 24 }),
     draw(dt) {
       tick++
       resize()
