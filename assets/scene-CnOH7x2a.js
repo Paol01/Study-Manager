@@ -1,0 +1,1 @@
+var e=null,t=null;function n(n,r){e={page:n,data:r},t?.(e)}function r(n){t=n,n&&e&&n(e)}export{n,r as t};

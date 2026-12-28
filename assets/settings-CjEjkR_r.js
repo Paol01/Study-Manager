@@ -1,4 +1,4 @@
-import{Bn as e,Ct as t,Ht as n,K as r,Kn as i,Q as a,Un as o,Vn as s,Wn as c,Wt as l,Xn as u,Xt as d,Yn as f,Yt as p,Z as m,b as h,bt as g,et as _,k as v,kt as y,qn as b,tt as x,u as S,zn as C}from"./index-5L9v9gw_.js";import{t as w}from"./confirm-Cz55k2PT.js";async function T(e,t){e.innerHTML=`
+import{Bn as e,Ct as t,Ht as n,K as r,Kn as i,Q as a,Un as o,Vn as s,Wn as c,Wt as l,Xn as u,Xt as d,Yn as f,Yt as p,Z as m,b as h,bt as g,et as _,k as v,kt as y,qn as b,tt as x,u as S,zn as C}from"./index-DiT_X4GX.js";import{t as w}from"./confirm-4lrRyYa9.js";async function T(e,t){e.innerHTML=`
     <main class="set-page">
       <div class="bento-grid">
         <section class="card bento-hero">
@@ -44,6 +44,7 @@ import{Bn as e,Ct as t,Ht as n,K as r,Kn as i,Q as a,Un as o,Vn as s,Wn as c,Wt 
         <label for="set-style" class="muted">Stile</label>
         <select id="set-style">
           <option value="sobrio" ${b()===`sobrio`?`selected`:``}>Nuovo (sobrio)</option>
+          <option value="citta" ${b()===`citta`?`selected`:``}>Città 3D</option>
           <option value="classico" ${b()===`classico`?`selected`:``}>Vecchio (classico)</option>
         </select>
       </div>
