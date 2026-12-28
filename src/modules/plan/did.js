@@ -358,7 +358,7 @@ export function bindDid(body, state, { save, redraw }) {
     const keys = item.topics?.length ? item.topics.map((t) => ownKey(note, t)) : openTopics(note).map((t) => t.key)
     save(async () => {
       state.dropped = state.dropped.filter((i) => i !== item)
-      await saveDone(state, state.today, { note, keys, minutes: itemsMinutes([item]), start: item.start, end: item.end })
+      await saveDone(state, state.today, { note, keys, minutes: itemsMinutes([item]), start: item.start, end: item.end, planned: true })
     })
   })
 

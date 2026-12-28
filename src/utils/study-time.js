@@ -85,6 +85,13 @@ export function studyMinutes(sessions, days) {
   return totals
 }
 
+// Minuti studiati di una materia, fra timer e Piano
+export function subjectMinutes(sessions, days, subjectId) {
+  return withPlanTime(sessions, days, [])
+    .filter((s) => s.subject_id === subjectId && s.status === 'completed')
+    .reduce((tot, s) => tot + (s.duration_minutes || 0), 0)
+}
+
 // Le sessioni più lo studio segnato solo nel Piano, nella stessa forma e con `from_plan`: sono minuti
 // in più, non sessioni da contare o da modificare.
 export function withPlanTime(sessions, days, subjects) {

@@ -39,7 +39,7 @@ import { bindMoves, movedHTML, moveHTML } from './move.js'
 import { byPlaceHTML, placesHTML } from './program-links.js'
 import { bindRatings, reviewHTML } from './review.js'
 import { bindResults, resultsHTML, resultsLine, resultText } from './results.js'
-import { computeRest, nowMinutes, openPlan, recomputeToday, reloadNotes, saveNote, studiedOn, tickItem } from './state.js'
+import { computeRest, nowMinutes, openPlan, recomputeToday, reloadNotes, saveNote, studiedFor, studiedOn, tickItem } from './state.js'
 
 const TABS = [
   ['today', 'Oggi'],
@@ -323,14 +323,16 @@ function activityHTML(state, items, day, checkable) {
 }
 
 function dayHTML(state, items, day, { title, checkable = false, note = '', foot = '', extra = '' }) {
-  const done = itemsMinutes(items.filter((i) => i.done))
+  // Anche le cose in più, se fatte, sono studio di oggi
+  const more = checkable ? itemsMinutes((state.planDay?.extras || []).filter((i) => i.done)) : 0
+  const done = itemsMinutes(items.filter((i) => i.done)) + more
   const studied = checkable ? studiedOn(state, day) : 0
-  const total = formatHours(itemsMinutes(items))
+  const total = formatHours(itemsMinutes(items) + more)
   return `
     <section class="card pl-day">
       <div class="pl-day-head">
         <h2>${title}</h2>
-        ${items.length ? `<span class="muted">${checkable ? `${formatHours(done)} fatte su ${total}` : total}</span>` : ''}
+        ${items.length || more ? `<span class="muted">${checkable ? `${formatHours(done)} fatte su ${total}` : total}</span>` : ''}
       </div>
       ${checkable && Math.abs(studied - done) >= 5 ? `<p class="muted">In tutto oggi hai studiato ${formatHours(studied)}, fra Piano e timer.</p>` : ''}
       ${note}
@@ -383,13 +385,13 @@ function examsHTML(state) {
         .map((e) => {
           const notes = state.notes.filter((n) => n.subject_id === e.subjectId)
           const left = notes.reduce((tot, n) => tot + minutesLeft(n), 0)
-          const done = notes.reduce((tot, n) => tot + n.minutes_done, 0)
+          const done = studiedFor(state, e.subjectId)
           const part = done + left ? Math.round((done / (done + left)) * 100) : 100
           return `
             <div class="pl-goal" style="${colorOf(state, e.subjectId)}">
               <div class="pl-goal-head"><strong>${esc(subjectOf(state, e.subjectId).name)}</strong><span>${daysTo(state, e.date)}</span></div>
               <div class="pl-bar" role="img" aria-label="Studiato il ${part}%"><i style="width:${part}%"></i></div>
-              <p class="pl-meta">${shortDate(e.date)} · ${done ? `${formatHours(done)} fatte, ` : ''}${formatHours(left)} da fare</p>
+              <p class="pl-meta">${shortDate(e.date)} · ${done ? `${formatHours(done)} studiate, ` : ''}${formatHours(left)} da fare</p>
               ${resultsLine(state, e.subjectId)}
             </div>`
         })
