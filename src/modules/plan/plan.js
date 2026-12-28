@@ -30,14 +30,14 @@ import {
   sectionProgress,
   topicsOf,
 } from '../../utils/plan.js'
-import { isStarted } from '../../utils/plan-done.js'
+import { blocksOf, isBlock, isStarted, spanOf } from '../../utils/plan-done.js'
 import { buildSchedule, mondayOf, mondaysUntil } from '../../utils/timetable.js'
 import { bindOutcomes, outcomeHTML, pendingOutcomes } from '../exams/outcome.js'
 import { formatHours, formatWeekRange } from '../timetable/format.js'
 import { bindDid, didHTML, didOtherHTML, droppedHTML, pastHTML } from './did.js'
 import { clock, isOnManyNotes, itemsMinutes, kindOf } from './format.js'
 import { bindMoves, movedHTML, moveHTML } from './move.js'
-import { byPlaceHTML, placesHTML } from './program-links.js'
+import { byPlaceHTML, doneTitleHTML, placesHTML } from './program-links.js'
 import { bindRatings, reviewHTML } from './review.js'
 import { bindResults, resultsHTML, resultsLine, resultText } from './results.js'
 import { computeRest, nowMinutes, openPlan, recomputeToday, reloadNotes, saveNote, studiedFor, studiedOn, tickItem } from './state.js'
@@ -256,34 +256,56 @@ function topicsText(state, items) {
   }
   if (['ripasso', 'mescolate', 'rifai'].includes(item.type)) return reviewHTML(state, item) + placesHTML(state, notes)
   if (!notes.length) return ''
+  // Di voci segnate insieme si vedono le lezioni, anche se i loro argomenti stanno in più note
+  const parts = isBlock(items) ? items.map((i) => topicLinks(state, [i])) : [topicLinks(state, items)]
+  const links = parts.flatMap((p) => p.links)
+  const head = links.length && parts.every((p) => p.review) ? 'Ripasso veloce: ' : ''
+  // La teoria mostra la lezione di ogni argomento, le altre voci quelle del loro capitolo
+  const titled = items.every((i) => i.manual)
+  const others = item.type === 'teoria' && links.length ? items.filter((i) => i.type !== 'teoria') : items
+  const foot = others.length ? placesHTML(state, [...new Set(others.flatMap((i) => itemNotes(state, i)))]) : ''
+  if (links.length <= MAX_TOPICS + 1) return head + byPlaceHTML(state, links, titled) + foot
+  const rest = links.slice(MAX_TOPICS)
+  return `${head}${byPlaceHTML(state, links.slice(0, MAX_TOPICS), titled)}<details class="pl-more"><summary>e altri ${rest.length} argomenti</summary>${byPlaceHTML(state, rest, titled)}</details>${foot}`
+}
+
+// Argomenti di una o più voci sulla stessa nota, senza ripetizioni: { links: [{ id, html }], review }
+function topicLinks(state, items) {
+  const [note] = itemNotes(state, items[0])
+  if (!note) return { links: [], review: false }
   const topics = new Map()
   for (const t of items.flatMap((i) => i.topics || [])) if (!topics.has(t.title)) topics.set(t.title, t)
   const review = [...topics.values()].every((t) => t.review)
   const links = [...topics.values()].map((t) => {
     const { title, again } = t
-    const topic = topicsOf(notes[0]).find((s) => s.title === title)
-    const link = noteLink(notes[0], title, topic?.anchor ?? title)
+    const topic = topicsOf(note).find((s) => s.title === title)
+    const link = noteLink(note, title, topic?.anchor ?? title)
     return { id: topic?.id, html: link + (again ? ' (continua)' : '') + (isStarted(t) ? ' (in corso)' : '') + (t.review && !review ? ' (ripasso)' : '') }
   })
-  const head = review && links.length ? 'Ripasso veloce: ' : ''
-  // La teoria mostra la lezione di ogni argomento, le altre voci quelle del loro capitolo
-  const foot = item.type === 'teoria' && links.length ? '' : placesHTML(state, notes)
-  if (links.length <= MAX_TOPICS + 1) return head + byPlaceHTML(state, links) + foot
-  const rest = links.slice(MAX_TOPICS)
-  return `${head}${byPlaceHTML(state, links.slice(0, MAX_TOPICS))}<details class="pl-more"><summary>e altri ${rest.length} argomenti</summary>${byPlaceHTML(state, rest)}</details>${foot}`
+  return { links, review: review && links.length > 0 }
 }
 
-function activityTitle(state, item) {
+// Quello che ha segnato lo studente prende il nome delle lezioni, come nel Programma
+function activityTitle(state, items) {
+  const [item] = items
   if (isOnManyNotes(item)) return kindOf(item)
+  const title = items.every((i) => i.manual) ? doneTitleHTML(state, items) : null
+  if (title) return title
   const [note] = itemNotes(state, item)
   return note ? noteLink(note) : 'Nota eliminata'
 }
 
-// Le voci di fila sulla stessa nota, separate solo dalle pause, diventano un'attività sola
+// Le voci di fila sulla stessa nota, separate solo dalle pause, diventano un'attività sola,
+// come quelle segnate insieme
 function activities(items) {
   const out = []
-  for (const item of items) {
-    const last = out.at(-1)?.[0]
+  for (const block of blocksOf(items)) {
+    if (block.length > 1) {
+      out.push(block)
+      continue
+    }
+    const [item] = block
+    const last = out.at(-1) && !isBlock(out.at(-1)) ? out.at(-1)[0] : null
     const same = last && last.type === item.type && last.subject_id === item.subject_id
     if (same && last.note_ids.join() === item.note_ids.join()) out.at(-1).push(item)
     else out.push([item])
@@ -294,7 +316,7 @@ function activities(items) {
 function activityMeta(state, items, day) {
   const [item] = items
   const chosen = itemNotes(state, item).some((n) => n.plan_pin && n.plan_from <= day && n.kind === item.type)
-  const kind = isOnManyNotes(item) ? '' : `${KINDS[item.type]} · `
+  const kind = isOnManyNotes(item) ? '' : `${[...new Set(items.map((i) => KINDS[i.type]))].join(', ')} · `
   return `<span class="pl-subject">${esc(subjectOf(state, item.subject_id).name)}</span> · ${kind}${formatHours(itemsMinutes(items))}${chosen ? ' · scelto da te' : ''}`
 }
 
@@ -302,20 +324,22 @@ function activityMeta(state, items, day) {
 function activityHTML(state, items, day, checkable) {
   return `
     <li class="pl-act${items.every((i) => i.done) ? ' is-done' : ''}" style="${colorOf(state, items[0].subject_id)}">
-      <h3>${activityTitle(state, items[0])}</h3>
+      <h3>${activityTitle(state, items)}</h3>
       <p class="pl-meta">${activityMeta(state, items, day)}</p>
       ${moveHTML(state, items, day)}
-      <ul class="pl-rows">${items
-        .map((i) => {
-          const time = `${clock(i.start)}–${clock(i.end)}`
+      <ul class="pl-rows">${(isBlock(items) ? [items] : items.map((i) => [i]))
+        .map((part) => {
+          const { start, end } = spanOf(part)
+          const done = part.every((i) => i.done)
+          const time = `${clock(start)}–${clock(end)}`
           return `
-            <li class="pl-row${i.done ? ' is-done' : ''}">
+            <li class="pl-row${done ? ' is-done' : ''}">
               ${
                 checkable
-                  ? `<label class="pl-time"><input type="checkbox" data-done="${i.id}" ${i.done ? 'checked' : ''} aria-label="Fatto dalle ${clock(i.start)} alle ${clock(i.end)}" />${time}</label>`
+                  ? `<label class="pl-time"><input type="checkbox" data-done="${part.map((i) => i.id).join()}" ${done ? 'checked' : ''} aria-label="Fatto dalle ${clock(start)} alle ${clock(end)}" />${time}</label>`
                   : `<span class="pl-time">${time}</span>`
               }
-              <div class="pl-topics">${topicsText(state, [i])}</div>
+              <div class="pl-topics">${topicsText(state, part)}</div>
             </li>`
         })
         .join('')}</ul>
@@ -354,7 +378,7 @@ function extrasHTML(state, items, checkable = false) {
       ${checkable ? '<p class="muted">Solo se ti avanza tempo: quello che non fai si divide nei giorni dopo.</p>' : ''}
       <ul>${items
         .map((i) => {
-          const text = `<strong>${activityTitle(state, i)}</strong> <span class="pl-meta">${esc(subjectOf(state, i.subject_id).name)} · ${KINDS[i.type]} · ${formatHours(itemsMinutes([i]))}</span>`
+          const text = `<strong>${activityTitle(state, [i])}</strong> <span class="pl-meta">${esc(subjectOf(state, i.subject_id).name)} · ${KINDS[i.type]} · ${formatHours(itemsMinutes([i]))}</span>`
           const topics = topicsText(state, [i])
           return `
             <li class="${i.done ? 'is-done' : ''}">
@@ -462,7 +486,7 @@ function briefHTML(state, items, day) {
     .map(
       (a) => `
         <li class="pl-act" style="${colorOf(state, a[0].subject_id)}">
-          <h4>${activityTitle(state, a[0])}</h4>
+          <h4>${activityTitle(state, a)}</h4>
           <p class="pl-meta">${clock(a[0].start)}–${clock(a.at(-1).end)} · ${activityMeta(state, a, day)}</p>
           ${moveHTML(state, a, day)}
           <div class="pl-topics">${topicsText(state, a)}</div>
@@ -643,7 +667,7 @@ function bind(status, body, state) {
   keepOpen('week', state.openWeeks)
   on('[data-done]', 'change', (box) => {
     const done = box.checked
-    save(() => tickItem(state, box.dataset.done, done))
+    save(() => tickItem(state, box.dataset.done.split(','), done))
   })
   on('[data-recompute]', 'click', async () => {
     const items = state.planDay?.items || []

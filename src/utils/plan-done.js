@@ -89,6 +89,24 @@ export function donePatch(note, parts, { day, full = 0, from = 0, done }) {
   }
 }
 
+// Voci aggiunte insieme: una nota ciascuna nei dati, ma una cosa sola per chi le ha segnate, con un solo
+// orario. group è lo stesso per tutte; quelle salvate prima hanno in comune la sessione.
+const blockId = (item) => (item?.done && item.manual && (item.group || item.session)) || null
+export const isBlock = (items) => items.length > 1 && blockId(items[0]) !== null && items.every((i) => blockId(i) === blockId(items[0]))
+
+// Voci di un giorno con quelle aggiunte insieme riunite: [[voce, …], …]
+export function blocksOf(items) {
+  const found = new Map()
+  for (const item of items) {
+    const key = blockId(item) || item
+    found.set(key, [...(found.get(key) || []), item])
+  }
+  return [...found.values()]
+}
+
+// Orario di una o più voci, dalla prima all'ultima
+export const spanOf = (items) => ({ start: Math.min(...items.map((i) => i.start)), end: Math.max(...items.map((i) => i.end)) })
+
 export const canRecord = (note) => STUDY_KINDS.has(note.kind) && !note.outside && minutesLeft(note) > 0
 
 // Divide i minuti veri fra le note degli argomenti scelti ([{ note, key, minutes }]), in proporzione a

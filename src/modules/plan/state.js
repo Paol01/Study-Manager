@@ -29,7 +29,7 @@ import {
   reviewPatch,
   weakPatches,
 } from '../../utils/plan.js'
-import { chosenTopics, donePatch, expectedMinutes, freeEnd, isStarted, openTopics, partsOf, STUDY_KINDS, undoneParts } from '../../utils/plan-done.js'
+import { chosenTopics, donePatch, expectedMinutes, freeEnd, isStarted, openTopics, partsOf, spanOf, STUDY_KINDS, undoneParts } from '../../utils/plan-done.js'
 import {
   followProgram,
   isOutdated,
@@ -42,7 +42,8 @@ import {
   topicsPatch,
 } from '../../utils/plan-program.js'
 import { daySessions, itemMinutes, offTimer, studyMinutes, subjectMinutes } from '../../utils/study-time.js'
-import { ACTIVITY_OF_TYPE, itemTitle } from './format.js'
+import { ACTIVITY_OF_TYPE } from './format.js'
+import { doneTitle } from './program-links.js'
 
 // Stato del piano e salvataggi: li usano la pagina Piano e il riquadro della Home
 
@@ -302,11 +303,11 @@ export async function setItemDone(state, id, done) {
   })
 }
 
-// Spunta dalle pagine: se la voce è finita prima del previsto il resto di oggi si riordina da adesso.
+// Spunta dalle pagine (ids: più di una solo per le voci segnate insieme): se la voce è finita prima del previsto il resto di oggi si riordina da adesso.
 // Con altre voci già passate e non spuntate si aspetta: potrebbero essere fatte, e sparirebbero.
-export async function tickItem(state, id, done) {
-  const manual = state.planDay.items.some((i) => i.id === id && i.manual)
-  await setItemDone(state, id, done)
+export async function tickItem(state, ids, done) {
+  const manual = state.planDay.items.some((i) => ids.includes(i.id) && i.manual)
+  for (const id of ids) await setItemDone(state, id, done)
   if (manual) await recomputeToday(state)
   else if (done) await reorderToday(state)
 }
@@ -432,8 +433,9 @@ function freeTime(state, day, items, minutes) {
 // Gli argomenti di teoria diventano «Studiato» nel Programma. start ed end: a che ora, se si sa; possono
 // contenere delle pause, e allora la voce ricorda anche i minuti studiati (studied). guess: l'orario è solo
 // un posto libero, non quando si è studiato davvero. planned: i minuti sono quelli previsti, non quelli veri.
-// statuses: lo stato scelto per gli argomenti (id → stato) al posto di «Studiato»; session: la sessione da cui viene la voce.
-async function recordDone(state, day, { note, keys, minutes, start, end, guess = start === undefined, planned = false, statuses = {}, session }) {
+// statuses: lo stato scelto per gli argomenti (id → stato) al posto di «Studiato»; session: la sessione da cui viene la voce;
+// group: lo stesso per le voci aggiunte insieme, che si mostrano come una sola.
+async function recordDone(state, day, { note, keys, minutes, start, end, guess = start === undefined, planned = false, statuses = {}, session, group }) {
   const topics = chosenTopics(note, keys, statuses)
   const base = planned || topics.some(isStarted) ? null : expectedMinutes(note, keys)
   const items = note.kind === 'teoria' ? state.links.get(note.id)?.items || [] : []
@@ -453,6 +455,7 @@ async function recordDone(state, day, { note, keys, minutes, start, end, guess =
     manual: true,
     ...(guess ? { guess } : {}),
     ...(session ? { session } : {}),
+    ...(group ? { group } : {}),
     ...(base ? { base } : {}),
     topics,
     // Una nota senza sotto-argomenti si annulla con i minuti di prima
@@ -478,7 +481,7 @@ function sessionRow(state, day, entries, minutes) {
     ended_at: at(Math.min(24 * 60 - 1, Math.max(...entries.map((i) => i.end)))),
     duration_minutes: minutes,
     activity_types: [...new Set(entries.map((i) => ACTIVITY_OF_TYPE[i.type]).filter(Boolean))],
-    notes: `Aggiunta dal Piano: ${[...new Set(entries.map((i) => itemTitle(state.notes, i)))].join(', ')}`,
+    notes: `Aggiunta dal Piano: ${doneTitle(state, entries)}`,
   }
 }
 
@@ -554,18 +557,36 @@ export async function saveDone(state, day, { replace, ...entry }) {
   await recomputeToday(state)
 }
 
-// Salva insieme gli argomenti fatti di più note ([{ note, keys, minutes }]), una voce dopo l'altra
+// Salva insieme gli argomenti fatti di più note ([{ note, keys, minutes }]), una voce dopo l'altra:
+// chi le ha segnate ne vede una sola, con tutto l'orario
 export async function saveDoneList(state, day, entries) {
+  const group = entries.length > 1 ? crypto.randomUUID() : undefined
   const total = entries.reduce((tot, e) => tot + e.minutes, 0)
   let { start } = freeTime(state, day, dayRow(state, day)?.items || [], total)
   const ids = []
   for (const entry of entries) {
-    const id = await recordDone(state, day, { start, end: start + entry.minutes, guess: entry.start === undefined, ...entry })
+    const id = await recordDone(state, day, { start, end: start + entry.minutes, guess: entry.start === undefined, group, ...entry })
     if (!entry.session) ids.push(id)
     start += entry.minutes
   }
   if (ids.length) await logSession(state, day, ids)
   await recomputeToday(state)
+}
+
+// Corregge delle voci segnate insieme. choose() dà gli argomenti da scrivere al loro posto, come per
+// saveDoneList(), e va chiamata quando quelli di prima sono di nuovo da fare.
+export async function saveBlock(state, day, ids, choose) {
+  const row = dayRow(state, day)
+  const old = row.items.filter((i) => ids.includes(i.id))
+  const span = spanOf(old)
+  const statuses = Object.fromEntries(old.flatMap((i) => i.topics || []).filter((t) => t.id && t.set).map((t) => [t.id, t.set]))
+  const session = old.find((i) => i.session && !i.auto)?.session
+  for (const id of ids) await removeDone(state, day, id)
+  const entries = choose()
+  // Un orario mai cambiato resta quello di un posto libero
+  const same = entries.length > 0 && entries[0].start === span.start && entries.at(-1).end === span.end
+  const guess = same && old.every((i) => i.guess) ? { guess: true } : {}
+  await saveDoneList(state, day, entries.map((e) => ({ ...e, ...guess, statuses, session })))
 }
 
 // Com'è andato il ripasso di un argomento (REVIEW_RATINGS): decide quando torna. Segna fatta la voce, se non lo era.

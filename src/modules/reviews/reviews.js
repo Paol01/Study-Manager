@@ -198,6 +198,6 @@ function bind(status, body, state) {
   }
   body
     .querySelectorAll('[data-done]')
-    .forEach((box) => box.addEventListener('change', () => save(() => tickItem(state.plan, box.dataset.done, box.checked))))
+    .forEach((box) => box.addEventListener('change', () => save(() => tickItem(state.plan, [box.dataset.done], box.checked))))
   bindRatings(body, state.plan, save)
 }

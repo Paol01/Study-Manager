@@ -3,7 +3,9 @@ import { showAlert } from '../../utils/confirm.js'
 import { shiftISO, todayISO } from '../../utils/daily.js'
 import { esc } from '../../utils/html.js'
 import { KINDS, planExams } from '../../utils/plan.js'
-import { clock, isOnManyNotes, itemsMinutes, itemTitle } from './format.js'
+import { blocksOf, spanOf } from '../../utils/plan-done.js'
+import { clock, isOnManyNotes, itemsMinutes } from './format.js'
+import { doneTitle } from './program-links.js'
 import { formatHours } from '../timetable/format.js'
 import { computeRest, openPlan, studiedOn, tickItem } from './state.js'
 
@@ -54,7 +56,7 @@ function draw(el, state, onDone) {
     </div>
     ${
       items.length
-        ? `<ul class="home-plan-list">${items.map((i) => rowHTML(state, i)).join('')}</ul>`
+        ? `<ul class="home-plan-list">${blocksOf(items).map((b) => rowHTML(state, b)).join('')}</ul>`
         : `<p class="muted home-ov-empty">${state.schedule.isHoliday(state.today) ? 'Oggi è vacanza: lo studio passa agli altri giorni.' : 'Oggi non c’è niente nel piano.'} ${nextText(state, next)}</p>`
     }
     ${extras.length ? `<a class="home-plan-extra" href="#piano">In più per arrivare al 100%: ${formatHours(itemsMinutes(extras))}, se ti avanza tempo ›</a>` : ''}
@@ -64,7 +66,7 @@ function draw(el, state, onDone) {
       // Un salvataggio alla volta
       el.querySelectorAll('[data-plan-done]').forEach((b) => (b.disabled = true))
       try {
-        await tickItem(state, box.dataset.planDone, box.checked)
+        await tickItem(state, box.dataset.planDone.split(','), box.checked)
         computeRest(state)
         onDone(state.planDay)
       } catch (err) {
@@ -75,15 +77,18 @@ function draw(el, state, onDone) {
   )
 }
 
-function rowHTML(state, item) {
+// Una voce, o più voci segnate insieme
+function rowHTML(state, items) {
+  const [item] = items
   const subject = state.subjects.get(item.subject_id) || { name: 'Materia', color: '#888' }
-  const kind = isOnManyNotes(item) ? '' : ` · ${KINDS[item.type]}`
-  const title = itemTitle(state.notes, item)
-  const time = `${clock(item.start)}–${clock(item.end)}`
+  const kind = isOnManyNotes(item) ? '' : ` · ${[...new Set(items.map((i) => KINDS[i.type]))].join(', ')}`
+  const title = doneTitle(state, items)
+  const { start, end } = spanOf(items)
+  const time = `${clock(start)}–${clock(end)}`
   return `
     <li class="home-plan-item${item.done ? ' done' : ''}" style="--subj:${esc(subject.color || '#888')}">
       <label>
-        <input type="checkbox" data-plan-done="${item.id}" ${item.done ? 'checked' : ''} />
+        <input type="checkbox" data-plan-done="${items.map((i) => i.id).join()}" ${item.done ? 'checked' : ''} />
         <span class="home-plan-time">${time}</span>
         <span class="home-plan-main"><strong>${esc(title)}</strong><small class="muted">${esc(subject.name)}${kind}</small></span>
       </label>
