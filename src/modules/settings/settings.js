@@ -19,7 +19,7 @@ import {
 import { toISO } from '../../utils/dates.js'
 import { esc } from '../../utils/html.js'
 import { applyMotion, getSavedMotion } from '../../utils/motion.js'
-import { themeButtonsHTML, wireThemeButtons, getSavedStyle, applyStyle, getSavedGlass, applyGlass } from '../../utils/theme.js'
+import { themeButtonsHTML, wireThemeButtons, getSavedStyle, getSavedTheme, applyStyle, getSavedGlass, applyGlass } from '../../utils/theme.js'
 import { askConfirm } from '../../utils/confirm.js'
 
 export async function renderSettings(root, session) {
@@ -127,12 +127,13 @@ function draw(status, body, session, state) {
         <select id="set-style">
           <option value="sobrio" ${getSavedStyle() === 'sobrio' ? 'selected' : ''}>Nuovo (sobrio)</option>
           <option value="citta" ${getSavedStyle() === 'citta' ? 'selected' : ''}>Città 3D</option>
+          <option value="terminale" ${getSavedStyle() === 'terminale' ? 'selected' : ''}>Terminale 3D</option>
           <option value="classico" ${getSavedStyle() === 'classico' ? 'selected' : ''}>Vecchio (classico)</option>
         </select>
       </div>
       <p class="muted set-row">Colore del sito</p>
       ${themeButtonsHTML()}
-      <div class="set-row" id="set-motion-row" ${getSavedStyle() === 'sobrio' ? '' : 'hidden'}>
+      <div class="set-row" id="set-motion-row" ${getSavedStyle() === 'classico' ? 'hidden' : ''}>
         <label for="set-motion" class="muted">Transizioni ed effetti</label>
         <input type="checkbox" id="set-motion" ${getSavedMotion() ? 'checked' : ''} />
       </div>
@@ -262,7 +263,8 @@ function draw(status, body, session, state) {
     const style = applyStyle(e.target.value)
     applyMotion()
     body.querySelector('#set-glass-row').hidden = style !== 'classico'
-    body.querySelector('#set-motion-row').hidden = style !== 'sobrio'
+    body.querySelector('#set-motion-row').hidden = style === 'classico'
+    body.querySelectorAll('[data-theme-pick]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themePick === getSavedTheme())))
   })
   body.querySelector('#set-motion').addEventListener('change', (e) => applyMotion(e.target.checked))
 

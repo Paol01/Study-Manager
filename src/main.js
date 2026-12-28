@@ -1,10 +1,10 @@
 import './styles/main.css'
 import './styles/liquid-glass.css'
 import './styles/sobrio.css'
-import './styles/citta.css'
+import './styles/stili-3d.css'
 import './styles/effetti.css'
-import { applyMotion, enterPage, navState, watchMotion } from './utils/motion.js'
-import { applyTheme, getSavedTheme, applyStyle, getSavedStyle } from './utils/theme.js'
+import { applyMotion, changePage, moveMark, navState, watchMotion } from './utils/motion.js'
+import { applyTheme, getSavedTheme, applyStyle, getSavedStyle, STYLES_3D } from './utils/theme.js'
 import { onAuthChange, signOut } from './services/auth.js'
 import { renderLogin } from './modules/auth/login.js'
 import { esc } from './utils/html.js'
@@ -195,26 +195,31 @@ function route() {
 
   const key = PAGES[page] ? page : 'home'
   document.title = `${PAGE_TITLES[key]} · Study Manager`
-  // Cambiando pagina si riparte dall'alto (prima restava lo scorrimento della pagina precedente)
-  if (key !== lastPage) {
-    window.scrollTo(0, 0)
-    enterPage(navbar, before)
-  }
-  lastPage = key
+  const isNew = key !== lastPage
+  const mark = isNew ? moveMark(navbar, before) : null
   const routeId = ++routeCount
-  if (!loadedPages.has(key)) view.innerHTML = '<p class="muted page-loading">Caricamento…</p>'
+  // Con le transizioni la pagina di prima resta visibile finché la nuova non è pronta
+  if (!loadedPages.has(key) && !mark?.waits) view.innerHTML = '<p class="muted page-loading">Caricamento…</p>'
   PAGES[key]()
     .then((render) => {
       loadedPages.add(key)
       // se nel frattempo si è cambiata pagina, questa non va più disegnata
       if (routeId !== routeCount) return
-      if (key === 'programma') render(view, id || null)
-      else if (key === 'home' || key === 'impostazioni') render(view, session)
-      else if (key === 'altro') render(view, MORE_SECTIONS)
-      else render(view)
-      if (getSavedStyle() === 'citta') {
-        import('./modules/city/scenes.js').then((m) => routeId === routeCount && m.addScene(view, key))
+      const draw = () => {
+        if (routeId !== routeCount) return null
+        // Cambiando pagina si riparte dall'alto (prima restava lo scorrimento della pagina precedente)
+        if (isNew) window.scrollTo(0, 0)
+        lastPage = key
+        const args = { programma: [id || null], home: [session], impostazioni: [session], altro: [MORE_SECTIONS] }
+        const drawn = render(view, ...(args[key] || []))
+        const style = getSavedStyle()
+        if (STYLES_3D.includes(style)) {
+          import('./modules/scene/scenes.js').then((m) => routeId === routeCount && m.addScene(view, key, style))
+        }
+        // Una pagina lasciata prima che arrivino i dati non trova più i suoi elementi: non è un errore da mostrare
+        return Promise.resolve(drawn).catch((err) => routeId === routeCount && console.error(err))
       }
+      return isNew ? changePage(mark, draw) : void draw()
     })
     .catch((err) => {
       if (routeId !== routeCount) return
@@ -241,6 +246,12 @@ onAuthChange((s) => {
 })
 
 window.addEventListener('hashchange', route)
+
+// Il file di una pagina si scarica già quando si preme il suo link: all'apertura è quasi sempre pronto
+document.addEventListener('pointerdown', (e) => {
+  const page = e.target.closest?.('a[href^="#"]')?.hash.slice(1).split('/')[0]
+  if (session && PAGES[page]) PAGES[page]().catch(() => {})
+})
 
 // Clic su un riquadro del widget di Windows con il sito già aperto
 navigator.serviceWorker?.addEventListener('message', (e) => {

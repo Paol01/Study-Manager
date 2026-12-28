@@ -1,12 +1,13 @@
-/* Effetti dello stile sobrio (utils/motion.js): valgono solo con la classe effetti su <html> */
+/* Effetti dello stile sobrio e di quelli 3D (utils/motion.js): valgono solo con la classe effetti su <html> */
 @property --spot { syntax: '<percentage>'; inherits: false; initial-value: 0%; }
 
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
   html.effetti .card:not(.bento-hero) {
     background-image: radial-gradient(420px circle at var(--mx, 50%) var(--my, 0%), color-mix(in srgb, var(--home-accent) var(--spot), transparent), transparent 70%);
-    transition: --spot 0.3s ease, border-color 0.3s ease;
+    transform: var(--tilt, none);
+    transition: --spot 0.3s ease, border-color 0.3s ease, transform 0.18s ease-out;
   }
-  html.effetti .card:not(.bento-hero):hover { --spot: 9%; }
+  html.effetti .card:not(.bento-hero):hover { --spot: 11%; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -40,3 +41,20 @@ html.effetti .is-moving :is(.bento-nav-item, .bento-icon-btn).active { backgroun
 .sparks i { position: absolute; width: 7px; height: 7px; margin: -3.5px; border-radius: 2px; }
 /* Entrando di lato i riquadri non devono allargare la pagina */
 html.effetti #app-view { overflow-x: clip; }
+.tick-ring { position: fixed; z-index: 300; border: 2px solid; border-radius: 50%; pointer-events: none; }
+
+/* Cambio di pagina: le due fotografie le muove motion.js, il menu resta fermo al suo posto */
+html.effetti { view-transition-name: root; }
+html.effetti .app-navbar { view-transition-name: menu; }
+html.effetti::view-transition { background: var(--bg); pointer-events: none; }
+html.effetti::view-transition-group(*),
+html.effetti::view-transition-image-pair(*),
+html.effetti::view-transition-old(*),
+html.effetti::view-transition-new(*) { animation: none; mix-blend-mode: normal; }
+html.effetti::view-transition-old(menu) { display: none; }
+html.effetti::view-transition-new(root) { box-shadow: 0 0 60px #000a; }
+
+/* Terminale: riga che stampa la pagina e avvisi */
+.crt-line { position: fixed; z-index: 290; top: 0; left: 0; right: 0; height: 3px; background: var(--home-accent); box-shadow: 0 0 22px 5px var(--home-accent); pointer-events: none; view-transition-name: linea; }
+.tty { position: fixed; z-index: 300; padding: 1px 8px; background: var(--home-accent); color: var(--on-accent); font: 700 0.85rem/1.5 var(--font), monospace; white-space: nowrap; pointer-events: none; }
+.tty-big { inset: 38% 0 auto; padding: 26px 12px; border-block: 3px double var(--bg); font-size: clamp(1.3rem, 5.4vw, 3rem); text-align: center; box-shadow: 0 0 90px var(--home-accent); }
