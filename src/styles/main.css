@@ -1829,6 +1829,7 @@ textarea {
 .ses-summary-card { border-color: var(--border-accent); }
 .ses-inline-field { display: flex; flex-direction: column; gap: 4px; flex: 1 1 120px; }
 .ses-inline-field input { flex: none; padding: 8px 10px; }
+.ses-times { flex-wrap: nowrap; }
 
 .ses-head-badges { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .ses-overdue-box {

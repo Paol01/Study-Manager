@@ -14,27 +14,13 @@ import { KINDS, minutesLeft, planExams } from '../../utils/plan.js'
 import { openTopics, shareTime } from '../../utils/plan-done.js'
 import { buildSchedule } from '../../utils/timetable.js'
 import { isOffProgram, noteOptions, openLessonTopics } from '../plan/did.js'
-import { clock, isOnManyNotes, itemsMinutes, itemTitle } from '../plan/format.js'
+import { ACTIVITY_OF_TYPE, clock, isOnManyNotes, itemsMinutes, itemTitle } from '../plan/format.js'
 import { addRealMinutes, computeRest, dayRow, openPlan, recomputeToday, removeDone, reorderToday, saveDoneList, setItemDone } from '../plan/state.js'
 import { formatHours } from '../timetable/format.js'
 import { elapsedMs, stretchEnds } from './timer.js'
 
 // Collegamento fra Sessioni e Piano: si sceglie una voce di oggi e il timer segue i suoi tempi.
 
-// Tipo di voce del piano → attività della sessione
-const ACTIVITY_OF_TYPE = {
-  teoria: 'Studio teorico',
-  esercizi: 'Esercizi',
-  codice: 'Esercizi',
-  quesiti: 'Esercizi',
-  domande: 'Riproduzione',
-  simulazione: 'Esercizi',
-  correzione: 'Revisione',
-  ripasso: 'Ripasso programmato',
-  mescolate: 'Ripasso programmato',
-  rifai: 'Esercizi',
-  finale: 'Ripasso programmato',
-}
 // Una voce vale come studiata anche se mancano questi minuti
 const TOLERANCE = 5
 

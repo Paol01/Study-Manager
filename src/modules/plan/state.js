@@ -1,4 +1,6 @@
 import {
+  addStudySession,
+  deleteStudySession,
   fixPlanDay,
   getPlanDay,
   listPlanDays,
@@ -9,6 +11,7 @@ import {
   updatePlanDay,
   updatePlanNote,
   updatePlanNotes,
+  updateStudySession,
 } from '../../services/database.js'
 import { shiftISO, todayISO } from '../../utils/daily.js'
 import { realHours, shareMinutes, shortenDay, studyPaces, toSaved, withPace } from '../../utils/pace.js'
@@ -38,7 +41,8 @@ import {
   programPlaces,
   topicsPatch,
 } from '../../utils/plan-program.js'
-import { daySessions, studyMinutes, subjectMinutes } from '../../utils/study-time.js'
+import { daySessions, itemMinutes, offTimer, studyMinutes, subjectMinutes } from '../../utils/study-time.js'
+import { ACTIVITY_OF_TYPE, itemTitle } from './format.js'
 
 // Stato del piano e salvataggi: li usano la pagina Piano e il riquadro della Home
 
@@ -460,6 +464,60 @@ async function recordDone(state, day, { note, keys, minutes, start, end, guess =
   const full = noteMinutes(note)
   await patchTopics(changes)
   await saveParts(state, note, parts, { day, full, done: true })
+  return entry.id
+}
+
+const doneItems = (row) => [...(row?.items || []), ...(row?.extras || [])].filter((i) => i.done)
+
+// Dati di una sessione che contiene certe voci di un giorno, dalla prima all'ultima
+function sessionRow(state, day, entries, minutes) {
+  const at = (m) => new Date(new Date(`${day}T00:00:00`).getTime() + m * 60000).toISOString()
+  return {
+    subject_id: entries[0].subject_id,
+    started_at: at(Math.min(...entries.map((i) => i.start))),
+    ended_at: at(Math.min(24 * 60 - 1, Math.max(...entries.map((i) => i.end)))),
+    duration_minutes: minutes,
+    activity_types: [...new Set(entries.map((i) => ACTIVITY_OF_TYPE[i.type]).filter(Boolean))],
+    notes: `Aggiunta dal Piano: ${[...new Set(entries.map((i) => itemTitle(state.notes, i)))].join(', ')}`,
+  }
+}
+
+const programTopics = (entries) => [...new Set(entries.flatMap((i) => i.topics.map((t) => t.id)).filter(Boolean))]
+// La stessa sessione come la legge listSessionTimes()
+const asTimes = (session, entries) => ({ ...session, session_items: entries.flatMap((i) => i.topics.filter((t) => t.id).map(({ title }) => ({ program_items: { title } }))) })
+
+// Quello che si aggiunge a mano diventa anche una sessione svolta, legata alle voci (session, con auto).
+// Contiene solo i minuti che nessun'altra sessione ha già contato: il totale non cambia.
+async function logSession(state, day, ids) {
+  const row = dayRow(state, day)
+  const rest = offTimer({ ...row, day }, daySessions(state.sessions, day)).filter(({ item }) => ids.includes(item.id))
+  const minutes = rest.reduce((tot, r) => tot + r.minutes, 0)
+  if (!minutes) return
+  const entries = rest.map((r) => r.item)
+  const session = await addStudySession(
+    { ...sessionRow(state, day, entries, minutes), mode: 'guided', status: 'completed' },
+    programTopics(entries)
+  )
+  state.sessions.push(asTimes(session, entries))
+  const linked = new Set(entries.map((i) => i.id))
+  await saveRow(state, day, row, { items: row.items.map((i) => (linked.has(i.id) ? { ...i, session: session.id, auto: true } : i)) })
+}
+
+// Dopo aver tolto una voce, la sessione creata dal Piano segue quelle rimaste, o sparisce con l'ultima
+async function syncSession(state, day, item) {
+  if (!item.auto) return
+  const entries = doneItems(dayRow(state, day)).filter((i) => i.session === item.session)
+  const index = state.sessions.findIndex((s) => s.id === item.session)
+  if (!entries.length) {
+    await deleteStudySession(item.session)
+    if (index >= 0) state.sessions.splice(index, 1)
+    return
+  }
+  if (index < 0) return
+  const before = state.sessions[index].duration_minutes
+  const minutes = Math.min(before, entries.reduce((tot, i) => tot + itemMinutes(i), 0))
+  const session = await updateStudySession(item.session, sessionRow(state, day, entries, minutes), programTopics(entries))
+  state.sessions[index] = asTimes(session, entries)
 }
 
 // Toglie una voce fatta da un giorno: note e Programma tornano a com'erano senza di lei
@@ -471,6 +529,7 @@ export async function removeDone(state, day, id) {
   const drop = () => saveRow(state, day, row, { [field]: row[field].filter((i) => i !== item) })
   if (!item.manual) return applyItem(state, item, false, day, drop)
   await drop()
+  await syncSession(state, day, item)
   const note = state.notes.find((n) => n.id === item.note_ids[0])
   if (!note) return
   const parts = undoneParts(note, item)
@@ -487,8 +546,11 @@ export async function saveDone(state, day, { replace, ...entry }) {
   const same = old && entry.start === old.start && entry.end === old.end
   // Correggendo la voce di una sessione gli argomenti tengono lo stato scelto allora
   const statuses = Object.fromEntries((old?.topics || []).filter((t) => t.id && t.set).map((t) => [t.id, t.set]))
-  const next = { ...entry, statuses, session: old?.session }
-  await recordDone(state, day, same && (!old.manual || old.guess) ? { ...next, guess: true } : next)
+  const session = old?.auto ? undefined : old?.session
+  const next = { ...entry, statuses, session }
+  const id = await recordDone(state, day, same && (!old.manual || old.guess) ? { ...next, guess: true } : next)
+  // Una voce solo spuntata non diventa una sessione: i suoi minuti sono quelli previsti
+  if (!session && !entry.planned) await logSession(state, day, [id])
   await recomputeToday(state)
 }
 
@@ -496,10 +558,13 @@ export async function saveDone(state, day, { replace, ...entry }) {
 export async function saveDoneList(state, day, entries) {
   const total = entries.reduce((tot, e) => tot + e.minutes, 0)
   let { start } = freeTime(state, day, dayRow(state, day)?.items || [], total)
+  const ids = []
   for (const entry of entries) {
-    await recordDone(state, day, { start, end: start + entry.minutes, guess: entry.start === undefined, ...entry })
+    const id = await recordDone(state, day, { start, end: start + entry.minutes, guess: entry.start === undefined, ...entry })
+    if (!entry.session) ids.push(id)
     start += entry.minutes
   }
+  if (ids.length) await logSession(state, day, ids)
   await recomputeToday(state)
 }
 

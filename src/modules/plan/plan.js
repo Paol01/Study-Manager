@@ -326,9 +326,11 @@ function activityHTML(state, items, day, checkable) {
 function dayHTML(state, items, day, { title, checkable = false, note = '', foot = '', extra = '' }) {
   // Anche le cose in più, se fatte, sono studio di oggi
   const more = checkable ? itemsMinutes((state.planDay?.extras || []).filter((i) => i.done)) : 0
-  const done = itemsMinutes(items.filter((i) => i.done)) + more
+  const marked = itemsMinutes(items.filter((i) => i.done)) + more
   const studied = checkable ? studiedOn(state, day) : 0
-  const total = formatHours(itemsMinutes(items) + more)
+  // Due voci fatte nello stesso orario contano una volta sola
+  const done = Math.min(marked, studied)
+  const total = formatHours(itemsMinutes(items) + more - (checkable ? marked - done : 0))
   return `
     <section class="card pl-day">
       <div class="pl-day-head">

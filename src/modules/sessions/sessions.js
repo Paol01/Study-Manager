@@ -16,7 +16,8 @@ import { buildTree, flattenTree, STATUSES } from '../../utils/calculations.js'
 import { MESI, toISO, localDate } from '../../utils/dates.js'
 import { esc } from '../../utils/html.js'
 import { sceneData } from '../../utils/scene.js'
-import { withPlanTime } from '../../utils/study-time.js'
+import { doneTime } from '../../utils/plan-done.js'
+import { studiedBetween, withPlanTime } from '../../utils/study-time.js'
 import { askConfirm } from '../../utils/confirm.js'
 import { pullTimer } from '../../services/widget.js'
 import {
@@ -484,6 +485,27 @@ function renderTopicPickerHTML({ idPrefix, roots, topics, selectedIds, subjectCo
   `
 }
 
+// Quando si è fermato il timer: chi compila il riepilogo più tardi ha smesso allora
+const stoppedAt = (active) => active.segments?.at(-1)?.end || Date.now()
+const dayMinutes = (time) => new Date(time).getHours() * 60 + new Date(time).getMinutes()
+const dayClock = (time) => new Date(time).toTimeString().slice(0, 5)
+const fieldMinutes = ({ value }) => (value ? Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5)) : null)
+
+// Orario della sessione: { startedAt, endedAt } oppure { problem }. Finché non si cambia è quello del timer.
+// Con più minuti di quelli del timer (scritti a mano) comincia prima.
+function sessionTime(form, active) {
+  const minutes = Number(form.duration_minutes.value) || 1
+  const stopped = stoppedAt(active)
+  const isTimer = form.from.value === dayClock(active.startedAt) && form.to.value === dayClock(stopped)
+  if (isTimer) return { startedAt: Math.min(active.startedAt, stopped - minutes * 60000), endedAt: stopped }
+  const midnight = new Date(stopped).setHours(0, 0, 0, 0)
+  const latest = localDate(new Date(stopped)) === todayISO() ? dayMinutes(Date.now()) + 1 : 24 * 60
+  const time = doneTime({ from: fieldMinutes(form.from), to: fieldMinutes(form.to), minutes, latest })
+  if (time.problem) return time
+  if (time.end === undefined) return { problem: 'Scrivi a che ora hai studiato.' }
+  return { startedAt: midnight + time.start * 60000, endedAt: midnight + time.end * 60000 }
+}
+
 // Quello che si è scelto nel riepilogo. statuses: id → stato; missing: i campi dello stato ancora vuoti.
 function readSummary(form) {
   const itemIds = [...form.querySelectorAll('[name="item_id"]:checked')].map((x) => x.value)
@@ -496,6 +518,19 @@ function readSummary(form) {
     missing: selects.filter((sel) => !sel.value),
     practice: noteId ? { noteId, keys } : null,
   }
+}
+
+// Avviso se in quell'orario risulta già dello studio: contando anche questa le ore sarebbero doppie
+function clashText(state, { startedAt, endedAt }, minutes) {
+  const day = localDate(new Date(endedAt))
+  const midnight = new Date(`${day}T00:00:00`).getTime()
+  const start = Math.max(0, (startedAt - midnight) / 60000)
+  const rows = state.studied.filter((s) => s.id !== state.active.plannedId)
+  const found = studiedBetween(rows, day, start, (endedAt - midnight) / 60000)
+  if (!found.length) return ''
+  const clock = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(Math.floor(m % 60)).padStart(2, '0')}`
+  const list = found.map(({ row, start: from, end }) => `${row.subjects?.name || 'studio'} ${clock(Math.max(0, from))}–${clock(end)} (${formatDuration(row.duration_minutes)})`)
+  return `In quell’orario hai già segnato: ${list.join(', ')}. Se sono le stesse ore, conterebbero due volte: torna indietro, scarta questa sessione e aggiungi nel Piano gli argomenti che mancano. Se sono altre ${formatDuration(minutes)}, correggi l’orario o salvale lo stesso.`
 }
 
 function showSummaryError(form, text) {
@@ -771,6 +806,11 @@ function renderActiveSectionHTML(state) {
           </label>`
               : ''
           }
+        </div>
+
+        <div class="row ses-times">
+          <label class="ses-inline-field"><span class="muted">Dalle</span><input type="time" name="from" value="${dayClock(active.startedAt)}" /></label>
+          <label class="ses-inline-field"><span class="muted">alle</span><input type="time" name="to" value="${dayClock(stoppedAt(active))}" /></label>
         </div>
 
         <div id="ses-sum-items-wrap">
@@ -1240,7 +1280,6 @@ function draw(status, heroStats, body, state) {
   if (summaryForm && state.plan) bindPractice(summaryForm, state.plan)
   summaryForm?.addEventListener('change', (e) => {
     const t = e.target
-    showSummaryError(summaryForm, '')
     if (t.name === 'item_id') {
       const boxes = [...summaryForm.querySelectorAll('[name="item_id"]')]
       const mark = (parentId) => {
@@ -1258,6 +1297,10 @@ function draw(status, heroStats, body, state) {
         if (!sel.dataset.touched) sel.value = t.value
         if (sel.value) sel.removeAttribute('aria-invalid')
       })
+    } else if (t.name === 'from' || t.name === 'to') {
+      // La durata segue l'orario; con delle pause si abbassa a mano
+      const span = fieldMinutes(summaryForm.to) - fieldMinutes(summaryForm.from)
+      if (summaryForm.from.value && span > 0) summaryForm.duration_minutes.value = span
     } else if (t.dataset.itemStatus) {
       t.dataset.touched = '1'
       t.removeAttribute('aria-invalid')
@@ -1269,11 +1312,12 @@ function draw(status, heroStats, body, state) {
     if (isSummarySearchBlocked()) return
     const f = e.target
     const summary = readSummary(f)
+    const time = sessionTime(f, state.active)
     const problem = summary.missing.length
       ? `Scegli lo stato di: ${summary.missing.map((sel) => state.items.find((i) => i.id === sel.dataset.itemStatus)?.title).join(', ')}.`
       : summary.practice && f.querySelector('[name="practice_topic"]') && !summary.practice.keys.length
         ? 'Scegli quali esercizi o domande hai fatto.'
-        : ''
+        : time.problem || ''
     showSummaryError(f, problem)
     if (summary.missing.length) summaryPickerAPI?.reveal(summary.missing)
     if (problem) return
@@ -1282,6 +1326,8 @@ function draw(status, heroStats, body, state) {
       const text = 'Non hai scelto cosa hai studiato: conteranno solo i minuti, e Programma e Piano resteranno come sono.'
       if (!(await askConfirm(text, { ok: 'Salva lo stesso', cancel: 'Torna indietro' }))) return
     }
+    const clash = clashText(state, time, Number(f.duration_minutes.value) || 1)
+    if (clash && !(await askConfirm(clash, { ok: 'Sono ore in più', cancel: 'Torna indietro' }))) return
     // Il salvataggio fa diverse chiamate: il pulsante resta bloccato finché la pagina non si ridisegna
     const buttons = f.querySelectorAll('button')
     buttons.forEach((b) => (b.disabled = true))
@@ -1291,9 +1337,8 @@ function draw(status, heroStats, body, state) {
       subject_id: f.subject_id.value || null,
       mode: state.active.mode,
       status: 'completed',
-      started_at: new Date(state.active.startedAt).toISOString(),
-      // Chi compila il riepilogo più tardi ha smesso quando ha fermato il timer
-      ended_at: new Date(state.active.segments?.at(-1)?.end || Date.now()).toISOString(),
+      started_at: new Date(time.startedAt).toISOString(),
+      ended_at: new Date(time.endedAt).toISOString(),
       duration_minutes: Number(f.duration_minutes.value) || 1,
       activity_types: activityTypes,
       comprehension_rating: ratingVal,
