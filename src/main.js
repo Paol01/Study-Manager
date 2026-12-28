@@ -1,6 +1,7 @@
 import './styles/main.css'
 import './styles/liquid-glass.css'
 import './styles/sobrio.css'
+import './styles/citta.css'
 import { applyTheme, getSavedTheme, applyStyle, getSavedStyle } from './utils/theme.js'
 import { onAuthChange, signOut } from './services/auth.js'
 import { renderLogin } from './modules/auth/login.js'
@@ -199,10 +200,9 @@ function route() {
       loadedPages.add(key)
       // se nel frattempo si è cambiata pagina, questa non va più disegnata
       if (routeId !== routeCount) return
-      if (key === 'programma') render(view, id || null)
-      else if (key === 'home' || key === 'impostazioni') render(view, session)
-      else if (key === 'altro') render(view, MORE_SECTIONS)
-      else render(view)
+      const args = key === 'programma' ? [id || null] : key === 'home' || key === 'impostazioni' ? [session] : key === 'altro' ? [MORE_SECTIONS] : []
+      const ready = render(view, ...args)
+      if (getSavedStyle() === 'citta') import('./modules/city/scenes.js').then((m) => m.addScene(view, key, ready))
     })
     .catch((err) => {
       if (routeId !== routeCount) return

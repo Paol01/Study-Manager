@@ -125,6 +125,7 @@ function draw(status, body, session, state) {
         <label for="set-style" class="muted">Stile</label>
         <select id="set-style">
           <option value="sobrio" ${getSavedStyle() === 'sobrio' ? 'selected' : ''}>Nuovo (sobrio)</option>
+          <option value="citta" ${getSavedStyle() === 'citta' ? 'selected' : ''}>Città 3D</option>
           <option value="classico" ${getSavedStyle() === 'classico' ? 'selected' : ''}>Vecchio (classico)</option>
         </select>
       </div>
