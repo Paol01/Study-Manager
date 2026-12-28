@@ -1,8 +1,8 @@
 import './styles/main.css'
 import './styles/liquid-glass.css'
 import './styles/sobrio.css'
-import './styles/citta.css'
-import { applyTheme, getSavedTheme, applyStyle, getSavedStyle } from './utils/theme.js'
+import './styles/stili-3d.css'
+import { applyTheme, getSavedTheme, applyStyle, getSavedStyle, STYLES_3D } from './utils/theme.js'
 import { onAuthChange, signOut } from './services/auth.js'
 import { renderLogin } from './modules/auth/login.js'
 import { esc } from './utils/html.js'
@@ -204,8 +204,8 @@ function route() {
       else if (key === 'home' || key === 'impostazioni') render(view, session)
       else if (key === 'altro') render(view, MORE_SECTIONS)
       else render(view)
-      if (getSavedStyle() === 'citta') {
-        import('./modules/city/scenes.js').then((m) => routeId === routeCount && m.addScene(view, key))
+      if (STYLES_3D.includes(getSavedStyle())) {
+        import('./modules/scene/scenes.js').then((m) => routeId === routeCount && m.addScene(view, key, getSavedStyle()))
       }
     })
     .catch((err) => {

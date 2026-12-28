@@ -1,0 +1,154 @@
+/*
+  Stili con una scena 3D in testa alle pagine (modules/scene): Città, Rete e Ologramma.
+  Si appoggiano a sobrio.css (data-stile resta «sobrio»). La classe tre-d su <html> vale per tutti e tre,
+  citta / rete / ologramma danno colori, carattere e angoli.
+*/
+@font-face { font-family: 'Chakra Petch'; font-weight: 400 500; font-display: swap; src: url('../assets/fonts/chakra-petch-latin-500-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Chakra Petch'; font-weight: 600; font-display: swap; src: url('../assets/fonts/chakra-petch-latin-600-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Chakra Petch'; font-weight: 700; font-display: swap; src: url('../assets/fonts/chakra-petch-latin-700-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Sora'; font-weight: 100 800; font-display: swap; src: url('../assets/fonts/sora-latin-wght-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Oxanium'; font-weight: 200 800; font-display: swap; src: url('../assets/fonts/oxanium-latin-wght-normal.woff2') format('woff2'); }
+
+/* ---------- Città: blu notte e neon ---------- */
+html.citta[data-stile][data-theme] {
+  --bg: #0a0d35;
+  --surface: #11154a;
+  --raised: #1c2166;
+  --card: #1c2166;
+  --card-elevated: #161a58;
+  --border: #30388f;
+  --text: #f3f5ff;
+  --muted: #b3baee;
+  --on-accent: #0a0d35;
+  --scene-grid: #7a86ff;
+  --scene-glow: #232a86;
+  --home-accent: #ffb03d;
+  --menu-bg: #080a2b;
+  --font: 'Chakra Petch';
+  --r-box: 4px;
+  --r-ctl: 3px;
+}
+
+/* ---------- Rete: blu petrolio, un terreno a maglie e nodi sospesi ---------- */
+html.rete[data-stile][data-theme] {
+  --bg: #04182b;
+  --surface: #072238;
+  --raised: #0e3553;
+  --card: #0e3553;
+  --card-elevated: #0a2a44;
+  --border: #1c5578;
+  --text: #f0f9ff;
+  --muted: #a3cde2;
+  --on-accent: #04182b;
+  --scene-grid: #38e1ff;
+  --scene-line: #38e1ff;
+  --scene-glow: #0b3a5c;
+  --home-accent: #ffb03d;
+  --menu-bg: #031322;
+  --font: 'Sora';
+  --r-box: 10px;
+  --r-ctl: 8px;
+}
+
+/* ---------- Ologramma: tutto della tinta scelta in Impostazioni, su un fondo quasi nero ---------- */
+html.ologramma[data-stile][data-theme] {
+  --bg: color-mix(in oklab, var(--home-accent) 17%, #000);
+  --surface: color-mix(in oklab, var(--home-accent) 22%, #000);
+  --raised: color-mix(in oklab, var(--home-accent) 31%, #000);
+  --card: color-mix(in oklab, var(--home-accent) 31%, #000);
+  --card-elevated: color-mix(in oklab, var(--home-accent) 26%, #000);
+  --border: color-mix(in oklab, var(--home-accent) 50%, #000);
+  --text: #fff7ef;
+  --muted: color-mix(in oklab, var(--home-accent) 30%, #dedede);
+  --on-accent: #120a06;
+  --scene-grid: var(--home-accent);
+  --scene-line: var(--home-accent);
+  --scene-glow: color-mix(in oklab, var(--home-accent) 36%, #000);
+  --home-accent: #ff9d3c;
+  --menu-bg: color-mix(in oklab, var(--home-accent) 13%, #000);
+  --font: 'Oxanium';
+  --r-box: 2px;
+  --r-ctl: 2px;
+}
+
+/* ---------- I sei colori del sito, uguali nei tre stili ---------- */
+html.tre-d[data-stile][data-theme='teal'], html.tre-d[data-stile] [data-theme-pick='teal'] { --home-accent: #3ce7ff; --pick: #3ce7ff; }
+html.tre-d[data-stile][data-theme='blue'], html.tre-d[data-stile] [data-theme-pick='blue'] { --home-accent: #7fa8ff; --pick: #7fa8ff; }
+html.tre-d[data-stile][data-theme='purple'], html.tre-d[data-stile] [data-theme-pick='purple'] { --home-accent: #c49bff; --pick: #c49bff; }
+html.tre-d[data-stile][data-theme='green'], html.tre-d[data-stile] [data-theme-pick='green'] { --home-accent: #5cf2a6; --pick: #5cf2a6; }
+html.tre-d[data-stile][data-theme='pink'], html.tre-d[data-stile] [data-theme-pick='pink'] { --home-accent: #ff74cf; --pick: #ff74cf; }
+html.tre-d[data-stile] [data-theme-pick='orange'] { --pick: #ffb03d; }
+
+html.tre-d[data-stile] body {
+  background: var(--bg);
+  font-family: var(--font), system-ui, sans-serif;
+  font-weight: 500;
+}
+
+/* ---------- Riquadri: angoli diversi in ogni stile ---------- */
+html.tre-d[data-stile] :is(.card, .pill, .st-periods, .cal-cell, .cal-form, .cal-day-period, .node-row, .sub-list-box, .sub-pdf-list, .bl, .scol, .tile, .day-block, .home-notice, .home-plan-item label, .bento-daily-item label, .home-ov-item, .home-ann-item, .day-ann-item, .prog-card, .prog-card-head, .prog-material, .prog-inline-add-box, .subject, .tt-notice, .tt-pill, .tt-month-day, .ex-pace, .ex-appt, .ex-sim-result div, .ex-passed, .ses-picker, .ses-item, .ses-arch, .ses-overdue-box, .ses-topic, .set-subj, .set-import-btn, .td-seg, .td-item, .td-other, .ann-card, .st-hrow-tile, .st-prep-card, .st-da-table-wrap, .st-da-cell, .da-item, .da-manage-row, .da-manage-card, .gym-history-row, .gym-ex-card, .gym-toggle, .pl-extra, .pl-rate, .ses-chip, .ses-picked-tag) { border-radius: var(--r-box); }
+html.tre-d[data-stile] :is(button, input:not([type='checkbox'], [type='radio'], [type='range']), select, textarea, .badge, .td-chip, .tt-chip, .sub-qpill, .gym-chip, .st-period-btn, .bento-nav-item, .bento-icon-btn) { border-radius: var(--r-ctl); }
+html.tre-d[data-stile] .cal-cell { background: var(--card-elevated); }
+html.tre-d[data-stile] .cal-cell.today .cal-num { border-radius: 3px; }
+/* Nella Città le barre sono palazzi sdraiati: un segno a ogni piano */
+html.citta[data-stile] :is(.bento-progress-track, .pl-bar) { border-radius: 0; }
+html.citta[data-stile] :is(.bento-progress-fill, .pl-bar > i) {
+  border-radius: 0;
+  -webkit-mask: repeating-linear-gradient(90deg, #000 0 7px, transparent 7px 9px);
+  mask: repeating-linear-gradient(90deg, #000 0 7px, transparent 7px 9px);
+}
+
+html.tre-d[data-stile] { color-scheme: dark; }
+html.tre-d[data-stile] input[type='checkbox']:not(:checked) {
+  appearance: none;
+  padding: 0;
+  border: 1.5px solid var(--muted);
+  border-radius: 2px;
+  background: var(--bg);
+}
+
+/* ---------- Testata con la scena ---------- */
+html.tre-d[data-stile] .bento-date-badge { font-weight: 700; font-size: 2.1rem; }
+html.tre-d[data-stile] .stats strong { font-weight: 700; font-size: 1.45rem; }
+/* La scena non ha cornice: occupa tutta la larghezza e sfuma dietro ai primi riquadri */
+html.tre-d[data-stile] #app-view { position: relative; }
+html.tre-d[data-stile] .scene-3d {
+  position: absolute;
+  z-index: 0;
+  top: 0;
+  right: 0;
+  left: var(--side, 0px);
+  width: calc(100% - var(--side, 0px));
+  touch-action: pan-y;
+  cursor: grab;
+  background: radial-gradient(ellipse 70% 62% at 62% 45%, var(--scene-glow), transparent);
+  -webkit-mask: linear-gradient(#000 calc(100% - 150px), transparent);
+  mask: linear-gradient(#000 calc(100% - 150px), transparent);
+}
+html.tre-d[data-stile] .scene-3d:active { cursor: grabbing; }
+html.tre-d[data-stile] .bento-hero.has-scene { position: relative; min-height: 380px; }
+html.tre-d[data-stile] .bento-hero.is-tall { min-height: 580px; }
+/* Il puntatore passa attraverso gli spazi vuoti e arriva alla scena: lo fermano solo riquadri e comandi */
+html.tre-d[data-stile] .scene-3d ~ main { position: relative; z-index: 1; pointer-events: none; }
+html.tre-d[data-stile] .scene-3d ~ main .bento-grid > * { pointer-events: auto; }
+html.tre-d[data-stile] .scene-3d ~ main .bento-grid > .bento-hero { pointer-events: none; }
+html.tre-d[data-stile] .has-scene :is(a, button, select, input, .home-notice) { pointer-events: auto; }
+
+/* ---------- Menu ---------- */
+html.tre-d[data-stile] .app-navbar { background: var(--menu-bg); border-color: var(--border); }
+html.tre-d[data-stile] .bento-brand { font-weight: 700; font-size: 1.2rem; }
+
+@media (min-width: 1061px) {
+  html.tre-d[data-stile] :is(.app-navbar .bento-nav-item, .bento-icon-btn) { font-weight: 500; }
+  html.tre-d[data-stile] :is(.app-navbar .bento-nav-item, .bento-icon-btn).active { background: var(--home-accent); color: var(--on-accent); font-weight: 600; }
+  html.tre-d[data-stile] :is(.app-navbar .bento-nav-item, .bento-icon-btn).active svg { color: inherit; }
+}
+@media (min-width: 1061px) {
+  html.tre-d[data-stile] .has-scene:not(.is-tall) .bento-hero-inner { flex-direction: column; align-items: flex-start; gap: 18px; max-width: 42%; padding-top: 34px; }
+  html.tre-d[data-stile] .has-scene .st-period-btn { padding-inline: 9px; font-size: 0.84rem; }
+}
+@media (max-width: 1060px) {
+  html.tre-d[data-stile] .bento-hero.has-scene { min-height: 0; padding-bottom: 280px; }
+  html.tre-d[data-stile] .bento-hero.is-tall { padding-bottom: 390px; }
+  html.tre-d[data-stile] .bento-date-badge { font-size: 1.7rem; }
+}

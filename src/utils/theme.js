@@ -18,9 +18,10 @@ export function applyTheme(themeId) {
   return valid
 }
 
-// Stile del sito: "sobrio" (sobrio.css, predefinito), "citta" (sobrio con sopra citta.css e la scena 3D)
+// Stile del sito: "sobrio" (sobrio.css, predefinito), quelli con la scena 3D (sobrio con sopra stili-3d.css)
 // oppure "classico", quello di prima del 26/12/2026
-const STYLES = ['sobrio', 'citta', 'classico']
+export const STYLES_3D = ['citta', 'rete', 'ologramma']
+const STYLES = ['sobrio', ...STYLES_3D, 'classico']
 
 export function getSavedStyle() {
   const saved = localStorage.getItem('sm-stile')
@@ -30,9 +31,11 @@ export function getSavedStyle() {
 export function applyStyle(style) {
   const valid = STYLES.includes(style) ? style : 'sobrio'
   localStorage.setItem('sm-stile', valid)
-  // La Città usa menu e disposizione del sobrio e cambia solo l'aspetto
-  document.documentElement.dataset.stile = valid === 'citta' ? 'sobrio' : valid
-  document.documentElement.classList.toggle('citta', valid === 'citta')
+  // Gli stili 3D usano menu e disposizione del sobrio e cambiano solo l'aspetto
+  const is3D = STYLES_3D.includes(valid)
+  document.documentElement.dataset.stile = is3D ? 'sobrio' : valid
+  document.documentElement.classList.toggle('tre-d', is3D)
+  for (const s of STYLES_3D) document.documentElement.classList.toggle(s, s === valid)
   applyGlass(getSavedGlass())
   return valid
 }

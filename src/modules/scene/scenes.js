@@ -1,4 +1,7 @@
-import { mountCity } from './city.js'
+import { cityPainter } from './city.js'
+import { holoPainter } from './holo.js'
+import { netPainter } from './net.js'
+import { mountScene } from './stage.js'
 import { flattenTree, buildTree, leafPct, nodeProgress, subjectProgress } from '../../utils/calculations.js'
 import { daysBetween, shiftISO, todayISO } from '../../utils/daily.js'
 import { localDate } from '../../utils/dates.js'
@@ -8,11 +11,12 @@ import { isHoliday } from '../../utils/timetable.js'
 import { clock, isOnManyNotes, itemTitle, kindOf } from '../plan/format.js'
 import { formatHours } from '../timetable/format.js'
 
-// Cosa rappresentano i palazzi in ogni pagina dello stile «Città». Ogni funzione riceve i dati che la
+// Cosa mostra la scena 3D in ogni pagina: gli elementi sono palazzi, nodi o cime secondo lo stile. Ogni funzione riceve i dati che la
 // pagina ha già caricato (utils/scene.js) e non legge niente dal database. Le pagine senza una voce qui
 // restano senza scena.
+const PAINTERS = { citta: cityPainter, rete: netPainter, ologramma: holoPainter }
 const DAYS = ['lun', 'mar', 'mer', 'gio', 'ven', 'sab', 'dom']
-const MAX_BLOCKS = 40 // palazzi per materia: con più argomenti si passa ai loro gruppi (le lezioni)
+const MAX_BLOCKS = 40 // elementi per materia: con più argomenti si passa ai loro gruppi (le lezioni)
 const accent = () => getComputedStyle(document.documentElement).getPropertyValue('--home-accent').trim()
 const dayName = (iso) => DAYS[(new Date(iso + 'T12:00:00').getDay() + 6) % 7]
 const dayNumber = (iso) => Number(iso.slice(8))
@@ -23,7 +27,7 @@ const ROW = { yaw: 0.27, pitch: 0.4, tags: true }
 const isLeaf = (node) => !node.children.length
 const leavesOf = (nodes) => flattenTree(nodes).map((n) => n.item).filter(isLeaf)
 
-// Un palazzo per argomento; se sono troppi per una materia, uno per ogni gruppo del primo livello
+// Un elemento per argomento; se sono troppi per una materia, uno per ogni gruppo del primo livello
 function topicBlocks(roots) {
   const leaves = leavesOf(roots)
   const nodes = leaves.length <= MAX_BLOCKS ? leaves : roots
@@ -45,9 +49,9 @@ function topicBlocks(roots) {
 }
 
 const SCENES = {
-  // Un quartiere per materia: i palazzi si accendono con il Programma
+  // Un gruppo per materia, che si accende con il Programma
   home: {
-    label: 'La città del Programma: un quartiere per materia, acceso fin dove sei arrivato',
+    label: 'Il Programma: un gruppo per materia, acceso fin dove sei arrivato',
     options: { hub: true },
     build({ subjects, items, exams }) {
       const next = nextExamBySubject(exams, todayISO())
@@ -63,9 +67,9 @@ const SCENES = {
       })
     },
   },
-  // Una strada per materia, con le lezioni nell'ordine del Programma
+  // Una riga per materia, con le lezioni nell'ordine del Programma
   programma: {
-    label: 'Una strada per materia, con le lezioni in ordine, accese fin dove sei arrivato',
+    label: 'Una riga per materia, con le lezioni in ordine, accese fin dove sei arrivato',
     options: { avenue: true, yaw: 0.2, pitch: 0.55 },
     build: ({ subjects, roots }) => subjects.map((s) => ({ name: s.name, sub: '', color: s.color, blocks: topicBlocks(roots.get(s.id) || []) })),
   },
@@ -89,7 +93,7 @@ const SCENES = {
       )
     },
   },
-  // La settimana aperta, un palazzo per giorno
+  // La settimana aperta, un elemento per giorno
   orario: {
     label: 'Le ore di studio di ogni giorno della settimana',
     options: ROW,
@@ -150,7 +154,7 @@ const SCENES = {
       )
     },
   },
-  // Un grattacielo per esame in ordine di data, acceso quanto il Programma fatto
+  // Un elemento per esame in ordine di data, acceso quanto il Programma fatto
   esami: {
     label: 'Gli esami in ordine di data, accesi quanto il Programma che hai fatto',
     options: { yaw: 0.25, pitch: 0.36, hub: true, hubUp: -0.8 },
@@ -171,7 +175,7 @@ const SCENES = {
       })
     },
   },
-  // I ripassi di oggi e dei prossimi giorni, un piano per argomento
+  // I ripassi di oggi e dei prossimi giorni, un tratto per argomento
   ripassi: {
     label: 'I ripassi dei prossimi dieci giorni',
     options: ROW,
@@ -194,7 +198,7 @@ const SCENES = {
       return blocks.some((b) => b.seg.length) ? row(blocks) : []
     },
   },
-  // Un palazzo per cosa da fare, più alto se è più importante
+  // Un elemento per cosa da fare, più alto se è più importante
   'cose-da-fare': {
     label: 'Le cose da fare: accese quelle finite, più alte le più importanti',
     options: { ...ROW, tags: false },
@@ -210,16 +214,16 @@ const SCENES = {
   },
 }
 
-export function addScene(view, page) {
+export function addScene(view, page, style) {
   onSceneData(null)
   const hero = view.querySelector('.bento-hero')
   const scene = SCENES[page]
   if (!scene || !hero) return
   const canvas = document.createElement('canvas')
-  canvas.className = 'city-scene'
+  canvas.className = 'scene-3d'
   canvas.setAttribute('role', 'img')
   canvas.setAttribute('aria-label', scene.label)
-  hero.classList.add('has-city', ...(page === 'home' ? ['is-tall'] : []))
+  hero.classList.add('has-scene', ...(page === 'home' ? ['is-tall'] : []))
   view.prepend(canvas)
 
   const inner = hero.querySelector('.bento-hero-inner')
@@ -229,7 +233,7 @@ export function addScene(view, page) {
   stretch()
   new ResizeObserver(stretch).observe(hero)
 
-  let city = null
+  let mounted = null
   let shown = ''
   onSceneData((latest) => {
     if (!canvas.isConnected) return onSceneData(null)
@@ -240,18 +244,18 @@ export function addScene(view, page) {
     shown = key
     // Senza niente da mostrare la testata torna quella normale
     canvas.hidden = !groups.length
-    hero.classList.toggle('has-city', !!groups.length)
+    hero.classList.toggle('has-scene', !!groups.length)
     if (!groups.length) return
-    if (city) return city.set(groups)
-    city = mountCity(canvas, groups, {
+    if (mounted) return mounted.set(groups)
+    mounted = mountScene(canvas, groups, {
       ...scene.options,
-      // Sul PC la città sta a destra di titolo e numeri (nella Home sotto), sul telefono sempre sotto
+      // Sul PC la scena sta a destra di titolo e numeri (nella Home sotto), sul telefono sempre sotto
       region: (w) => {
         const end = bottomOf(hero)
         if (w > 850 && page !== 'home') return [w * 0.43, 0, w * 0.56, end]
         const top = bottomOf(inner)
         return [0, top, w, end - top]
       },
-    })
+    }, PAINTERS[style])
   })
 }
