@@ -1,6 +1,6 @@
 import { clamp, css, ease, mix, WHITE } from './stage.js'
 
-// Figure del Terminale per le scene con le materie (Home ed Esami): ogni materia ha un solido al neon tutto suo,
+// Figure del Terminale per le scene con le materie (Home ed Esami): ogni materia ha un solido di segni tutto suo,
 // scelto dal nome, quindi una materia nuova ha la sua figura senza aggiungere niente. La figura è fatta di strati,
 // uno per lezione: le lezioni finite stanno in basso e sono accese, quindi si vede subito quanto manca.
 const TAU = Math.PI * 2
@@ -89,31 +89,25 @@ function build(index) {
   const size = RADIUS / Math.max(...faces.flat().map((v) => Math.hypot(...v)))
   return faces.map((face) => face.map((v) => v.map((q) => q * size)))
 }
-const between = (a, b, z) => a.map((q, i) => q + ((b[i] - q) * (z - a[2])) / (b[2] - a[2]))
-// La parte di una faccia sotto (side = 1) o sopra (side = -1) una certa altezza
-function cut(face, z, side) {
-  const out = []
-  face.forEach((v, i) => {
-    const w = face[(i + 1) % face.length]
-    const [inV, inW] = [(z - v[2]) * side >= 0, (z - w[2]) * side >= 0]
-    if (inV) out.push(v)
-    if (inV !== inW) out.push(between(v, w, z))
-  })
-  return out
-}
-// Il taglio orizzontale del solido a una certa altezza
-function slice(faces, z) {
-  const pts = []
-  for (const face of faces) {
-    face.forEach((v, i) => {
-      const w = face[(i + 1) % face.length]
-      if (v[2] > z !== w[2] > z) pts.push(between(v, w, z))
-    })
+// L'altezza sul solido di un punto dello schermo che cade su una faccia, tenendo conto della prospettiva
+function planeOf(pts, face) {
+  const [a, b, c] = [0, Math.floor(pts.length / 3) || 1, Math.floor((pts.length * 2) / 3)]
+  const [A, B, C] = [pts[a], pts[b], pts[c]]
+  const all = (B[0] - A[0]) * (C[1] - A[1]) - (C[0] - A[0]) * (B[1] - A[1]) || 1e-6
+  return (x, y) => {
+    const v = ((x - A[0]) * (C[1] - A[1]) - (C[0] - A[0]) * (y - A[1])) / all
+    const w = ((B[0] - A[0]) * (y - A[1]) - (x - A[0]) * (B[1] - A[1])) / all
+    const [i, j, l] = [(1 - v - w) * A[3], v * B[3], w * C[3]]
+    return (i * face[a][2] + j * face[b][2] + l * face[c][2]) / (i + j + l)
   }
-  const mid = [0, 1].map((e) => pts.reduce((t, p) => t + p[e], 0) / (pts.length || 1))
-  return pts.sort((a, b) => Math.atan2(a[1] - mid[1], a[0] - mid[0]) - Math.atan2(b[1] - mid[1], b[0] - mid[0]))
 }
+const same = (a, b) => a.every((q, i) => Math.abs(q - b[i]) < 1e-6)
+const contains = (pts, x, y) => pts.every((p, i) => {
+  const q = pts[(i + 1) % pts.length]
+  return (q[0] - p[0]) * (y - p[1]) - (q[1] - p[1]) * (x - p[0]) >= 0
+})
 
+// Disegna sulla griglia di caratteri di ascii.js: grid.put(colonna, riga, segno, inchiostro, forza), con l'inchiostro di grid.ink()
 export function figurePainter(s) {
   const { ctx } = s
   let all = []
@@ -148,7 +142,7 @@ export function figurePainter(s) {
     ctx.fillRect(p[0] - r, p[1] - r, r * 2, r * 2)
   }
 
-  const drawFigure = (o, dt) => {
+  const drawFigure = (o, dt, grid) => {
     const mid = s.project(o.hub.X, 0, o.hub.up)
     const k = mid[3]
     const { color } = o.hub
@@ -163,12 +157,10 @@ export function figurePainter(s) {
       const xs = pts.map((p) => p[0])
       return clamp((Math.max(...xs) + Math.min(...xs)) / 2 - mid[0], -k * 3, k * 3) / (k * 3)
     }
-    const front = (pts) => pts.reduce((t, p, i) => t + p[0] * pts[(i + 1) % pts.length][1] - pts[(i + 1) % pts.length][0] * p[1], 0) > 0
-    const faces = o.faces.map((face) => ({ face, pts: face.map(at) })).map((f) => ({ ...f, front: front(f.pts) }))
-    const w = clamp(k * 0.05, 1.2, 2.6)
-    const dim = mix(s.bg, color, 0.34)
+    const area = (pts) => pts.reduce((t, p, i) => t + p[0] * pts[(i + 1) % pts.length][1] - pts[(i + 1) % pts.length][0] * p[1], 0)
+    const front = o.faces.map((face) => ({ face, pts: face.map(at) })).filter((f) => area(f.pts) > 0)
 
-    glow(mid, k * 4.4, color, 0.08 + 0.12 * o.full)
+    glow(mid, k * 4.4, color, 0.06 + 0.1 * o.full)
     const ground = s.project(o.hub.X, 0, o.hub.up - UP)
     ctx.save()
     ctx.translate(ground[0], ground[1])
@@ -176,28 +168,64 @@ export function figurePainter(s) {
     glow([0, 0], k * 2.9, color, 0.08 + 0.26 * o.full)
     ctx.restore()
 
+    const { cw, ch } = grid
     const n = o.cells.length
-    const tall = (o.high - o.low) / n
-    const air = n > 1 ? Math.min(tall * 0.34, 0.2) : 0
+    const layerOf = (z) => clamp(Math.floor(((z - o.low) / (o.high - o.low)) * n), 0, n - 1)
+    const tall = ((o.high - o.low) * k) / n / ch // righe per strato
     const last = o.on.findLastIndex((q) => q > 0.5)
-    o.cells.forEach((c, j) => {
-      const [from, to] = [o.low + tall * j + air / 2, o.low + tall * (j + 1) - air / 2]
-      const me = c === s.hover
-      const top = slice(o.faces, to - 1e-4).map(at)
-      const col = me ? WHITE : color
-      const on = clamp(o.on[j], 0, 1)
-      const ys = top.map((p) => p[1])
-      const low = slice(o.faces, from + 1e-4).map(at)
-      if (over && low.length && s.mouse.y >= Math.min(...ys) && s.mouse.y <= Math.max(...low.map((p) => p[1])) + 2) hit = Object.assign(c, { top: above })
-      for (const f of faces) {
-        if (!f.front) continue
-        const band = cut(cut(f.face, to, 1), from, -1)
-        if (band.length < 3) continue
-        const body = mix(mix(s.bg, color, 0.1), mix(col, s.bg, 0.24 + shade(f.pts) * 0.22), on)
-        s.poly(band.map(at), css(body), css(mix(dim, mix(col, s.bg, 0.05), on)), w * 0.5)
+    const inside = s.mouse.on ? [(s.mouse.x / cw) | 0, (s.mouse.y / ch) | 0] : [-1, -1]
+    const layers = new Map() // cella → strato
+    const cellsOf = new Map()
+    for (const f of front) {
+      const slope = shade(f.pts)
+      const box = [0, 1].map((e) => [Math.min(...f.pts.map((p) => p[e])), Math.max(...f.pts.map((p) => p[e]))])
+      const heights = planeOf(f.pts, f.face)
+      for (let y = Math.floor(box[1][0] / ch); y <= box[1][1] / ch; y++) {
+        for (let x = Math.floor(box[0][0] / cw); x <= box[0][1] / cw; x++) {
+          const [px, py] = [(x + 0.5) * cw, (y + 0.5) * ch]
+          if (!contains(f.pts, px, py)) continue
+          const layer = layerOf(heights(px, py))
+          layers.set(y * 4096 + x, layer)
+          cellsOf.set(y * 4096 + x, { x, y, layer, slope })
+          if (x === inside[0] && y === inside[1]) hit = Object.assign(o.cells[layer], { top: above })
+        }
       }
-      if (top.length > 2) s.poly(top, css(mix(mix(s.bg, color, 0.14), mix(col, WHITE, j === last ? 0.4 : 0.12), on)), css(mix(dim, mix(col, WHITE, j === last ? 0.7 : 0.2), on)), w * 0.5)
-    })
+    }
+    // Il corpo: # sulle facce in luce, = sul fianco, puntini dove manca; una riga separa gli strati, se c'è posto
+    const me = s.hover ? o.cells.indexOf(s.hover) : -1
+    const [white, empty, rim] = [WHITE, color, mix(color, WHITE, 0.55)].map(grid.ink)
+    // Gli strati si alternano un po' più chiari e un po' più scuri; per ognuno la faccia in luce e il fianco
+    const lit = [0, 0.26].map((q) => [mix(color, WHITE, 0.12), mix(color, s.bg, 0.35)].map((c) => grid.ink(mix(c, s.bg, q))))
+    for (const [key, c] of cellsOf) {
+      const on = o.on[c.layer] > 0.5
+      const under = layers.get(key + 4096)
+      const line = tall > 2.2 && under !== undefined && under < c.layer
+      const top = on && c.layer === last && (layers.get(key - 4096) ?? n) > c.layer
+      const char = top ? '@' : line ? (on ? ' ' : '-') : on ? (c.slope > 0.18 ? '=' : '#') : '.'
+      const ink = c.layer === me ? white : top ? rim : on ? lit[c.layer % 2][c.slope > 0.18 ? 1 : 0] : empty
+      grid.put(c.x, c.y, char, ink, on ? 1 : line ? 0.8 : c.layer === me ? 1 : 0.5)
+    }
+    // Gli spigoli: il segno segue la pendenza
+    for (const f of front) {
+      f.pts.forEach((p, i) => {
+        const q = f.pts[(i + 1) % f.pts.length]
+        const [dx, dy] = [(q[0] - p[0]) / cw, (q[1] - p[1]) / ch]
+        const flat = Math.abs(dx) / (Math.abs(dy) || 1e-6)
+        // Un segno per riga, o per colonna se lo spigolo è quasi orizzontale
+        const steps = Math.max(1, Math.round(Math.abs(flat > 2.4 ? dx : dy)))
+        const [v, w] = [f.face[i], f.face[(i + 1) % f.face.length]]
+        const shared = front.some((g) => g !== f && g.face.some((u, e) => same(u, w) && same(g.face[(e + 1) % g.face.length], v)))
+        const char = flat > 2.4 ? '-' : flat < 0.45 ? '|' : dx * dy > 0 ? '\\' : '/'
+        for (let j = 0; j <= steps; j++) {
+          const t = j / steps
+          const layer = layerOf(v[2] + (w[2] - v[2]) * t)
+          const on = o.on[layer] > 0.5
+          // Uno spigolo orizzontale dentro alla parte accesa sembrerebbe un buco
+          if (on && shared && flat > 2.4) continue
+          grid.put(((p[0] + (q[0] - p[0]) * t) / cw) | 0, ((p[1] + (q[1] - p[1]) * t) / ch) | 0, char, layer === me ? white : on ? rim : empty, 1)
+        }
+      })
+    }
 
     // Dentro alla figura, ma su nessuna lezione precisa: il conto della materia
     if (over && !hit) {
@@ -211,7 +239,7 @@ export function figurePainter(s) {
 
   return {
     arrange,
-    draw(dt) {
+    draw(dt, grid) {
       hit = null
       for (const o of all) {
         o.on ||= o.cells.map(() => 0)
@@ -221,7 +249,7 @@ export function figurePainter(s) {
         })
         const want = o.pct / 100
         o.full = s.calm || Math.abs(want - o.full) < 0.003 ? want : o.full + (want - o.full) * ease(dt, 3.2)
-        drawFigure(o, dt)
+        drawFigure(o, dt, grid)
       }
       return hit
     },

@@ -3,7 +3,7 @@ import { clamp, css, ease, mix, WHITE } from './stage.js'
 
 // Stile «Terminale»: la scena 3D è fatta di caratteri. Pavimento, pioggia e blocchi vengono campionati a punti,
 // i punti cadono in una griglia di celle con la loro profondità e ogni cella diventa una lettera.
-// Con le materie (Home, Esami) sopra ci sono le figure al neon di figures.js, una per materia.
+// Con le materie (Home, Esami) i blocchi sono i solidi di figures.js, uno per materia.
 const NOISE = '01<>/\\|{}[]$#%*+=?'
 const GLYPHS = [...new Set(`${NOISE}@|-_. `)].join('')
 const BOX = 0.6
@@ -55,7 +55,7 @@ export function asciiPainter(s) {
   }
 
   const resize = () => {
-    const next = s.W < 620 ? 9 : avenue ? 10 : 12
+    const next = s.W < 620 ? (figures ? 7 : 9) : avenue || figures ? 10 : 12
     if (next !== size) inks.clear()
     size = next
     cw = Math.round(size * 0.6)
@@ -88,6 +88,15 @@ export function asciiPainter(s) {
     color[i] = ink
     alpha[i] = light
     owner[i] = id
+  }
+
+  const put = (x, y, char, ink, light) => {
+    if (x < 0 || y < 0 || x >= cols || y >= lines) return
+    const i = y * cols + x
+    depth[i] = 0
+    glyph[i] = GLYPHS.indexOf(char)
+    color[i] = ink
+    alpha[i] = light
   }
 
   const arrange = () => {
@@ -214,9 +223,10 @@ export function asciiPainter(s) {
       for (const b of s.blocks) b.glow += ((s.hover === b ? 1 : 0) - b.glow) * (s.calm ? 1 : ease(dt, 10))
       drawFloor()
       if (figures) {
+        const hit = figures.draw(dt, { cw, ch, put, ink: inkOf })
         drawRain(dt)
         print()
-        return figures.draw(dt)
+        return hit
       }
       s.blocks.forEach((b, i) => drawBox(b, i, dt))
       drawRain(dt)
