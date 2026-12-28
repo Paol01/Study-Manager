@@ -188,7 +188,7 @@ function renderNavbar(navbar, activePage) {
 function route() {
   if (!session) return renderLogin(app)
   const { navbar, view } = ensureShell()
-  const [page, id] = location.hash.replace('#', '').split('/')
+  const [page, id, itemId] = location.hash.replace('#', '').split('/')
   const activePage = NAV_SECTIONS.some((s) => s.id === page) || ['impostazioni', 'palestra', 'altro'].includes(page) ? page : 'home'
   const before = navState(navbar)
   renderNavbar(navbar, activePage)
@@ -210,7 +210,7 @@ function route() {
         // Cambiando pagina si riparte dall'alto (prima restava lo scorrimento della pagina precedente)
         if (isNew) window.scrollTo(0, 0)
         lastPage = key
-        const args = { programma: [id || null], home: [session], impostazioni: [session], altro: [MORE_SECTIONS] }
+        const args = { programma: [id || null, itemId || null], home: [session], impostazioni: [session], altro: [MORE_SECTIONS] }
         const drawn = render(view, ...(args[key] || []))
         const style = getSavedStyle()
         if (STYLES_3D.includes(style)) {
