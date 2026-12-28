@@ -1,4 +1,5 @@
 import {
+  isReview,
   minutesLeft,
   NO_REVIEWS,
   noteMinutes,
@@ -27,6 +28,15 @@ export function openTopics(note) {
     if (!span || s.part >= 1) return []
     return [{ id: s.id, title: s.title, key: topicKey(s), part: s.part, minutes: (span.end - span.start) * (1 - s.part) }]
   })
+}
+
+// Minuti che la stima dava a quello che si è fatto, senza il ritmo di chi studia: confrontati con quelli
+// veri lo aggiornano. null se c'è anche solo un ripasso veloce, che non dice quanto dura studiare.
+export function expectedMinutes(note, keys) {
+  const chosen = openTopics(note).filter((t) => keys.includes(t.key))
+  if (chosen.some((t) => isReview(topicsOf(note).find((s) => topicKey(s) === t.key)))) return null
+  const minutes = topicsOf(note).length ? chosen.reduce((tot, t) => tot + t.minutes, 0) : minutesLeft(note)
+  return Math.round(minutes / (note.pace || 1)) || null
 }
 
 // Argomenti scelti, come si salvano nella voce: part è quanto ne era già stato studiato, per annullarla

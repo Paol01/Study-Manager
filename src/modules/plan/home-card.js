@@ -39,12 +39,13 @@ function draw(el, state, onDone) {
   el.hidden = true
   if (!items.length && !next) return
   const extras = (state.planDay?.extras || []).filter((i) => !i.done)
+  const more = itemsMinutes((state.planDay?.extras || []).filter((i) => i.done))
   el.hidden = false
   el.innerHTML = `
     <div class="home-ov-head">
       <h3>Piano di oggi</h3>
       <div class="bento-daily-meta">
-        ${items.length ? `<span class="badge">${formatHours(itemsMinutes(items.filter((i) => i.done)))} di ${formatHours(itemsMinutes(items))}</span>` : ''}
+        ${items.length ? `<span class="badge">${formatHours(itemsMinutes(items.filter((i) => i.done)) + more)} di ${formatHours(itemsMinutes(items) + more)}</span>` : ''}
         <a class="home-ov-link" href="#piano">Apri ›</a>
       </div>
     </div>

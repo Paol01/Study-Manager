@@ -1,5 +1,8 @@
+import { itemMinutes } from './study-time.js'
+
 // Tempi veri dello studio: funzioni pure. Le voci del Piano fatte con una sessione conservano i
-// minuti veri (real) e quelli della stima (base); da qui si ricava quanto allungare o accorciare
+// minuti veri (real) e quelli della stima (base), quelle scritte a mano (manual) solo la stima, perché i
+// loro minuti sono già quelli veri; da qui si ricava quanto allungare o accorciare
 // le stime di ogni materia e tipo di nota.
 
 const TYPES = ['teoria', 'esercizi', 'codice', 'quesiti', 'domande']
@@ -19,12 +22,13 @@ const paceKey = (subjectId, type) => `${subjectId} ${type}`
 export function studyPaces(days) {
   const totals = new Map()
   for (const item of days.flatMap((d) => [...(d.items || []), ...(d.extras || [])])) {
-    if (!item.done || !item.real || !item.base || !TYPES.includes(item.type)) continue
-    const ratio = item.real / item.base
+    if (!item.done || !(item.real || item.manual) || !item.base || !TYPES.includes(item.type)) continue
+    const minutes = itemMinutes(item)
+    const ratio = minutes / item.base
     if (ratio < RATIO_MIN || ratio > RATIO_MAX) continue
     const key = paceKey(item.subject_id, item.type)
     const t = totals.get(key) || { count: 0, real: 0, base: 0 }
-    totals.set(key, { count: t.count + 1, real: t.real + item.real, base: t.base + item.base })
+    totals.set(key, { count: t.count + 1, real: t.real + minutes, base: t.base + item.base })
   }
   const paces = new Map()
   for (const [key, { count, real, base }] of totals) {

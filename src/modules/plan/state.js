@@ -26,7 +26,7 @@ import {
   reviewPatch,
   weakPatches,
 } from '../../utils/plan.js'
-import { chosenTopics, donePatch, freeEnd, openTopics, partsOf, STUDY_KINDS, undoneParts } from '../../utils/plan-done.js'
+import { chosenTopics, donePatch, expectedMinutes, freeEnd, openTopics, partsOf, STUDY_KINDS, undoneParts } from '../../utils/plan-done.js'
 import {
   followProgram,
   isOutdated,
@@ -38,7 +38,7 @@ import {
   programPlaces,
   topicsPatch,
 } from '../../utils/plan-program.js'
-import { studyMinutes } from '../../utils/study-time.js'
+import { studyMinutes, subjectMinutes } from '../../utils/study-time.js'
 
 // Stato del piano e salvataggi: li usano la pagina Piano e il riquadro della Home
 
@@ -48,6 +48,8 @@ const EXTRA_MINUTES = [60, 120]
 const DRAFT_DAYS = 7
 // Giorni passati da cui si ricava il ritmo di studio
 const PACE_DAYS = 60
+// Giorni passati che contano nei minuti studiati per ogni esame
+const STUDY_DAYS = 120
 // Giorni passati da cui si ricavano le ore vere: pochi, così il piano segue le abitudini di adesso
 const HOURS_DAYS = 14
 // Giorni passati in cui si può ancora correggere quello che si è fatto
@@ -66,10 +68,10 @@ export async function openPlan({ items, programNotes, planDay, ...data }) {
   // Il ritmo viene dai giorni passati, così resta fermo per tutta la giornata
   const since = shiftISO(data.today, -HOURS_DAYS)
   const [past, sessions] = await Promise.all([
-    listPlanDays(shiftISO(data.today, -PACE_DAYS), data.today),
-    listSessionTimes(since),
+    listPlanDays(shiftISO(data.today, -STUDY_DAYS), data.today),
+    listSessionTimes(shiftISO(data.today, -STUDY_DAYS)),
   ])
-  const paces = studyPaces(past)
+  const paces = studyPaces(past.filter((d) => d.day >= shiftISO(data.today, -PACE_DAYS)))
   const hours = realHours(past.filter((d) => d.day >= since), data.schedule.studyMinutesOn, studyMinutes(sessions, past))
   const notes = data.notes.map((n) => withPace(n, paces))
   const state = {
@@ -84,6 +86,7 @@ export async function openPlan({ items, programNotes, planDay, ...data }) {
     moreTime: [],
     sessions,
     past: past.filter((d) => d.day >= shiftISO(data.today, -EDIT_DAYS)),
+    older: past.filter((d) => d.day < shiftISO(data.today, -EDIT_DAYS)),
     // Voci passate e non spuntate, tolte da oggi rifacendo il piano
     dropped: [],
   }
@@ -377,6 +380,13 @@ export function studiedOn(state, day) {
   return studyMinutes(state.sessions, row ? [{ ...row, day }] : []).get(day) || 0
 }
 
+// Minuti studiati per una materia, fra Piano e timer. Quelli segnati prima di STUDY_DAYS restano nelle note.
+export function studiedFor(state, subjectId) {
+  const days = [...state.older, ...state.past, ...(state.planDay ? [{ ...state.planDay, day: state.today }] : [])]
+  const inNotes = state.notes.reduce((tot, n) => tot + (n.subject_id === subjectId ? n.minutes_done : 0), 0)
+  return Math.max(subjectMinutes(state.sessions, days, subjectId), inNotes)
+}
+
 // Riga di un giorno da modificare. Una bozza passata non è mai stata un piano vero: riparte vuota.
 async function openRow(state, day) {
   if (day === state.today && state.planDay) return state.planDay
@@ -411,9 +421,10 @@ function freeTime(state, day, items, minutes) {
 // Scrive in un giorno quello che si è fatto di una nota: gli argomenti `keys` in `minutes` minuti veri.
 // Gli argomenti di teoria diventano «Studiato» nel Programma. start ed end: a che ora, se si sa; possono
 // contenere delle pause, e allora la voce ricorda anche i minuti studiati (studied). guess: l'orario è solo
-// un posto libero, non quando si è studiato davvero.
-async function recordDone(state, day, { note, keys, minutes, start, end, guess = start === undefined }) {
+// un posto libero, non quando si è studiato davvero. planned: i minuti sono quelli previsti, non quelli veri.
+async function recordDone(state, day, { note, keys, minutes, start, end, guess = start === undefined, planned = false }) {
   const topics = chosenTopics(note, keys)
+  const base = planned ? null : expectedMinutes(note, keys)
   const items = note.kind === 'teoria' ? state.links.get(note.id)?.items || [] : []
   const changes = items.filter((t) => topics.some((c) => c.id === t.id) && !isStudied(t)).map((t) => [t, STUDIED])
   const row = await openRow(state, day)
@@ -428,6 +439,7 @@ async function recordDone(state, day, { note, keys, minutes, start, end, guess =
     done: true,
     manual: true,
     ...(guess ? { guess } : {}),
+    ...(base ? { base } : {}),
     topics,
     // Una nota senza sotto-argomenti si annulla con i minuti di prima
     ...(topics.length ? {} : { from: note.minutes_done }),
