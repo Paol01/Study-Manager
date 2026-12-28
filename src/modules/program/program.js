@@ -64,8 +64,9 @@ function saveCollapsedSubjects(set) {
  * Renderizza la sezione Programma con tutte le materie disposte orizzontalmente a tendina.
  * @param {HTMLElement} root
  * @param {string|null} focusSubjectId
+ * @param {string|null} focusItemId argomento o lezione da mostrare aperta (#programma/<materia>/<argomento>)
  */
-export async function renderProgram(root, focusSubjectId = null) {
+export async function renderProgram(root, focusSubjectId = null, focusItemId = null) {
   root.innerHTML = `
     <main class="prog-page">
       <div class="bento-grid">
@@ -918,9 +919,17 @@ export async function renderProgram(root, focusSubjectId = null) {
     ])
     status.textContent = `${semester.name} · Anno accademico ${year.label}`
     page.querySelector('#prog-tools').hidden = false
+    // L'argomento da mostrare si apre insieme ai gruppi che lo contengono
+    const focused = focusItemId && state.byIdBySubject.get(focusSubjectId)?.get(focusItemId)
+    for (let n = focused; n; n = nodeOf(n.parent_id)) if (n.children.length) openNode(focusSubjectId, n.id)
     renderView({ preserveScroll: false })
 
-    if (focusSubjectId) {
+    const row = focused && body.querySelector(`.node-row[data-id="${focused.id}"]`)
+    if (row) {
+      row.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      row.classList.add('node-focus')
+      setTimeout(() => row.classList.remove('node-focus'), 2400)
+    } else if (focusSubjectId) {
       const card = body.querySelector(`#prog-card-${focusSubjectId}`)
       if (card) {
         card.scrollIntoView({ behavior: 'smooth', block: 'start' })

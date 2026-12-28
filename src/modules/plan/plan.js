@@ -35,6 +35,7 @@ import { bindOutcomes, outcomeHTML, pendingOutcomes } from '../exams/outcome.js'
 import { formatHours, formatWeekRange } from '../timetable/format.js'
 import { clock, isOnManyNotes, itemsMinutes, kindOf } from './format.js'
 import { addHTML, bindMoves, movedHTML, moveHTML } from './move.js'
+import { byPlaceHTML, placesHTML } from './program-links.js'
 import { bindRatings, reviewHTML } from './review.js'
 import { bindResults, resultsHTML, resultsLine, resultText } from './results.js'
 import { computeRest, nowMinutes, openPlan, recomputeToday, reloadNotes, saveNote, setItemDone } from './state.js'
@@ -238,7 +239,7 @@ function noteLink(note, title = note.title, heading = '') {
 
 const itemNotes = (state, item) => item.note_ids.map((id) => state.notes.find((n) => n.id === id)).filter(Boolean)
 
-// Sotto-argomenti di una o più voci sulla stessa nota, senza ripetizioni
+// Sotto-argomenti di una o più voci sulla stessa nota, senza ripetizioni, con il rimando al Programma
 function topicsText(state, items) {
   const [item] = items
   if (item.type === 'correzione') return 'Rivedi gli errori e scrivi il voto'
@@ -247,20 +248,23 @@ function topicsText(state, items) {
     const text = 'Formule, errori tipici e correzioni delle simulazioni'
     return notes.length ? `${text}: ${notes.map((n) => noteLink(n)).join(' · ')}` : text
   }
-  if (['ripasso', 'mescolate', 'rifai'].includes(item.type)) return reviewHTML(state, item)
+  if (['ripasso', 'mescolate', 'rifai'].includes(item.type)) return reviewHTML(state, item) + placesHTML(state, notes)
   if (!notes.length) return ''
   const topics = new Map()
   for (const t of items.flatMap((i) => i.topics || [])) if (!topics.has(t.title)) topics.set(t.title, t)
   const review = [...topics.values()].every((t) => t.review)
   const links = [...topics.values()].map((t) => {
     const { title, again } = t
-    const anchor = topicsOf(notes[0]).find((s) => s.title === title)?.anchor ?? title
-    return noteLink(notes[0], title, anchor) + (again ? ' (continua)' : '') + (t.review && !review ? ' (ripasso)' : '')
+    const topic = topicsOf(notes[0]).find((s) => s.title === title)
+    const link = noteLink(notes[0], title, topic?.anchor ?? title)
+    return { id: topic?.id, html: link + (again ? ' (continua)' : '') + (t.review && !review ? ' (ripasso)' : '') }
   })
   const head = review && links.length ? 'Ripasso veloce: ' : ''
-  if (links.length <= MAX_TOPICS + 1) return head + links.join(' · ')
+  // La teoria mostra la lezione di ogni argomento, le altre voci quelle del loro capitolo
+  const foot = item.type === 'teoria' && links.length ? '' : placesHTML(state, notes)
+  if (links.length <= MAX_TOPICS + 1) return head + byPlaceHTML(state, links) + foot
   const rest = links.slice(MAX_TOPICS)
-  return `${head}${links.slice(0, MAX_TOPICS).join(' · ')}<details class="pl-more"><summary>e altri ${rest.length} argomenti</summary>${rest.join(' · ')}</details>`
+  return `${head}${byPlaceHTML(state, links.slice(0, MAX_TOPICS))}<details class="pl-more"><summary>e altri ${rest.length} argomenti</summary>${byPlaceHTML(state, rest)}</details>${foot}`
 }
 
 function activityTitle(state, item) {

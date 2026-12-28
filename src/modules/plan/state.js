@@ -30,6 +30,7 @@ import {
   levelFromProgram,
   levelPatch,
   programLinks,
+  programPlaces,
   topicsPatch,
 } from '../../utils/plan-program.js'
 
@@ -67,6 +68,7 @@ export async function openPlan({ items, programNotes, planDay, ...data }) {
     hours,
     notes,
     links: programLinks(notes, items, programNotes),
+    places: programPlaces(items),
     planDay: planDay?.draft ? null : planDay,
     rest: null,
     moreTime: [],

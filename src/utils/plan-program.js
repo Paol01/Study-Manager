@@ -40,6 +40,26 @@ export function programLinks(notes, items, programNotes) {
   return links
 }
 
+// Map: id dell'argomento → gruppo principale in cui sta (es. «Lezione 4»), o l'argomento stesso se
+// non sta in un gruppo. I gruppi sono nell'ordine del Programma.
+export function programPlaces(items) {
+  const places = new Map()
+  for (const root of buildTree(items)) for (const { item } of flattenTree([root])) places.set(item.id, root)
+  return places
+}
+
+// Gruppi del Programma da cui vengono delle note, senza ripetizioni e nell'ordine del Programma.
+// Esercizi, quesiti e domande seguono la teoria del loro capitolo.
+export function placesOf(wanted, { notes, links, places }) {
+  const theory = wanted.flatMap((note) =>
+    note.kind === 'teoria'
+      ? [note]
+      : notes.filter((n) => n.kind === 'teoria' && n.chapter && n.chapter === note.chapter && n.subject_id === note.subject_id)
+  )
+  const found = new Set(theory.flatMap((n) => links.get(n.id)?.items || []).map((i) => places.get(i.id)))
+  return [...new Set(places.values())].filter((p) => found.has(p))
+}
+
 // Livello secondo il Programma. null: nessun argomento con uno stato, il livello si sceglie a mano
 export function levelFromProgram(link) {
   if (!link?.items.length) return null
