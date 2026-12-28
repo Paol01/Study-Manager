@@ -278,7 +278,7 @@ export function figurePainter(s) {
     arrange,
     draw(dt) {
       best = null
-      near = 16
+      near = 48
       for (const o of all) {
         o.cells.forEach((c, j) => {
           const want = s.calm || s.T * 20 > j ? c.part : 0
