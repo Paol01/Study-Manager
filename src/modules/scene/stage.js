@@ -342,7 +342,7 @@ export function mountScene(canvas, groups, options, makePainter) {
   }
 
   const painter = makePainter({
-    ctx, options, calm, mouse, bg, gridColor, colorOf, project, near, wave, poly, line, dot, inside, drawGrid,
+    ctx, options, calm, mouse, font: FONT, bg, gridColor, colorOf, project, near, wave, poly, line, dot, inside, drawGrid,
     get W() { return W },
     get H() { return H },
     get T() { return T },

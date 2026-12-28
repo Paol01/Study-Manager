@@ -195,7 +195,7 @@ export function asciiPainter(s) {
 
   return {
     arrange,
-    ...(withHubs && { yaw: 0.02, pitch: 0.2, margin: 24 }),
+    ...(withHubs && { yaw: 0.02, pitch: 0.38, margin: 24 }),
     draw(dt) {
       tick++
       resize()

@@ -59,6 +59,7 @@ const SCENES = {
         const days = next.has(s.id) ? daysBetween(todayISO(), next.get(s.id)) : null
         return {
           name: s.name,
+          pct: subjectProgress(roots) ?? 0,
           sub: `${subjectProgress(roots) ?? 0}%${days === null ? '' : days ? `, ${days} ${days === 1 ? 'giorno' : 'giorni'}` : ', oggi'}`,
           color: s.color,
           // Una materia appena aggiunta ha già il suo posto, spento
@@ -167,6 +168,7 @@ const SCENES = {
         const days = daysBetween(todayISO(), date)
         return {
           name: s.name,
+          pct,
           sub: days ? `${days} ${days === 1 ? 'giorno' : 'giorni'}` : 'oggi',
           color: s.color,
           x: (i - (next.length - 1) / 2) * 7,
