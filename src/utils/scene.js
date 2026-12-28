@@ -1,6 +1,6 @@
-// Ponte fra le pagine e la città 3D (modules/city): ogni volta che si ridisegna, la pagina consegna i
+// Ponte fra le pagine e le scene 3D (modules/scene): ogni volta che si ridisegna, la pagina consegna i
 // dati che ha già caricato. Così la scena non fa letture sue e segue le modifiche, ad esempio una spunta.
-// Senza lo stile «Città» nessuno ascolta e non succede niente.
+// Senza uno stile 3D nessuno ascolta e non succede niente.
 let last = null
 let listener = null
 
