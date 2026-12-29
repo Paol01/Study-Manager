@@ -61,7 +61,8 @@ export function shareMinutes(items, minutes, paces) {
       i.id,
       {
         real: (i.real || 0) + Math.round((minutes * (i.end - i.start)) / total),
-        base: Math.round((i.end - i.start) / paceOf(paces, i.subject_id, i.type)),
+        // Una voce con l'orario scelto dallo studente ha la sua stima (work)
+        base: Math.round((i.work || i.end - i.start) / paceOf(paces, i.subject_id, i.type)),
       },
     ])
   )

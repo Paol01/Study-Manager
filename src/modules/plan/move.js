@@ -4,7 +4,7 @@ import { blocksOf } from '../../utils/plan-done.js'
 import { fitsSimulation, isPhase, noteFor, planExams } from '../../utils/plan.js'
 import { clock } from './format.js'
 import { titleOf } from './program-links.js'
-import { addToToday, moveItem, undoMove } from './state.js'
+import { addToToday, moveItem, timedOf, undoMove } from './state.js'
 
 // Modifiche a mano del piano: spostare una voce, toglierla da oggi, aggiungere una nota a oggi
 
@@ -87,7 +87,8 @@ function addedText(state, topics) {
 }
 
 // Dov'è finita la voce appena spostata
-function movedText(state, { item, title, day, topics }) {
+function movedText(state, { item, title, day, topics, span }) {
+  if (span) return `«${esc(title)}»: oggi dalle ${clock(span.start)} alle ${clock(span.end)}.`
   if (topics?.length) return [addedText(state, topics), item && movedText(state, { item, title, day })].filter(Boolean).join(' ')
   const name = `«${esc(title)}»`
   const has = (i) => !i.done && i.type === item.type && i.note_ids.some((id) => item.note_ids.includes(id))
@@ -126,10 +127,11 @@ export function bindMoves(body, state, { save, redraw }) {
     state.moving = null
     state.moved = null
     save(async () => {
+      const timed = timedOf(state)
       let before = []
       if (day === state.today) for (const id of item.note_ids) before = [...before, ...(await addToToday(state, noteFor(state.notes, item, id)))]
       else before = await moveItem(state, item, day)
-      state.moved = { item, title, day, before }
+      state.moved = { item, title, day, before, timed }
     })
   }
   on('[data-move]', (btn) => {
@@ -140,8 +142,8 @@ export function bindMoves(body, state, { save, redraw }) {
   on('[data-not-today]', (btn) => move(btn.dataset.notToday, null))
   on('[data-move-to]', (btn) => move(btn.dataset.moveTo, body.querySelector('[data-move-day]').value))
   on('[data-undo-move]', () => {
-    const { before } = state.moved
+    const { before, timed } = state.moved
     state.moved = null
-    save(() => undoMove(state, before))
+    save(() => undoMove(state, before, timed))
   })
 }

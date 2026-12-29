@@ -47,6 +47,7 @@ import {
   programPlaces,
   topicsPatch,
 } from '../../utils/plan-program.js'
+import { afterTimed, aroundTimed, besideTimed, freeBlocks, isTimed, openTimed } from '../../utils/plan-timed.js'
 import { daySessions, itemMinutes, offTimer, studyMinutes, subjectMinutes } from '../../utils/study-time.js'
 import { ACTIVITY_OF_TYPE } from './format.js'
 import { titleOf } from './program-links.js'
@@ -183,23 +184,27 @@ const plannedBlocks = (state) => (day) => {
 }
 
 // Le voci di un giorno divise per lezione, con il nome che hanno nelle pagine (label), per i widget
-function lessonItems(state, items) {
-  return blocksOf(byLesson(items, state.places))
+// timed: le voci con un orario scelto a mano, che dividono il giorno.
+function lessonItems(state, items, timed = []) {
+  return blocksOf(aroundTimed(items, timed).flatMap((part) => byLesson(part, state.places)))
     .flatMap((b) => b.map((i) => ({ ...i, label: titleOf(state, b) })))
     .sort((a, b) => a.start - b.start)
 }
 
-// Voci di oggi da `from` (minuti) in poi; quelle già fatte restano dove sono
-function todayItems(state, done, from) {
+// Voci di oggi da `from` (minuti) in poi; quelle già fatte e quelle con un orario scelto a mano (timed)
+// restano dove sono
+function todayItems(state, done, from, timed = []) {
+  const blocks = plannedBlocks(state)
   const plan = buildPlan({
-    notes: state.notes,
+    notes: besideTimed(state.notes, timed, state.today),
     exams: planExams(state.exams, state.today),
-    blocksOn: plannedBlocks(state),
+    blocksOn: (day) => (day === state.today ? freeBlocks(blocks(day), timed) : blocks(day)),
     from: state.today,
     fromMinutes: from,
   })
-  const items = lessonItems(state, plan.days[0]?.items || [])
-  return [...done, ...items.map((i) => ({ ...i, id: crypto.randomUUID(), done: false }))]
+  const items = lessonItems(state, plan.days[0]?.items || [], timed).map((i) => ({ ...i, id: crypto.randomUUID(), done: false }))
+  const named = blocksOf(timed).flatMap((b) => b.map((i) => ({ ...i, label: titleOf(state, b) })))
+  return [...done, ...[...items, ...named].sort((a, b) => a.start - b.start)]
 }
 
 // Una voce già fatta non può finire più tardi di adesso, così il suo posto torna libero. Se era già
@@ -222,19 +227,19 @@ function settle(done, now) {
 // Voci di studio già passate, non spuntate, che il nuovo piano toglie da oggi: la pagina chiede se erano fatte
 function droppedItems(state, now) {
   const items = state.planDay?.items || []
-  const recorded = new Set(items.filter((i) => i.manual).map((i) => i.note_ids[0]))
+  const recorded = new Set(items.filter((i) => i.manual || (isTimed(i) && i.end > now)).map((i) => i.note_ids[0]))
   const isOpen = (item) => {
     const note = noteFor(state.notes, item)
     if (!note || !minutesLeft(note)) return false
     const open = openTopics(note)
     return !item.topics?.length || item.topics.some((t) => open.some((o) => o.title === t.title))
   }
-  // Di una nota corretta a mano si è già detto cosa si è fatto
+  // Di una nota corretta a mano si è già detto cosa si è fatto, di una con un orario quando si farà
   const passed = items.filter((i) => !i.done && i.end <= now && STUDY_KINDS.has(i.type) && !recorded.has(i.note_ids[0]))
   return [...state.dropped, ...passed].filter(isOpen)
 }
 
-// Rifà il piano di oggi da adesso, tenendo le voci già fatte
+// Rifà il piano di oggi da adesso, tenendo le voci già fatte e quelle con un orario scelto a mano
 export async function recomputeToday(state) {
   if (state.schedule.isHoliday(state.today)) {
     await clearToday(state, state.planDay)
@@ -243,7 +248,7 @@ export async function recomputeToday(state) {
   followProgram(state.notes, state.links)
   const now = nowMinutes()
   state.dropped = droppedItems(state, now)
-  const next = todayItems(state, settle((state.planDay?.items || []).filter((i) => i.done), now), now)
+  const next = todayItems(state, settle((state.planDay?.items || []).filter((i) => i.done), now), now, openTimed(state.planDay?.items || [], state.notes, now))
   // Restano anche le voci aggiunte a mano che non hanno trovato posto fra le ore di oggi
   const isPlanned = (i) => {
     const same = next.filter((x) => !x.done && x.note_ids.includes(i.note_ids[0]))
@@ -267,11 +272,12 @@ async function fixExtras(state, kept) {
 
 // Extra di ogni giorno: today sono quelli già fissati per oggi, che gli altri giorni non ripetono
 function extrasByDay(state, today) {
-  const open = (state.planDay?.items || []).filter((i) => !i.done)
+  const items = state.planDay?.items || []
+  const open = items.filter((i) => !i.done && !isTimed(i))
   const fixed = today.filter((i) => !i.done)
   const days = [{ day: state.today, items: [...open, ...fixed] }, ...state.rest.days]
   const extras = extraPlan({
-    notes: state.notes,
+    notes: afterTimed(state.notes, items, state.today),
     exams: planExams(state.exams, state.today),
     days,
     blocksOn: state.schedule.blocksOn,
@@ -288,7 +294,7 @@ export function computeRest(state) {
   followProgram(state.notes, state.links)
   const items = state.planDay?.items || []
   const options = {
-    notes: afterItems(state.notes, items, state.today),
+    notes: afterItems(afterTimed(state.notes, items, state.today), items.filter((i) => !isTimed(i)), state.today),
     exams: planExams(state.exams, state.today),
     blocksOn: plannedBlocks(state),
     from: shiftISO(state.today, 1),
@@ -785,16 +791,37 @@ export async function moveItem(state, item, day) {
     .filter((n) => item.note_ids.includes(n.id))
     .map((n) => [n.id, Object.fromEntries(Object.keys(patch).map((key) => [key, n[key]]))])
   await patchNotes(state, item.note_ids, patch)
+  // Una voce con il suo orario lo perde
+  const isMoved = (i) => isTimed(i) && (i.id === item.id || (item.group && i.group === item.group))
+  if (item.id && state.planDay?.items.some(isMoved)) {
+    state.planDay = await updatePlanDay(state.planDay.id, { items: state.planDay.items.filter((i) => !isMoved(i)) })
+  }
   if (item.id || day === state.today) await recomputeToday(state)
   return before
 }
 
-export async function undoMove(state, before) {
+// Annulla una modifica a mano. before: le note com'erano; timed: le voci con un orario che c'erano prima
+export async function undoMove(state, before, timed) {
   for (const [id, patch] of before) await patchNotes(state, [id], patch)
   const ids = before.map(([id]) => id)
   if (state.planDay?.extras) {
     state.planDay.extras = state.planDay.extras.filter((i) => i.done || !i.added || !ids.includes(i.note_ids[0]))
   }
+  if (state.planDay) {
+    // Quelle spuntate nel frattempo restano fatte
+    const kept = state.planDay.items.filter((i) => !isTimed(i))
+    const back = timed.filter((t) => !kept.some((i) => i.id === t.id))
+    state.planDay = await updatePlanDay(state.planDay.id, { items: [...kept, ...back] })
+  }
+  await recomputeToday(state)
+}
+
+export const timedOf = (state) => (state.planDay?.items || []).filter(isTimed)
+
+// Mette nel piano di oggi delle voci a un'ora precisa (timedItems): il resto della giornata si sposta intorno
+export async function addTimed(state, items) {
+  if (!state.planDay) state.planDay = await fixPlanDay(state.today, items, null)
+  else state.planDay = await updatePlanDay(state.planDay.id, { items: [...state.planDay.items, ...items] })
   await recomputeToday(state)
 }
 
