@@ -295,7 +295,7 @@ function topicsBetween(spans, from, to) {
 
 // Gli stessi argomenti con i loro minuti e quanto ne copre la voce (da from a upto, 0-1), per dividerla
 // fra le lezioni (plan-lessons.js). hidden: una parte minima, che conta ma non si mostra.
-function piecesBetween(spans, from, to) {
+export function piecesBetween(spans, from, to) {
   const shown = topicsBetween(spans, from, to)
   return spans.flatMap((s) => {
     const [start, end] = [Math.max(s.start, from), Math.min(s.end, to)]

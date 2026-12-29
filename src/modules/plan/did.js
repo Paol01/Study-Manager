@@ -1,12 +1,13 @@
 import { shiftISO } from '../../utils/daily.js'
 import { esc } from '../../utils/html.js'
 import { placesOf } from '../../utils/plan-program.js'
-import { allMinutesLeft, minutesLeft, noteFor, planExams } from '../../utils/plan.js'
+import { allMinutesLeft, minutesLeft, noteFor, PIN_MINUTES, planExams } from '../../utils/plan.js'
 import { blocksOf, canRecord, doneBetween, doneTime, isBlock, openTopics, shareTime, spanOf, STUDY_KINDS, topicKey } from '../../utils/plan-done.js'
+import { isTimed, timedItems, timedSpan } from '../../utils/plan-timed.js'
 import { formatHours } from '../timetable/format.js'
 import { clock, itemsMinutes, kindOf } from './format.js'
 import { isTheory, titleOf } from './program-links.js'
-import { addToToday, addTopicsToday, dayRow, EDIT_DAYS, nowMinutes, rateMemo, recomputeToday, removeDone, saveBlock, saveDone, saveDoneList, studiedOn } from './state.js'
+import { addTimed, addToToday, addTopicsToday, dayRow, EDIT_DAYS, nowMinutes, rateMemo, recomputeToday, removeDone, saveBlock, saveDone, saveDoneList, studiedOn, timedOf } from './state.js'
 
 // «Cosa ho fatto»: dire quali argomenti si sono fatti davvero e in quanto tempo, oggi o in un giorno passato.
 // state.did è il riquadro aperto: { key, day, picked, minutes, from, to } (from e to: orario in minuti, null se
@@ -29,6 +30,12 @@ const topicBox = (state, t) =>
   `<li><label><input type="checkbox" data-did-topic="${esc(t.key)}" data-min="${t.minutes}" data-title="${esc(t.title)}" ${state.did.picked.has(t.key) ? 'checked' : ''} /><span>${esc(t.title)}${PHASE_TEXT[t.note?.kind] ? ` <span class="muted">(${PHASE_TEXT[t.note.kind]})</span>` : ''}</span></label></li>`
 
 const timeInput = (name, value) => `<input type="time" data-did-time="${name}" value="${value === null ? '' : clock(value)}" />`
+
+// Minuti dalla mezzanotte, null se il campo è vuoto
+const readTime = ({ value }) => {
+  const [h, m] = value.split(':').map(Number)
+  return value ? h * 60 + m : null
+}
 
 const footHTML = ({ minutes, from, to }, remove = '') => `
   <div class="pl-did-foot pl-did-times">
@@ -212,7 +219,7 @@ export const openLessonTopics = (state, subjectId) => lessonsOf(state, subjectId
 // Quello che nel Programma non c'è: esercizi, codice, quesiti e domande, più la teoria delle materie senza collegamenti
 export const isOffProgram = (note) => canRecord(note) && !(note.kind === 'teoria' && note.program)
 
-// today: argomenti che stanno già nel piano di oggi, da non scegliere di nuovo
+// today: argomenti che hanno già un orario scelto per oggi, da non scegliere di nuovo
 function lessonHTML(state, { place, open: all, done }, today = new Set()) {
   const isToday = (t) => today.has(todayKey(t.note.id, t.title))
   const open = all.filter((t) => !isToday(t))
@@ -222,7 +229,7 @@ function lessonHTML(state, { place, open: all, done }, today = new Set()) {
     <details class="pl-did-lesson" data-did-lesson="${place.id}" ${state.did.lessons.has(place.id) ? 'open' : ''}>
       <summary><strong>${esc(place.title)}</strong><span class="muted">${open.length ? `${open.length} da fare` : already.length ? 'già oggi' : 'tutto fatto'}</span><span class="muted pl-did-hint">${titles}</span></summary>
       ${open.length ? `<ul>${open.map((t) => topicBox(state, t)).join('')}</ul>` : ''}
-      ${already.length ? `<p class="muted">Già nel piano di oggi: ${already.map((t) => esc(t.title)).join(' · ')}</p>` : ''}
+      ${already.length ? `<p class="muted">Hanno già un orario oggi: ${already.map((t) => esc(t.title)).join(' · ')}</p>` : ''}
       ${done.length ? `<p class="muted">Già fatti: ${done.map((t) => esc(t.title)).join(' · ')}</p>` : ''}
     </details>`
 }
@@ -238,9 +245,6 @@ const modeHTML = (todo) => `
 
 const todayKey = (noteId, title) => `${noteId}|${title}`
 
-// Voci di oggi ancora da fare: quelle con un orario e quelle aggiunte a mano fra le cose in più
-const openToday = ({ planDay }) => [...(planDay?.items || []), ...(planDay?.extras || []).filter((i) => i.added)].filter((i) => !i.done && isStudy(i))
-
 const lessonsHTML = (state, lessons, today) => `
   <input type="search" data-did-find placeholder="Cerca un argomento" aria-label="Cerca un argomento" />
   <div class="pl-did-lessons">${lessons.map((l) => lessonHTML(state, l, today)).join('')}</div>
@@ -249,8 +253,9 @@ const lessonsHTML = (state, lessons, today) => `
 
 // Riquadro per scegliere cosa fare oggi: gli argomenti divisi per lezione, più esercizi o domande
 function todoHTML(state) {
-  const { subjectId } = state.did
-  const items = openToday(state)
+  const { subjectId, from, to } = state.did
+  // Quello che il piano ha già messo a oggi si può scegliere, per dargli un orario
+  const items = timedOf(state)
   const topics = new Set(items.flatMap((i) => (i.topics || []).map((t) => todayKey(i.note_ids[0], t.title))))
   const notes = new Set(items.flatMap((i) => i.note_ids))
   const lessons = lessonsOf(state, subjectId)
@@ -261,7 +266,12 @@ function todoHTML(state) {
       ${modeHTML(true)}
       ${others ? `<div class="pl-add"><label>${lessons.length ? 'Esercizi o domande' : 'Cosa vuoi fare?'} <select data-add-note><option value="">${lessons.length ? 'Nessuno' : 'Scegli…'}</option>${others}</select></label></div>` : ''}
       ${lessons.length ? `<p>Apri la lezione e spunta gli argomenti che vuoi fare oggi.</p>${lessonsHTML(state, lessons, topics)}` : ''}
-      ${others || lessons.some((l) => l.open.some(isFree)) ? '' : '<p>Quello che resta di questa materia è già nel piano di oggi.</p>'}
+      ${others || lessons.some((l) => l.open.some(isFree)) ? '' : '<p>Quello che resta di questa materia ha già un orario oggi.</p>'}
+      <div class="pl-did-foot pl-did-times">
+        <label>Dalle ${timeInput('from', from)}</label>
+        <label>alle ${timeInput('to', to)}</label>
+      </div>
+      <p class="muted pl-did-hint">Se scegli un orario resta quello, e il resto di oggi si sposta intorno. Se lo lasci vuoto decide il piano.</p>
       <div class="pl-did-foot">
         <button type="button" data-add>Aggiungi a oggi</button>
         <button type="button" class="ghost" data-did-close>Annulla</button>
@@ -474,8 +484,7 @@ export function bindDid(body, state, { save, redraw }) {
   })
   times.forEach((el) =>
     el.addEventListener('input', () => {
-      const [h, m] = el.value.split(':').map(Number)
-      did[el.dataset.didTime] = el.value ? h * 60 + m : null
+      did[el.dataset.didTime] = readTime(el)
       if (did.from !== null && did.to > did.from) {
         did.minutes = did.to - did.from
         did.typed = true
@@ -545,13 +554,37 @@ function bindTodo(form, state, save) {
     })
   )
   form.querySelector('[data-did-find]')?.addEventListener('input', (e) => findTopics(form, e.target.value, did.lessons))
+  form.querySelectorAll('[data-did-time]').forEach((el) =>
+    el.addEventListener('input', () => {
+      did[el.dataset.didTime] = readTime(el)
+      error.hidden = true
+    })
+  )
+  const refuse = (text) => {
+    error.textContent = text
+    error.hidden = false
+  }
   form.querySelector('[data-add]').addEventListener('click', () => {
     const note = noteOf(state, form.querySelector('[data-add-note]')?.value)
     const chosen = openLessonTopics(state, did.subjectId).filter((t) => did.picked.has(t.key))
     if (!note && !chosen.length) {
-      error.textContent = boxes.length ? 'Scegli almeno un argomento o degli esercizi.' : 'Scegli cosa vuoi fare.'
-      error.hidden = false
-      return
+      return refuse(boxes.length ? 'Scegli almeno un argomento o degli esercizi.' : 'Scegli cosa vuoi fare.')
+    }
+    const minutes = round5(chosen.reduce((tot, t) => tot + t.minutes, 0) + (note ? Math.min(PIN_MINUTES, minutesLeft(note)) : 0))
+    const busy = (state.planDay?.items || []).filter((i) => i.done || isTimed(i))
+    const { problem, clash, ...span } = timedSpan({ ...did, minutes, now: nowMinutes(), busy })
+    if (clash) return refuse(`In quell’orario c’è già ${titleOf(state, [clash])} (${clock(clash.start)}–${clock(clash.end)}).`)
+    if (problem) return refuse(problem)
+    const timed = timedOf(state)
+    if (span.end) {
+      const items = timedItems(chosen, note, span)
+      if (items.some((i) => i.end <= i.start)) return refuse(`Per tutte queste cose servono più di ${span.end - span.start} minuti.`)
+      state.did = null
+      state.moved = null
+      return save(async () => {
+        await addTimed(state, items)
+        state.moved = { before: [], timed, title: blocksOf(items).map((b) => titleOf(state, b)).join(' · '), span }
+      })
     }
     const picks = [...new Set(chosen.map((t) => t.note))].map((n) => ({ note: n, keys: chosen.filter((t) => t.note === n).map((t) => t.key) }))
     state.did = null
@@ -561,6 +594,7 @@ function bindTodo(form, state, save) {
       state.moved = {
         day: state.today,
         before,
+        timed,
         topics: chosen.map((t) => ({ noteId: t.note.id, title: t.title })),
         ...(note ? { item: { type: note.kind, note_ids: [note.id] }, title: note.title } : {}),
       }
