@@ -1,3 +1,4 @@
+import { isPhase } from './plan.js'
 import { divide } from './plan-done.js'
 
 // Il piano calcola lo studio nota per nota, ma chi studia si orienta con le lezioni del Programma: qui la
@@ -39,8 +40,8 @@ function split(pieces, minutes) {
 function toItem({ pieces, ...item }, group) {
   if (!pieces) return item
   const shown = pieces.filter((p) => !p.hidden)
-  const topics = (shown.length ? shown : pieces.slice(0, 1)).map(({ id, title, again, review }) => ({ ...(id ? { id } : {}), title, again, ...(review ? { review } : {}) }))
-  const isTheory = item.type === 'teoria' && pieces.length > 0 && pieces.every((p) => p.id)
+  const topics = (shown.length ? shown : pieces.slice(0, 1)).map(({ id, title, again }) => ({ ...(id ? { id } : {}), title, again }))
+  const isTheory = (item.type === 'teoria' || isPhase(item.type)) && pieces.length > 0 && pieces.every((p) => p.id)
   return { ...item, topics, ...(isTheory ? { cover: pieces.map((p) => [p.id, Math.round(p.upto * 1000) / 1000]) } : {}), ...(group ? { group } : {}) }
 }
 

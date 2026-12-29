@@ -1,7 +1,7 @@
 import { shiftISO } from '../../utils/daily.js'
 import { esc } from '../../utils/html.js'
 import { blocksOf } from '../../utils/plan-done.js'
-import { fitsSimulation, planExams } from '../../utils/plan.js'
+import { fitsSimulation, isPhase, noteFor, planExams } from '../../utils/plan.js'
 import { clock } from './format.js'
 import { titleOf } from './program-links.js'
 import { addToToday, moveItem, undoMove } from './state.js'
@@ -69,8 +69,8 @@ export function moveHTML(state, items, day) {
 function togetherText(state, items, day) {
   const notes = new Set(items.flatMap((i) => i.note_ids))
   const all = day === state.today ? state.planDay.items : state.rest.days.find((d) => d.day === day)?.items || []
-  const others = blocksOf(all.filter((i) => !i.done && i.type === 'teoria')).filter((b) => !b.some((i) => items.includes(i)) && b.some((i) => notes.has(i.note_ids[0])))
-  if (items[0].type !== 'teoria' || !others.length) return ''
+  const others = blocksOf(all.filter((i) => !i.done && (i.type === 'teoria' || isPhase(i.type)))).filter((b) => !b.some((i) => items.includes(i)) && b.some((i) => notes.has(i.note_ids[0])))
+  if (!(items[0].type === 'teoria' || isPhase(items[0].type)) || !others.length) return ''
   return `<span class="muted">Con questa si spostano anche: ${others.map((b) => esc(titleOf(state, b))).join(' · ')}, che stanno nelle stesse note.</span>`
 }
 
@@ -127,7 +127,7 @@ export function bindMoves(body, state, { save, redraw }) {
     state.moved = null
     save(async () => {
       let before = []
-      if (day === state.today) for (const id of item.note_ids) before = [...before, ...(await addToToday(state, state.notes.find((n) => n.id === id)))]
+      if (day === state.today) for (const id of item.note_ids) before = [...before, ...(await addToToday(state, noteFor(state.notes, item, id)))]
       else before = await moveItem(state, item, day)
       state.moved = { item, title, day, before }
     })

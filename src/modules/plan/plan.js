@@ -18,26 +18,26 @@ import { sceneData } from '../../utils/scene.js'
 import { paceOf } from '../../utils/pace.js'
 import { obsidianUrl } from '../../utils/obsidian.js'
 import {
+  allMinutesLeft,
   DIFFICULTIES,
   futureAppointments,
-  isReview,
   KINDS,
   LEVELS,
-  minutesLeft,
+  MASTERED,
   planAppointment,
   planExams,
   sectionPatch,
   sectionProgress,
   topicsOf,
 } from '../../utils/plan.js'
-import { blocksOf, isBlock, isStarted, rowsOf, spanOf } from '../../utils/plan-done.js'
+import { blocksOf, isBlock, rowsOf, spanOf } from '../../utils/plan-done.js'
 import { buildSchedule, mondayOf, mondaysUntil } from '../../utils/timetable.js'
 import { bindOutcomes, outcomeHTML, pendingOutcomes } from '../exams/outcome.js'
 import { formatHours, formatWeekRange } from '../timetable/format.js'
-import { bindDid, didHTML, didOtherHTML, droppedHTML, pastHTML } from './did.js'
+import { bindDid, didHTML, didOtherHTML, droppedHTML, memoHTML, pastHTML } from './did.js'
 import { clock, isOnManyNotes, itemsMinutes, kindOf } from './format.js'
 import { bindMoves, movedHTML, moveHTML } from './move.js'
-import { byPlaceHTML, titleHTML, placesHTML } from './program-links.js'
+import { byPlaceHTML, isTheory, titleHTML, placesHTML } from './program-links.js'
 import { bindRatings, reviewHTML } from './review.js'
 import { bindResults, resultsHTML, resultsLine, resultText } from './results.js'
 import { computeRest, nowMinutes, openPlan, recomputeToday, reloadNotes, saveNote, studiedFor, studiedOn, tickItem } from './state.js'
@@ -257,34 +257,31 @@ function topicsText(state, items) {
   if (['ripasso', 'mescolate', 'rifai'].includes(item.type)) return reviewHTML(state, item) + (titleHTML(state, items)?.all ? '' : placesHTML(state, notes))
   if (!notes.length) return ''
   // Sotto il nome delle lezioni esercizi e domande hanno la loro nota
-  const under = (text) => (title && item.type !== 'teoria' ? `${noteLink(notes[0])}${text ? `: ${text}` : ''}` : text)
+  const under = (text) => (title && !isTheory(item) ? `${noteLink(notes[0])}${text ? `: ${text}` : ''}` : text)
   // Di voci segnate insieme si vedono le lezioni, anche se i loro argomenti stanno in più note
   const parts = isBlock(items) ? items.map((i) => topicLinks(state, [i])) : [topicLinks(state, items)]
   const links = parts.flatMap((p) => p.links)
-  const head = links.length && parts.every((p) => p.review) ? 'Ripasso veloce: ' : ''
   // La teoria mostra la lezione di ogni argomento, le altre voci quelle del loro capitolo
   const title = titleHTML(state, items)
-  const others = item.type === 'teoria' && links.length ? items.filter((i) => i.type !== 'teoria') : items
+  const others = isTheory(item) && links.length ? items.filter((i) => !isTheory(i)) : items
   const foot = others.length ? placesHTML(state, title?.all ? [] : [...new Set(others.flatMap((i) => itemNotes(state, i)))]) : ''
-  if (links.length <= MAX_TOPICS + 1) return head + under(byPlaceHTML(state, links, Boolean(title))) + foot
+  if (links.length <= MAX_TOPICS + 1) return under(byPlaceHTML(state, links, Boolean(title))) + foot
   const rest = links.slice(MAX_TOPICS)
-  return `${head}${under(byPlaceHTML(state, links.slice(0, MAX_TOPICS), Boolean(title)))}<details class="pl-more"><summary>e altri ${rest.length} argomenti</summary>${byPlaceHTML(state, rest, Boolean(title))}</details>${foot}`
+  return `${under(byPlaceHTML(state, links.slice(0, MAX_TOPICS), Boolean(title)))}<details class="pl-more"><summary>e altri ${rest.length} argomenti</summary>${byPlaceHTML(state, rest, Boolean(title))}</details>${foot}`
 }
 
-// Argomenti di una o più voci sulla stessa nota, senza ripetizioni: { links: [{ id, html }], review }
+// Argomenti di una o più voci sulla stessa nota, senza ripetizioni: { links: [{ id, html }] }
 function topicLinks(state, items) {
   const [note] = itemNotes(state, items[0])
-  if (!note) return { links: [], review: false }
+  if (!note) return { links: [] }
   const topics = new Map()
   for (const t of items.flatMap((i) => i.topics || [])) if (!topics.has(t.title)) topics.set(t.title, t)
-  const review = [...topics.values()].every((t) => t.review)
-  const links = [...topics.values()].map((t) => {
-    const { title, again } = t
+  const links = [...topics.values()].map(({ title, again }) => {
     const topic = topicsOf(note).find((s) => s.title === title)
     const link = noteLink(note, title, topic?.anchor ?? title)
-    return { id: topic?.id, html: link + (again ? ' (continua)' : '') + (isStarted(t) ? ' (in corso)' : '') + (t.review && !review ? ' (ripasso)' : '') }
+    return { id: topic?.id, html: link + (again ? ' (continua)' : '') }
   })
-  return { links, review: review && links.length > 0 }
+  return { links }
 }
 
 // Le lezioni del Programma; per le voci che non ne hanno, la nota
@@ -318,7 +315,7 @@ function activities(items) {
 function activityMeta(state, items, day) {
   const [item] = items
   const chosen = itemNotes(state, item).some((n) => n.plan_pin && n.plan_from <= day && n.kind === item.type)
-  const kind = isOnManyNotes(item) ? '' : `${[...new Set(items.map((i) => KINDS[i.type]))].join(', ')} · `
+  const kind = isOnManyNotes(item) ? '' : `${[...new Set(items.map(kindOf))].join(', ')} · `
   return `<span class="pl-subject">${esc(subjectOf(state, item.subject_id).name)}</span> · ${kind}${formatHours(itemsMinutes(items))}${chosen ? ' · scelto da te' : ''}`
 }
 
@@ -345,6 +342,7 @@ function activityHTML(state, items, day, checkable) {
             </li>`
         })
         .join('')}</ul>
+      ${checkable ? memoHTML(items, day) : ''}
       ${checkable ? didHTML(state, items, day) : ''}
     </li>`
 }
@@ -380,7 +378,7 @@ function extrasHTML(state, items, checkable = false) {
       ${checkable ? '<p class="muted">Solo se ti avanza tempo: quello che non fai si divide nei giorni dopo.</p>' : ''}
       <ul>${items
         .map((i) => {
-          const text = `<strong>${activityTitle(state, [i])}</strong> <span class="pl-meta">${esc(subjectOf(state, i.subject_id).name)} · ${KINDS[i.type]} · ${formatHours(itemsMinutes([i]))}</span>`
+          const text = `<strong>${activityTitle(state, [i])}</strong> <span class="pl-meta">${esc(subjectOf(state, i.subject_id).name)} · ${kindOf(i)} · ${formatHours(itemsMinutes([i]))}</span>`
           const topics = topicsText(state, [i])
           return `
             <li class="${i.done ? 'is-done' : ''}">
@@ -413,7 +411,7 @@ function examsHTML(state) {
       ${exams
         .map((e) => {
           const notes = state.notes.filter((n) => n.subject_id === e.subjectId)
-          const left = notes.reduce((tot, n) => tot + minutesLeft(n), 0)
+          const left = notes.reduce((tot, n) => tot + allMinutesLeft(n), 0)
           const { total, today } = studiedFor(state, e.subjectId)
           const studied = total ? `${formatHours(total)} studiate in tutto${today ? `, ${formatHours(today)} oggi` : ''} · ` : ''
           const part = total + left ? Math.round((total / (total + left)) * 100) : 100
@@ -538,10 +536,13 @@ function options(entries, selected) {
     .join('')
 }
 
+// Cosa resta da fare di un argomento del Programma, secondo la sua fase
+const NEXT_STEP = ['da riscrivere', 'primi esercizi', 'da ripassare', 'da memorizzare', 'già pronto']
+
 // A che punto è un sotto-argomento, fra parentesi dopo il titolo
 function sectionNote(s) {
   if (s.known) return ''
-  const text = s.missing === 0 ? 'già pronto' : s.part >= 1 ? 'studiato' : s.part > 0 ? 'iniziato' : isReview(s) ? 'solo ripasso' : ''
+  const text = s.step === 2 && s.re ? 'altri esercizi' : s.step ? NEXT_STEP[s.step] : s.part >= 1 ? 'studiato' : s.part > 0 ? 'iniziato' : ''
   return text && ` <span class="muted">(${text})</span>`
 }
 
@@ -549,7 +550,7 @@ function sectionNote(s) {
 function sectionsHTML(state, note) {
   const sections = sectionProgress(note)
   if (!sections.length) return ''
-  const mastered = (s) => s.missing === 0
+  const mastered = (s) => s.step === MASTERED
   const known = sections.filter((s) => s.known || mastered(s)).length
   return `
     <details class="pl-secs" data-note="${note.id}" ${state.openNotes.has(note.id) ? 'open' : ''}>
@@ -565,10 +566,13 @@ function sectionsHTML(state, note) {
     </details>`
 }
 
+// La teoria segue gli stati del Programma
+const THEORY_LEVELS = ['Non iniziato', 'In corso', 'Studiato', 'Padroneggiato']
+
 function noteRowHTML(state, note) {
-  const left = minutesLeft(note)
+  const left = allMinutesLeft(note)
   const sim = note.kind === 'simulazione'
-  const time = note.outside ? 'Non è nel Programma' : note.finished_on ? `Fatto il ${shortDate(note.finished_on)}` : left ? formatHours(left) : 'Niente da fare'
+  const time = note.outside ? 'Non è nel Programma' : note.finished_on && !left ? `Fatto il ${shortDate(note.finished_on)}` : left ? formatHours(left) : 'Niente da fare'
   return `
     <li class="pl-note">
       <span class="pl-note-title">${noteLink(note)}${note.exam_weight ? ` <span class="muted">· ${note.exam_weight}% dell’esame</span>` : ''}</span>
@@ -576,7 +580,7 @@ function noteRowHTML(state, note) {
       ${
         sim
           ? ''
-          : `<select data-level="${note.id}" aria-label="Livello di ${esc(note.title)}">${options(LEVELS.map((l, i) => [i, l]), note.level)}</select>
+          : `<select data-level="${note.id}" aria-label="Livello di ${esc(note.title)}">${options((note.program ? THEORY_LEVELS : LEVELS).map((l, i) => [i, l]), note.level)}</select>
              <select data-difficulty="${note.id}" aria-label="Difficoltà di ${esc(note.title)}">${options(Object.entries(DIFFICULTIES), note.difficulty)}</select>`
       }
       ${sectionsHTML(state, note)}
@@ -595,7 +599,7 @@ function notesHTML(state) {
   return hint + exams
     .map((exam) => {
       const notes = state.notes.filter((n) => n.subject_id === exam.subject_id)
-      const left = notes.reduce((tot, n) => tot + minutesLeft(n), 0)
+      const left = notes.reduce((tot, n) => tot + allMinutesLeft(n), 0)
       return `
         <section class="card pl-exam" style="${colorOf(state, exam.subject_id)}">
           <div class="pl-exam-head">
@@ -605,12 +609,12 @@ function notesHTML(state) {
             notes.length
               ? `<details data-subject="${exam.subject_id}" ${state.openSubjects.has(exam.subject_id) ? 'open' : ''}>
                    <summary>${notes.length} note, ${formatHours(left)} da fare in tutto</summary>
-                   ${notes.some((n) => n.program_level !== null) ? '<p class="muted pl-hint">La teoria segue il Programma: un argomento «Studiato» diventa un ripasso veloce, uno «Padroneggiato» esce dal piano.</p>' : ''}
+                   ${notes.some((n) => n.program_level !== null) ? '<p class="muted pl-hint">Il piano segue lo stato nel Programma. «Non iniziato»: riguardi la lezione e la riscrivi. «In corso»: primi esercizi. «Studiato»: ripasso della teoria e altri esercizi. «Da consolidare»: memorizzi teoremi e definizioni. «Padroneggiato»: esce dal piano.</p>' : ''}
                    ${notes.some((n) => n.exam_weight !== null) ? '<p class="muted pl-hint">La percentuale dice quanto un capitolo pesa nei temi d’esame: chi pesa di più viene prima e ha più esercizi. La calcola il plugin Obsidian dai PDF dei temi.</p>' : ''}
                    ${Object.keys(KINDS)
                      .map((kind) => [kind, notes.filter((n) => n.kind === kind)])
                      .filter(([, list]) => list.length)
-                     .map(([kind, list]) => `<div class="pl-group"><h3>${KINDS[kind]}</h3><span class="muted">${formatHours(list.reduce((tot, n) => tot + minutesLeft(n), 0))} da fare${paceText(paceOf(state.paces, exam.subject_id, kind))}</span></div><ul class="pl-notes">${list.map((n) => noteRowHTML(state, n)).join('')}</ul>`)
+                     .map(([kind, list]) => `<div class="pl-group"><h3>${kind === 'teoria' ? 'Teoria' : KINDS[kind]}</h3><span class="muted">${formatHours(list.reduce((tot, n) => tot + allMinutesLeft(n), 0))} da fare${paceText(paceOf(state.paces, exam.subject_id, kind))}</span></div><ul class="pl-notes">${list.map((n) => noteRowHTML(state, n)).join('')}</ul>`)
                      .join('')}
                  </details>`
               : '<p class="muted">Nessuna nota nel piano per questa materia.</p>'

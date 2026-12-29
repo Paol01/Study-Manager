@@ -10,12 +10,12 @@ import {
 import { todayISO } from '../../utils/daily.js'
 import { localDate } from '../../utils/dates.js'
 import { esc } from '../../utils/html.js'
-import { KINDS, minutesLeft, planExams } from '../../utils/plan.js'
+import { minutesLeft, planExams } from '../../utils/plan.js'
 import { openTopics, shareTime } from '../../utils/plan-done.js'
 import { buildSchedule } from '../../utils/timetable.js'
 import { isOffProgram, noteOptions, openLessonTopics } from '../plan/did.js'
-import { ACTIVITY_OF_TYPE, clock, isOnManyNotes, itemsMinutes } from '../plan/format.js'
-import { titleOf } from '../plan/program-links.js'
+import { ACTIVITY_OF_TYPE, clock, isOnManyNotes, itemsMinutes, kindOf } from '../plan/format.js'
+import { isTheory, titleOf } from '../plan/program-links.js'
 import { addRealMinutes, computeRest, dayRow, openPlan, recomputeToday, removeDone, reorderToday, saveDoneList, setItemDone } from '../plan/state.js'
 import { formatHours } from '../timetable/format.js'
 import { elapsedMs, stretchEnds } from './timer.js'
@@ -87,7 +87,7 @@ export function planActivities(plan) {
 
 // Argomenti del Programma di un'attività di teoria
 function topicIds(plan, { type, items }) {
-  if (type !== 'teoria') return []
+  if (!isTheory({ type })) return []
   const ids = items.flatMap((item) => {
     const note = plan.notes.find((n) => n.id === item.note_ids[0])
     const titles = new Set((item.topics || []).map((t) => t.title))
@@ -134,7 +134,7 @@ export function planStartHTML(plan, chosen) {
   if (!list.length) return '<p class="muted ses-plan-done">Per oggi nel Piano hai fatto tutto.</p>'
   const current = list.find((a) => a.key === chosen) || list[0]
   const option = (a) => {
-    const kind = isOnManyNotes(a) ? '' : ` · ${KINDS[a.type]}`
+    const kind = isOnManyNotes(a) ? '' : ` · ${kindOf(a.items[0])}`
     const time = a.extra ? '' : `${clock(a.items[0].start)} · `
     const subject = plan.subjects.get(a.subjectId)?.name || 'Materia'
     return `<option value="${esc(a.key)}" ${a === current ? 'selected' : ''}>${esc(`${time}${a.title}${kind} · ${subject} · ${formatHours(itemsMinutes(a.items))}`)}</option>`

@@ -7,8 +7,9 @@ export const clock = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${St
 const ON_MANY_NOTES = new Set(['finale', 'ripasso', 'mescolate'])
 export const isOnManyNotes = (item) => ON_MANY_NOTES.has(item.type)
 
-// Come si chiama una voce: le carte subito dopo lo studio (fresh) non sono ancora un ripasso
-export const kindOf = (item) => (item.fresh ? 'Flashcard' : KINDS[item.type])
+// Come si chiama una voce: le carte subito dopo lo studio (fresh) non sono ancora un ripasso, e gli esercizi
+// prima di ripassare la teoria (first) sono i primi del capitolo
+export const kindOf = (item) => (item.fresh ? 'Flashcard' : item.first ? 'Primi esercizi' : KINDS[item.type])
 
 // Tipo di voce del piano → attività della sessione
 export const ACTIVITY_OF_TYPE = {
@@ -17,6 +18,8 @@ export const ACTIVITY_OF_TYPE = {
   codice: 'Esercizi',
   quesiti: 'Esercizi',
   domande: 'Riproduzione',
+  rivedi: 'Revisione',
+  memorizza: 'Riproduzione',
   simulazione: 'Esercizi',
   correzione: 'Revisione',
   ripasso: 'Ripasso programmato',
