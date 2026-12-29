@@ -1,4 +1,4 @@
-import{En as e,Ft as t,It as n,Vt as r,gt as i,nr as a}from"./index-CKf_7Zfm.js";import{t as o}from"./confirm-CvY14wMW.js";import{t as s}from"./exams-Cn8IHm7j.js";var c=e=>new Date(e+`T12:00:00`).toLocaleDateString(`it-IT`,{day:`numeric`,month:`long`});function l(e,t){return e.flatMap(e=>s(e,t).map(t=>({exam:e,appt:t})))}function u({exam:e,appt:t},{later:n=!1}={}){return`
+import{Dn as e,Ft as t,It as n,Vt as r,gt as i,rr as a}from"./index-DvzCA3UF.js";import{t as o}from"./confirm-CGFEXS7W.js";import{t as s}from"./exams-DayS30zA.js";var c=e=>new Date(e+`T12:00:00`).toLocaleDateString(`it-IT`,{day:`numeric`,month:`long`});function l(e,t){return e.flatMap(e=>s(e,t).map(t=>({exam:e,appt:t})))}function u({exam:e,appt:t},{later:n=!1}={}){return`
     <form class="card ex-confirm" data-confirm="${t.id}" data-exam-id="${e.id}">
       <div>
         <strong>Com’è andato ${a(e.title)}?</strong>
