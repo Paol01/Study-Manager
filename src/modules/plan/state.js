@@ -19,8 +19,11 @@ import {
   afterItems,
   buildPlan,
   extraPlan,
+  isPhase,
   minutesLeft,
+  noteFor,
   noteMinutes,
+  NOT_MOVED,
   PIN_MINUTES,
   pinTopics,
   planExams,
@@ -30,14 +33,15 @@ import {
   weakPatches,
 } from '../../utils/plan.js'
 import { byLesson, withCover } from '../../utils/plan-lessons.js'
-import { blocksOf, chosenTopics, coveredParts, donePatch, expectedMinutes, freeEnd, isStarted, openTopics, partsBefore, partsOf, spanOf, STUDY_KINDS, undoneParts, wasParts } from '../../utils/plan-done.js'
+import { blocksOf, chosenTopics, coveredParts, donePatch, expectedMinutes, freeEnd, openTopics, partsBefore, partsOf, spanOf, STUDY_KINDS, undoneParts, wasParts } from '../../utils/plan-done.js'
 import {
   followProgram,
   isOutdated,
-  isStudied,
-  itemsToMark,
   levelFromProgram,
   levelPatch,
+  markPhase,
+  phaseChanges,
+  practiceChanges,
   programLinks,
   programPlaces,
   topicsPatch,
@@ -147,8 +151,8 @@ const patchNotes = async (state, ids, patch) => {
   for (const note of state.notes) if (ids.includes(note.id)) Object.assign(note, patch)
 }
 
-// Porta nel piano quello che è cambiato nel Programma: livelli delle note e stato degli argomenti
-async function syncProgram(state) {
+// Livelli delle note secondo il Programma
+async function syncLevels(state) {
   const groups = new Map()
   for (const note of state.notes) {
     const patch = levelPatch(note, levelFromProgram(state.links.get(note.id)))
@@ -158,6 +162,11 @@ async function syncProgram(state) {
   }
   for (const { ids, patch } of groups.values()) await patchNotes(state, ids, patch)
   followProgram(state.notes, state.links)
+}
+
+// Porta nel piano quello che è cambiato nel Programma: livelli delle note e stato degli argomenti
+async function syncProgram(state) {
+  await syncLevels(state)
   for (const note of state.notes) {
     const patch = topicsPatch(note, state.today)
     if (patch) await saveNote(state, note, patch)
@@ -214,7 +223,7 @@ function droppedItems(state, now) {
   const items = state.planDay?.items || []
   const recorded = new Set(items.filter((i) => i.manual).map((i) => i.note_ids[0]))
   const isOpen = (item) => {
-    const note = state.notes.find((n) => n.id === item.note_ids[0])
+    const note = noteFor(state.notes, item)
     if (!note || !minutesLeft(note)) return false
     const open = openTopics(note)
     return !item.topics?.length || item.topics.some((t) => open.some((o) => o.title === t.title))
@@ -329,17 +338,19 @@ export async function reorderToday(state) {
   if (isEarly && !items.some((i) => !i.done && i.end <= now)) await recomputeToday(state)
 }
 
-// Effetti di una voce fatta (o annullata) su note e Programma. Una nota di teoria finita segna come
-// studiati anche i suoi argomenti nel Programma: item.program ricorda com'erano, per poterlo annullare.
+// Effetti di una voce fatta (o annullata) su note e Programma. Ogni fase finita fa avanzare lo stato dei
+// suoi argomenti nel Programma: item.program ricorda com'erano, per poterlo annullare.
 // saveRow salva la voce nel suo giorno.
 async function applyItem(state, item, done, day, saveRow) {
   // Annullando, prima gli argomenti tornano com'erano: da loro dipende quanto dura la nota
   const back = done ? [] : topicsBack(state, item)
   // Una lezione può prendere argomenti in mezzo alla nota: contano quelli, non solo i minuti
   followProgram(state.notes, state.links)
+  if (isPhase(item.type)) return applyPhase(state, item, done, day, saveRow)
   const covered = item.cover ? state.notes.find((n) => n.id === item.note_ids[0] && n.program) : null
   const parts = covered && (done ? coveredParts(covered, item) : partsBefore(covered, item))
   const was = covered && done ? wasParts(covered, item) : null
+  const full = covered ? noteMinutes(covered) : 0
   await patchTopics(back)
   const level = back.length && covered ? levelPatch(covered, levelFromProgram(state.links.get(covered.id))) : null
   Object.assign(covered || {}, level)
@@ -347,10 +358,15 @@ async function applyItem(state, item, done, day, saveRow) {
   const patches = state.notes
     // Ripasso finale e carte mescolate elencano le note ma non ne cambiano l'avanzamento
     .filter((n) => item.type !== 'finale' && item.note_ids.includes(n.id))
-    .map((n) => [n, n === covered ? { ...level, ...donePatch(n, parts, { day, full: noteMinutes(n), done }) } : progressPatch(n, item, day, done)])
+    .map((n) => [n, n === covered ? { ...level, ...donePatch(n, parts, { day, full, done }) } : progressPatch(n, item, day, done)])
   const after = state.notes.map((n) => ({ ...n, ...patches.find(([note]) => note === n)?.[1] }))
-  const marked = done && item.type === 'teoria' ? after.filter((n) => item.note_ids.includes(n.id) && n.finished_on) : []
-  const changes = marked.flatMap((n) => itemsToMark(n, after, state.links)).map((t) => [t, STUDIED])
+  const changes = !done
+    ? []
+    : covered
+      ? phaseChanges(covered, 'teoria', item.cover.map(([id]) => id).filter((id) => parts.get(id) >= 1), after, state.links)
+      : STUDY_KINDS.has(item.type)
+        ? practiceChanges(after.find((n) => n.id === item.note_ids[0]) || {}, after, state.links, item.next)
+        : []
   const next = { ...item, done }
   delete next.program
   delete next.was
@@ -367,19 +383,93 @@ async function applyItem(state, item, done, day, saveRow) {
     next.before = Object.fromEntries(patches.map(([n]) => [n.id, { reviews_done: n.reviews_done, review_on: n.review_on }]))
     next.ratings = Object.fromEntries(patches.map(([n]) => [n.id, 'bene']))
   }
-  if (changes.length) next.program = changes.map(([t]) => topicBefore(t))
+  if (changes.length) next.program = changes.map(([t, status]) => topicBefore(t, status))
   await saveRow(next)
-  await patchTopics(changes)
-  // Gli argomenti si salvano con il loro stato di adesso: un cambio fatto dal piano non va riletto
-  followProgram(state.notes, state.links)
-  for (const [note, patch] of patches) {
+  await patchTopics(changes.map(toStatus))
+  // Gli argomenti si salvano con il loro stato di adesso: un cambio fatto dal piano non va riletto. Quelli
+  // passati alla fase dopo non hanno più minuti da riscrivere, quindi l'avanzamento si conta di nuovo.
+  if (back.length || changes.length) await syncLevels(state)
+  for (const [note, before] of patches) {
+    const patch = note === covered && changes.length ? donePatch(note, parts, { day, full, done }) : before
     await saveNote(state, note, { ...patch, ...(note.program ? { topics: inOrder(note.program, patch.topics) } : {}) })
   }
-  if (!back.length && !changes.length) return
-  for (const note of state.notes) {
-    const level = levelFromProgram(state.links.get(note.id))
-    if (level !== null && level !== note.program_level) await patchNotes(state, [note.id], { program_level: level })
+  followProgram(state.notes, state.links)
+}
+
+// Argomenti finiti da una voce di ripasso della teoria o di memorizzazione
+const phaseTopics = (item) =>
+  item.cover ? [...new Set(item.cover.filter(([, upto]) => upto >= 1).map(([id]) => id))] : (item.topics || []).map((t) => t.id).filter(Boolean)
+
+const marksOf = (note, ids) => note.program.filter((t) => ids.includes(t.id)).map(({ id, re, memo, up }) => [id, { re, memo, up }])
+
+// Cambi nel Programma dopo una fase della teoria. Se il capitolo non ha altri esercizi va subito avanti.
+function changesAfter(state, note, type, ids, next) {
+  const marked = { ...note, program: markPhase(note, type, ids, state.today) }
+  const notes = state.notes.map((n) => (n === note ? marked : n))
+  const own = phaseChanges(note, type, ids, notes, state.links)
+  return [...new Map([...own, ...(type === 'rivedi' ? practiceChanges(marked, notes, state.links, next) : [])])]
+}
+
+// Una voce di ripasso della teoria o di memorizzazione, fatta o annullata. Quello che lo stato nel
+// Programma non dice resta scritto negli argomenti della nota (markPhase); marks: com'erano prima.
+async function applyPhase(state, item, done, day, saveRow) {
+  const note = state.notes.find((n) => n.id === item.note_ids[0])
+  const next = { ...item, done }
+  for (const key of ['program', 'marks', 'known', 'started']) delete next[key]
+  if (!note?.program) return saveRow(next)
+  if (!done) {
+    await saveRow(next)
+    return undoPhase(state, note, item)
   }
+  const ids = phaseTopics(item)
+  const changes = changesAfter(state, note, item.type, ids, item.next)
+  next.marks = marksOf(note, ids)
+  if (changes.length) next.program = changes.map(([t, status]) => topicBefore(t, status))
+  if (startsReviews(note, item.type, ids)) next.started = true
+  await saveRow(next)
+  await patchTopics(changes.map(toStatus))
+  await savePhase(state, note, item.type, ids, day, next.started)
+}
+
+// Le carte appena memorizzate cominciano i loro ripassi, se la nota non li aveva già
+const startsReviews = (note, type, ids) =>
+  type === 'memorizza' && note.cards > 0 && !note.finished_on && note.program.every((t) => t.known || t.step >= 3 || ids.includes(t.id))
+
+async function savePhase(state, note, type, ids, day, started, known = false) {
+  note.topics = markPhase(note, type, ids, day, known)
+  await syncLevels(state)
+  await saveNote(state, note, { ...NOT_MOVED, topics: note.program, ...(started ? { finished_on: day, reviews_done: 1, review_on: null } : {}) })
+  followProgram(state.notes, state.links)
+}
+
+async function undoPhase(state, note, item) {
+  await patchTopics(topicsBack(state, item))
+  const marks = new Map(item.marks || [])
+  note.topics = note.program.map((t) => (marks.has(t.id) ? { ...t, re: undefined, memo: undefined, up: undefined, ...marks.get(t.id), step: undefined } : t))
+  if (item.started) Object.assign(note, { finished_on: null })
+  await syncLevels(state)
+  await saveNote(state, note, { topics: note.program, ...(item.started ? { finished_on: null, reviews_done: 0, review_on: null } : {}) })
+  followProgram(state.notes, state.links)
+}
+
+// Risposta a «La sai bene?» dopo la memorizzazione: sì = Padroneggiato, no = torna domani
+export async function rateMemo(state, day, id, known) {
+  const row = dayRow(state, day)
+  const field = row.items.some((i) => i.id === id) ? 'items' : 'extras'
+  const item = row[field].find((i) => i.id === id)
+  const note = state.notes.find((n) => n.id === item.note_ids[0])
+  if (!note?.program) return
+  const ids = phaseTopics(item)
+  const status = known ? 'mastered' : 'to_consolidate'
+  const other = known ? 'to_consolidate' : 'mastered'
+  const before = new Map((item.program || []).map((b) => [b.id, b]))
+  // Un argomento già padroneggiato prima di questa voce resta com'era
+  const topics = (state.links.get(note.id)?.items || []).filter((t) => ids.includes(t.id) && t.status === other && (known || before.has(t.id)))
+  for (const t of topics) before.set(t.id, { ...topicBefore(t), ...before.get(t.id), to: status })
+  const next = { ...item, known, ...(before.size ? { program: [...before.values()] } : {}) }
+  await saveRow(state, day, row, { [field]: row[field].map((i) => (i === item ? next : i)) })
+  await patchTopics(topics.map((t) => toStatus([t, status])))
+  await savePhase(state, note, item.type, ids, day, false, known)
 }
 
 // Gli argomenti con il loro stato di adesso, nell'ordine salvato da donePatch()
@@ -389,8 +479,8 @@ function inOrder(program, saved) {
   return [...program].sort((a, b) => at.get(a.id) - at.get(b.id))
 }
 
-const STUDIED = { status: 'studied', completion_pct: null }
-// Com'era un argomento prima di una voce; to: lo stato che gli ha dato, se non è «Studiato»
+const toStatus = ([topic, status]) => [topic, { status, completion_pct: null }]
+// Com'era un argomento prima di una voce; to: lo stato che gli ha dato (se manca, «Studiato»)
 const topicBefore = ({ id, status, completion_pct }, to = 'studied') => ({ id, status, completion_pct, ...(to === 'studied' ? {} : { to }) })
 
 // Argomenti del Programma a cui una voce ha cambiato stato, con quello di prima. Quelli cambiati dopo restano.
@@ -417,7 +507,7 @@ export function studiedOn(state, day) {
 export function studiedFor(state, subjectId) {
   const today = state.planDay ? [{ ...state.planDay, day: state.today }] : []
   const days = [...state.older, ...state.past, ...today]
-  const inNotes = state.notes.reduce((tot, n) => tot + (n.subject_id === subjectId ? n.minutes_done : 0), 0)
+  const inNotes = state.notes.reduce((tot, n) => tot + (n.subject_id === subjectId && n.kind === 'teoria' ? n.minutes_done : 0), 0)
   return {
     total: Math.max(subjectMinutes(state.sessions, days, subjectId), inNotes),
     today: subjectMinutes(daySessions(state.sessions, state.today), today, subjectId),
@@ -456,18 +546,29 @@ function freeTime(state, day, items, minutes) {
 }
 
 // Scrive in un giorno quello che si è fatto di una nota: gli argomenti `keys` in `minutes` minuti veri.
-// Gli argomenti di teoria diventano «Studiato» nel Programma. start ed end: a che ora, se si sa; possono
+// Gli argomenti avanzano nel Programma come con una voce del piano. note può essere una fase (noteFor). start ed end: a che ora, se si sa; possono
 // contenere delle pause, e allora la voce ricorda anche i minuti studiati (studied). guess: l'orario è solo
 // un posto libero, non quando si è studiato davvero. planned: i minuti sono quelli previsti, non quelli veri.
-// statuses: lo stato scelto per gli argomenti (id → stato) al posto di «Studiato»; session: la sessione da cui viene la voce;
+// statuses: lo stato scelto per gli argomenti (id → stato) al posto di quello della loro fase; session: la sessione da cui viene la voce;
 // group: lo stesso per le voci aggiunte insieme, che si mostrano come una sola.
-async function recordDone(state, day, { note, keys, minutes, start, end, guess = start === undefined, planned = false, statuses = {}, session, group }) {
+async function recordDone(state, day, { note: chosen, keys, minutes, start, end, guess = start === undefined, planned = false, statuses = {}, session, group }) {
+  // Il salvataggio prima di questo può aver rifatto le fasi della nota
+  const type = chosen.kind
+  const note = noteFor(state.notes, { type, note_ids: [chosen.id] })
+  const own = state.notes.find((n) => n.id === chosen.id)
   const topics = chosenTopics(note, keys, statuses)
-  const base = planned || topics.some(isStarted) ? null : expectedMinutes(note, keys)
-  const items = note.kind === 'teoria' ? state.links.get(note.id)?.items || [] : []
-  const changes = items
-    .filter((t) => topics.some((c) => c.id === t.id) && (statuses[t.id] ? statuses[t.id] !== t.status : !isStudied(t)))
-    .map((t) => [t, { ...STUDIED, ...(statuses[t.id] ? { status: statuses[t.id] } : {}) }])
+  const ids = topics.map((t) => t.id).filter(Boolean)
+  const base = planned ? null : expectedMinutes(note, keys)
+  const parts = partsOf(note, topics)
+  const full = noteMinutes(note)
+  const phase = isPhase(type)
+  const changed = new Map(phase ? changesAfter(state, own, type, ids) : own.program ? phaseChanges(own, type, ids, state.notes, state.links) : [])
+  if (!phase && !own.program) {
+    const after = { ...own, ...donePatch(own, parts, { day, full, done: true }) }
+    for (const [t, status] of practiceChanges(after, state.notes.map((n) => (n === own ? after : n)), state.links)) changed.set(t, status)
+  }
+  for (const t of state.links.get(own.id)?.items || []) if (ids.includes(t.id) && statuses[t.id]) changed.set(t, statuses[t.id])
+  const changes = [...changed].filter(([t, status]) => t.status !== status)
   const row = await openRow(state, day)
   const time = start === undefined ? freeTime(state, day, row.items, minutes) : { start, end }
   const entry = {
@@ -486,13 +587,14 @@ async function recordDone(state, day, { note, keys, minutes, start, end, guess =
     topics,
     // Una nota senza sotto-argomenti si annulla con i minuti di prima
     ...(topics.length ? {} : { from: note.minutes_done }),
-    ...(changes.length ? { program: changes.map(([t, { status }]) => topicBefore(t, status)) } : {}),
+    ...(changes.length ? { program: changes.map(([t, status]) => topicBefore(t, status)) } : {}),
+    ...(phase ? { marks: marksOf(own, ids) } : {}),
+    ...(phase && startsReviews(own, type, ids) ? { started: true } : {}),
   }
   await saveRow(state, day, row, { items: [...row.items, entry].sort((a, b) => a.start - b.start) })
-  const parts = partsOf(note, topics)
-  const full = noteMinutes(note)
-  await patchTopics(changes)
-  await saveParts(state, note, parts, { day, full, done: true })
+  await patchTopics(changes.map(toStatus))
+  if (phase) await savePhase(state, own, type, ids, day, entry.started, ids.length > 0 && ids.every((id) => statuses[id] === 'mastered'))
+  else await saveParts(state, own, parts, { day, full, done: true })
   return entry.id
 }
 
@@ -561,6 +663,7 @@ export async function removeDone(state, day, id) {
   await syncSession(state, day, item)
   const note = state.notes.find((n) => n.id === item.note_ids[0])
   if (!note) return
+  if (isPhase(item.type)) return undoPhase(state, note, item)
   const parts = undoneParts(note, item)
   await patchTopics(topicsBack(state, item))
   await saveParts(state, note, parts, { day, from: item.from, done: false })
@@ -710,26 +813,33 @@ export async function addTopicsToday(state, picks) {
   const before = picks.map(({ note }) => [note.id, { plan_from: note.plan_from, plan_pin: note.plan_pin, topics: note.topics }])
   for (const { note, keys } of picks) {
     // Scelte di un altro giorno, rimaste da fare, non valgono per oggi
+    // Ripasso e memorizzazione vengono dopo: se la nota ha ancora lezioni da riscrivere vanno fra le cose in più
+    if (isPhase(note.kind)) {
+      const own = state.notes.find((n) => n.id === note.id)
+      if (!minutesLeft(own)) await patchNotes(state, [note.id], { plan_from: state.today, plan_pin: true })
+      continue
+    }
     const isToday = note.plan_pin && note.plan_from <= state.today
     const topics = pinTopics({ ...note, plan_pin: isToday }, keys)
     await patchNotes(state, [note.id], { topics, plan_from: state.today, plan_pin: true })
   }
   await recomputeToday(state)
-  const isOpen = (i) => !i.done && i.type === 'teoria'
-  const added = picks.flatMap(({ note, keys }) => {
+  const isOpen = (i) => !i.done && (i.type === 'teoria' || isPhase(i.type))
+  const added = picks.flatMap(({ note: picked, keys }) => {
+    const note = noteFor(state.notes, { type: picked.kind, note_ids: [picked.id] })
     const placed = [...(state.planDay?.items || []), ...(state.planDay?.extras || []).filter((i) => i.added)]
-      .filter((i) => isOpen(i) && i.note_ids[0] === note.id)
+      .filter((i) => isOpen(i) && i.type === note.kind && i.note_ids[0] === note.id)
       .flatMap((i) => (i.topics || []).map((t) => t.title))
     const left = openTopics(note).filter((t) => keys.includes(t.key) && !placed.includes(t.title))
     if (!left.length) return []
     const minutes = Math.max(5, Math.ceil(left.reduce((tot, t) => tot + t.minutes, 0) / 5) * 5)
-    const topics = left.map((t) => ({ title: t.title, again: t.part > 0 }))
-    return [{ id: crypto.randomUUID(), type: 'teoria', subject_id: note.subject_id, note_ids: [note.id], start: 0, end: minutes, topics, done: false, added: true }]
+    const topics = left.map((t) => ({ ...(t.id ? { id: t.id } : {}), title: t.title, again: t.part > 0 }))
+    return [{ id: crypto.randomUUID(), type: note.kind, subject_id: note.subject_id, note_ids: [note.id], start: 0, end: minutes, topics, ...(note.program ? { cover: left.map((t) => [t.key, 1]) } : {}), done: false, added: true }]
   })
   if (!added.length) return before
   if (!state.planDay) state.planDay = await fixPlanDay(state.today, [], null)
   // Al posto degli extra che il piano proponeva per le stesse note
-  const others = (state.planDay.extras || []).filter((i) => i.added || !isOpen(i) || !added.some((a) => a.note_ids[0] === i.note_ids[0]))
+  const others = (state.planDay.extras || []).filter((i) => i.added || !isOpen(i) || !added.some((a) => a.type === i.type && a.note_ids[0] === i.note_ids[0]))
   state.planDay = await updatePlanDay(state.planDay.id, { extras: [...added, ...others] })
   return before
 }

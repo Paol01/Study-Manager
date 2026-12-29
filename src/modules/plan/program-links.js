@@ -1,4 +1,5 @@
 import { esc } from '../../utils/html.js'
+import { isPhase } from '../../utils/plan.js'
 import { flashcardsUrl } from '../../utils/obsidian.js'
 import { placesOf } from '../../utils/plan-program.js'
 import { itemTitle, kindOf } from './format.js'
@@ -38,7 +39,7 @@ function itemNames(state, items) {
     const idOf = (t) => t.id || notes[0]?.program?.find((x) => x.title === t.title)?.id
     const places = NO_LESSONS.has(item.type)
       ? []
-      : item.type === 'teoria' && item.topics?.length
+      : isTheory(item) && item.topics?.length
         ? item.topics.map((t) => state.places.get(idOf(t))).filter(Boolean)
         : placesOf(notes, state)
     if (!places.length) names.set(item.note_ids[0] || item.type, { title: itemTitle(state.notes, item) })
@@ -46,6 +47,9 @@ function itemNames(state, items) {
   }
   return [...names.values()]
 }
+
+// La teoria, in tutte le sue fasi, elenca argomenti del Programma
+export const isTheory = (item) => item.type === 'teoria' || isPhase(item.type)
 
 // Hanno un nome loro: mescolano tutte le lezioni
 const NO_LESSONS = new Set(['simulazione', 'correzione', 'finale', 'mescolate'])

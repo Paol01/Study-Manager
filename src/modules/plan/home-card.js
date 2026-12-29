@@ -2,9 +2,9 @@ import { getPlanDay, listPlanNotes, listProgramNotes } from '../../services/data
 import { showAlert } from '../../utils/confirm.js'
 import { shiftISO, todayISO } from '../../utils/daily.js'
 import { esc } from '../../utils/html.js'
-import { KINDS, planExams } from '../../utils/plan.js'
+import { planExams } from '../../utils/plan.js'
 import { blocksOf, rowsOf, spanOf } from '../../utils/plan-done.js'
-import { clock, isOnManyNotes, itemsMinutes } from './format.js'
+import { clock, isOnManyNotes, itemsMinutes, kindOf } from './format.js'
 import { titleOf } from './program-links.js'
 import { formatHours } from '../timetable/format.js'
 import { computeRest, openPlan, studiedOn, tickItem } from './state.js'
@@ -81,7 +81,7 @@ function draw(el, state, onDone) {
 function rowHTML(state, items) {
   const [item] = items
   const subject = state.subjects.get(item.subject_id) || { name: 'Materia', color: '#888' }
-  const kind = isOnManyNotes(item) ? '' : ` · ${[...new Set(items.map((i) => KINDS[i.type]))].join(', ')}`
+  const kind = isOnManyNotes(item) ? '' : ` · ${[...new Set(items.map(kindOf))].join(', ')}`
   const title = titleOf(state, items)
   const { start, end } = spanOf(items)
   const time = `${clock(start)}–${clock(end)}`

@@ -1,12 +1,12 @@
 import { shiftISO } from '../../utils/daily.js'
 import { esc } from '../../utils/html.js'
 import { placesOf } from '../../utils/plan-program.js'
-import { isReview, minutesLeft, planExams } from '../../utils/plan.js'
-import { blocksOf, canRecord, doneBetween, doneTime, isBlock, isStarted, openTopics, shareTime, spanOf, STUDY_KINDS, topicKey } from '../../utils/plan-done.js'
+import { allMinutesLeft, minutesLeft, noteFor, planExams } from '../../utils/plan.js'
+import { blocksOf, canRecord, doneBetween, doneTime, isBlock, openTopics, shareTime, spanOf, STUDY_KINDS, topicKey } from '../../utils/plan-done.js'
 import { formatHours } from '../timetable/format.js'
 import { clock, itemsMinutes, kindOf } from './format.js'
-import { titleOf } from './program-links.js'
-import { addToToday, addTopicsToday, dayRow, EDIT_DAYS, nowMinutes, recomputeToday, removeDone, saveBlock, saveDone, saveDoneList, studiedOn } from './state.js'
+import { isTheory, titleOf } from './program-links.js'
+import { addToToday, addTopicsToday, dayRow, EDIT_DAYS, nowMinutes, rateMemo, recomputeToday, removeDone, saveBlock, saveDone, saveDoneList, studiedOn } from './state.js'
 
 // «Cosa ho fatto»: dire quali argomenti si sono fatti davvero e in quanto tempo, oggi o in un giorno passato.
 // state.did è il riquadro aperto: { key, day, picked, minutes, from, to } (from e to: orario in minuti, null se
@@ -16,13 +16,17 @@ import { addToToday, addTopicsToday, dayRow, EDIT_DAYS, nowMinutes, recomputeTod
 
 const round5 = (n) => Math.max(5, Math.round(n / 5) * 5)
 const noteOf = (state, id) => state.notes.find((n) => n.id === id)
+// La nota di una voce, o la sua fase (noteFor)
+const itemNote = (state, item) => noteFor(state.notes, item)
+// Cosa si fa di un argomento, se non è riscriverlo
+const PHASE_TEXT = { rivedi: 'ripasso della teoria', memorizza: 'da memorizzare' }
 const dayName = (iso) =>
   new Date(iso + 'T12:00:00').toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' })
 
 const isStudy = (item) => STUDY_KINDS.has(item.type)
 
 const topicBox = (state, t) =>
-  `<li><label><input type="checkbox" data-did-topic="${esc(t.key)}" data-min="${t.minutes}" data-title="${esc(t.title)}" ${state.did.picked.has(t.key) ? 'checked' : ''} /><span>${esc(t.title)}${t.review ? ' <span class="muted">(da ripassare)</span>' : ''}</span></label></li>`
+  `<li><label><input type="checkbox" data-did-topic="${esc(t.key)}" data-min="${t.minutes}" data-title="${esc(t.title)}" ${state.did.picked.has(t.key) ? 'checked' : ''} /><span>${esc(t.title)}${PHASE_TEXT[t.note?.kind] ? ` <span class="muted">(${PHASE_TEXT[t.note.kind]})</span>` : ''}</span></label></li>`
 
 const timeInput = (name, value) => `<input type="time" data-did-time="${name}" value="${value === null ? '' : clock(value)}" />`
 
@@ -56,8 +60,8 @@ function boxesHTML(state, topics) {
 // Riquadro con gli argomenti da spuntare e i minuti veri
 function formHTML(state) {
   if (state.did.block) return blockHTML(state)
-  const { noteId, itemId, picked, day } = state.did
-  const note = noteOf(state, noteId)
+  const { noteId, type, itemId, picked, day } = state.did
+  const note = noteFor(state.notes, { type }, noteId)
   const item = itemId ? findDone(state, day, itemId) : null
   // Correggendo una voce, i suoi argomenti risultano già fatti: si aggiungono in testa
   const own = (item?.topics || []).map((t) => ({ ...t, key: ownKey(note, t), minutes: 0 }))
@@ -82,7 +86,7 @@ function blockTopics(state, { day, block }) {
   const topics = new Map()
   const add = (note, list) => list.forEach((t) => topics.has(t.key) || topics.set(t.key, { ...t, note }))
   for (const item of items) {
-    const note = noteOf(state, item.note_ids[0])
+    const note = itemNote(state, item)
     if (!note) continue
     // Di una voce ancora da fare si sa quanto dura ogni argomento
     const minutes = new Map(item.done ? [] : openTopics(note).map((t) => [t.key, t.minutes]))
@@ -91,8 +95,8 @@ function blockTopics(state, { day, block }) {
   }
   const picked = new Set(topics.keys())
   const places = new Set([...picked].map((key) => state.places.get(key)).filter(Boolean))
-  for (const t of openLessonTopics(state, items[0].subject_id)) if (places.has(state.places.get(t.id))) add(t.note, [t])
-  for (const item of items.filter((i) => i.type !== 'teoria' && i.topics?.length)) {
+  for (const t of openLessonTopics(state, items[0].subject_id)) if (t.note.kind === items[0].type && places.has(state.places.get(t.id))) add(t.note, [t])
+  for (const item of items.filter((i) => !isTheory(i) && i.topics?.length)) {
     const note = noteOf(state, item.note_ids[0])
     if (note) add(note, openTopics(note))
   }
@@ -112,9 +116,10 @@ function blockHTML(state) {
 }
 
 // Argomenti scelti correggendo delle voci segnate insieme, quando sono di nuovo da fare
-function chosenIn(notes, picked) {
+function chosenIn(state, notes, picked) {
   const found = new Map()
-  for (const note of notes) {
+  // Le fasi di una nota si ricavano di nuovo a ogni salvataggio
+  for (const note of notes.map((n) => noteFor(state.notes, { type: n.kind }, n.id))) {
     if (picked.has(note.id)) found.set(note.id, { key: null, note, minutes: minutesLeft(note) })
     for (const t of openTopics(note)) if (picked.has(t.key) && !found.has(t.key)) found.set(t.key, { ...t, note })
   }
@@ -130,6 +135,19 @@ function findDone(state, day, id) {
 }
 
 const isOpen = (state, key) => state.did?.key === key
+
+// Dopo la memorizzazione si chiede com'è andata: solo lo studente può dire «Padroneggiato»
+export function memoHTML(items, day) {
+  const done = items.filter((i) => i.done && i.type === 'memorizza')
+  if (!done.length) return ''
+  const chosen = done.every((i) => i.known === done[0].known) ? done[0].known : undefined
+  const button = (known, label) =>
+    `<button type="button" data-memo="${known}" data-memo-of="${day}|${done.map((i) => i.id).join()}" aria-pressed="${chosen === known}">${label}</button>`
+  return `
+    <div class="pl-memo"><span>La sai bene, teoria ed esercizi?</span>
+      <span class="pl-rate" role="group" aria-label="La sai bene?">${button(true, 'Sì, padroneggiata')}${button(false, 'Non ancora')}</span>
+      ${chosen === false ? '<span class="muted">Torna fra i prossimi giorni.</span>' : ''}</div>`
+}
 
 // Sotto un'attività di oggi: dire cosa si è fatto se è da fare, correggerlo se è già fatta
 export function didHTML(state, items, day) {
@@ -164,15 +182,18 @@ export function noteOptions(state, isShown) {
 }
 
 // Gli argomenti di una materia come nel Programma: [{ place, open, done }], una voce per lezione (o tema).
-// open sono quelli ancora da fare, con la loro nota; done quelli già studiati.
+// open sono quelli con una fase della teoria da fare, con la sua nota (noteFor); done gli altri: già
+// memorizzati, o in attesa degli esercizi.
 function lessonsOf(state, subjectId) {
   const topics = new Map()
   for (const note of state.notes) {
     if (note.subject_id !== subjectId || note.kind !== 'teoria' || !note.program) continue
-    const open = new Map(openTopics(note).map((t) => [t.id, t]))
+    const steps = [note, ...note.phases].map((n) => [n, new Map(openTopics(n).map((t) => [t.id, t]))])
     for (const t of note.program) {
       // Un argomento di più note si segna nella prima in cui è ancora da fare
-      if (!topics.get(t.id)?.open) topics.set(t.id, { ...t, ...open.get(t.id), note, open: open.has(t.id), review: isReview(t) })
+      if (topics.get(t.id)?.open) continue
+      const [step, open] = steps.find(([, list]) => list.has(t.id)) || [note, new Map()]
+      topics.set(t.id, { ...t, ...open.get(t.id), note: step, open: open.has(t.id) })
     }
   }
   const lessons = new Map()
@@ -273,7 +294,7 @@ function subjectHTML(state) {
 export function didOtherHTML(state, day) {
   const ids = planExams(state.exams, state.today)
     .map((e) => e.subjectId)
-    .filter((id) => state.notes.some((n) => n.subject_id === id && canRecord(n)))
+    .filter((id) => state.notes.some((n) => n.subject_id === id && !n.outside && n.kind !== 'simulazione' && allMinutesLeft(n)))
   if (!ids.length) return ''
   const isHere = isOpen(state, `${day}|+`)
   const current = isHere ? state.did.subjectId || noteOf(state, state.did.noteId).subject_id : ''
@@ -329,7 +350,8 @@ export function pastHTML(state) {
                             <li class="pl-act" style="--subj:${esc(state.subjects.get(i.subject_id)?.color || '#888')}">
                               <h4>${esc(titleOf(state, b))}</h4>
                               <p class="pl-meta">${[...new Set(b.map(kindOf))].join(', ')} · ${formatHours(itemsMinutes(b))}${end > start && hasTime(row, i) ? ` · ${clock(start)}–${clock(end)}` : ''}</p>
-                              ${i.manual && topics.length ? `<div class="pl-topics">${topics.map((t) => esc(t.title) + (isStarted(t) ? ' (in corso)' : '')).join(' · ')}</div>` : ''}
+                              ${i.manual && topics.length ? `<div class="pl-topics">${topics.map((t) => esc(t.title)).join(' · ')}</div>` : ''}
+                              ${memoHTML(b, day)}
                               ${didHTML(state, b, day)}
                             </li>`
                         )
@@ -372,6 +394,12 @@ export function bindDid(body, state, { save, redraw }) {
     // Sul telefono la ricerca aprirebbe la tastiera sopra le lezioni
     form?.querySelector(did.subjectId ? '[aria-pressed=true], select, summary' : 'input')?.focus({ preventScroll: true })
   }
+  on('[data-memo]', 'click', ({ dataset: { memo, memoOf } }) => {
+    const [day, ids] = memoOf.split('|')
+    save(async () => {
+      for (const id of ids.split(',')) await rateMemo(state, day, id, memo === 'true')
+    })
+  })
   on('[data-past]', 'toggle', (el) => (state.pastOpen = el.open))
   on('[data-did]', 'click', ({ dataset: { did: key } }) => {
     if (isOpen(state, key)) return show(null)
@@ -382,10 +410,10 @@ export function bindDid(body, state, { save, redraw }) {
       const block = items.map((i) => i.id)
       return show({ key, day, block, picked: blockTopics(state, { day, block }).picked, typed: Boolean(items[0].done), ...timeOf(items, day, row, state.today) })
     }
-    const note = noteOf(state, items[0].note_ids[0])
+    const note = itemNote(state, items[0])
     const topics = items.flatMap((i) => i.topics || [])
     const picked = new Set(topics.length ? topics.map((t) => ownKey(note, t)) : openTopics(note).map((t) => t.key))
-    show({ key, day, noteId: note.id, itemId: items[0].done ? items[0].id : null, picked, typed: Boolean(items[0].done), ...timeOf(items, day, row, state.today) })
+    show({ key, day, noteId: note.id, type: note.kind, itemId: items[0].done ? items[0].id : null, picked, typed: Boolean(items[0].done), ...timeOf(items, day, row, state.today) })
   })
   on('[data-did-subject]', 'change', ({ value, dataset: { didSubject: day } }) => {
     show(value ? { key: `${day}|+`, day, subjectId: value, picked: new Set(), lessons: new Set(), minutes: 0, from: null, to: null } : null)
@@ -408,7 +436,7 @@ export function bindDid(body, state, { save, redraw }) {
   })
   on('[data-dropped]', 'click', (btn) => {
     const item = state.dropped.find((i) => i.id === btn.dataset.dropped)
-    const note = noteOf(state, item.note_ids[0])
+    const note = itemNote(state, item)
     const keys = item.topics?.length ? item.topics.map((t) => ownKey(note, t)) : openTopics(note).map((t) => t.key)
     save(async () => {
       state.dropped = state.dropped.filter((i) => i !== item)
@@ -485,7 +513,7 @@ export function bindDid(body, state, { save, redraw }) {
     if (did.block) {
       const notes = [...new Set(blockTopics(state, did).topics.map((t) => t.note))]
       state.did = null
-      return save(() => saveBlock(state, did.day, did.block, () => shareTime(chosenIn(notes, did.picked), time.minutes, time.end ? time : null)))
+      return save(() => saveBlock(state, did.day, did.block, () => shareTime(chosenIn(state, notes, did.picked), time.minutes, time.end ? time : null)))
     }
     state.did = null
     if (did.subjectId) {
@@ -493,7 +521,7 @@ export function bindDid(body, state, { save, redraw }) {
       const chosen = openLessonTopics(state, did.subjectId).filter((t) => did.picked.has(t.key))
       return save(() => saveDoneList(state, did.day, shareTime(chosen, time.minutes, time.end ? time : null)))
     }
-    save(() => saveDone(state, did.day, { replace: did.itemId, note: noteOf(state, did.noteId), keys: [...did.picked], ...time }))
+    save(() => saveDone(state, did.day, { replace: did.itemId, note: noteFor(state.notes, { type: did.type }, did.noteId), keys: [...did.picked], ...time }))
   })
   form.querySelector('[data-did-remove]')?.addEventListener('click', () => {
     state.did = null

@@ -1,5 +1,4 @@
 import {
-  isReview,
   minutesLeft,
   NO_REVIEWS,
   noteMinutes,
@@ -16,7 +15,7 @@ import {
 // Un argomento si riconosce dal suo id nel Programma o, nelle note senza Programma, dal titolo.
 
 // Voci di cui si può dire cosa si è fatto: ripassi e simulazioni hanno già i loro voti
-export const STUDY_KINDS = new Set(['teoria', 'esercizi', 'codice', 'quesiti', 'domande'])
+export const STUDY_KINDS = new Set(['teoria', 'esercizi', 'codice', 'quesiti', 'domande', 'rivedi', 'memorizza'])
 
 export const topicKey = (topic) => topic.id || topic.title
 
@@ -31,10 +30,9 @@ export function openTopics(note) {
 }
 
 // Minuti che la stima dava a quello che si è fatto, senza il ritmo di chi studia: confrontati con quelli
-// veri lo aggiornano. null se c'è anche solo un ripasso veloce, che non dice quanto dura studiare.
+// veri lo aggiornano. null se non c'era niente di previsto.
 export function expectedMinutes(note, keys) {
   const chosen = openTopics(note).filter((t) => keys.includes(t.key))
-  if (chosen.some((t) => isReview(topicsOf(note).find((s) => topicKey(s) === t.key)))) return null
   const minutes = topicsOf(note).length ? chosen.reduce((tot, t) => tot + t.minutes, 0) : minutesLeft(note)
   return Math.round(minutes / (note.pace || 1)) || null
 }
@@ -49,13 +47,10 @@ export function chosenTopics(note, keys, statuses = {}) {
 
 const currentParts = (note) => new Map(sectionProgress(note).map((s) => [topicKey(s), s.part]))
 
-// Un argomento lasciato «In corso»: ci si è studiato, ma non è finito
-export const isStarted = (topic) => topic.set === 'in_progress'
-
 // Quanto è studiato ogni argomento dopo aver fatto `topics`: Map chiave → parte (0-1)
 export function partsOf(note, topics) {
   const parts = currentParts(note)
-  for (const t of topics) if (!isStarted(t)) parts.set(topicKey(t), 1)
+  for (const t of topics) parts.set(topicKey(t), 1)
   return parts
 }
 
@@ -87,7 +82,8 @@ export function donePatch(note, parts, { day, full = 0, from = 0, done }) {
   const place = (s) => (partOf(s) >= 1 ? 0 : partOf(s) > 0 ? 1 : 2)
   const ordered = [...sections].sort((a, b) => place(a) - place(b))
   const spans = sectionSpans(ordered, total)
-  const complete = sections.length ? spans.length > 0 && spans.every((s) => partOf(s.section) >= 1) : done
+  // Senza niente da riscrivere la nota è finita: gli argomenti sono già passati alla fase dopo
+  const complete = spans.length ? spans.every((s) => partOf(s.section) >= 1) : done || Boolean(note.finished_on)
   const studied = sections.length ? spans.reduce((tot, s) => tot + (s.end - s.start) * partOf(s.section), 0) : from
   const minutes = complete ? Math.max(full, total) : Math.min(Math.floor(studied + 0.01), Math.max(0, total - ROUNDING))
   return {

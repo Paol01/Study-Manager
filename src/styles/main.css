@@ -2763,6 +2763,7 @@ main.pl-page { max-width: 1296px; }
 .pl-page .pl-rates { display: grid; gap: 8px; margin-bottom: 6px; }
 .pl-rates li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
 .pl-rates li > span:first-child { flex: 1 1 200px; min-width: 0; }
+.pl-memo { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 8px 0; }
 .pl-rate { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
 .pl-rate button { padding: 6px 12px; min-height: 36px; border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--muted); font-size: 0.85rem; white-space: nowrap; }
 .pl-rate button + button { border-left: 1px solid var(--border); }

@@ -1366,7 +1366,7 @@ function draw(status, heroStats, body, state) {
         }
         await recordSession(state.plan, state.active, { session, itemIds: planIds, statuses: summary.statuses, practice: summary.practice })
       }
-      // Dopo il Piano: una voce spuntata segna «Studiato», ma vale lo stato scelto qui
+      // Dopo il Piano: una voce spuntata porta gli argomenti alla fase dopo, ma vale lo stato scelto qui
       await saveStatuses(state.items, summary.statuses)
       const doneTaskIds = [...f.querySelectorAll('[name="done_task_id"]:checked')].map((x) => x.value)
       for (const taskId of doneTaskIds) {

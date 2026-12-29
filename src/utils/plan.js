@@ -7,15 +7,19 @@ import { shiftISO } from './daily.js'
 // riempiono i giorni con teoria, esercizi e ripassi. Se le ore non bastano, i capitoli di una
 // materia perdono tutti la stessa parte di esercizi; la teoria resta intera. Fra i piani possibili
 // si tiene quello che perde meno (planCost).
+// Ogni capitolo segue le fasi del metodo di studio (PHASES): si riscrivono le lezioni, si fanno i primi
+// esercizi, si ripassa la teoria, si fanno gli altri esercizi e alla fine si memorizza.
 
 export const LEVELS = ['Da iniziare', 'Visto', 'Quasi pronto', 'Pronto']
 export const DIFFICULTIES = { 1: 'Facile', 2: 'Normale', 3: 'Difficile' }
 export const KINDS = {
-  teoria: 'Teoria',
+  teoria: 'Riguarda e riscrivi',
   esercizi: 'Esercizi',
   codice: 'Codice',
   quesiti: 'Quesiti',
   domande: 'Domande di teoria',
+  rivedi: 'Ripasso della teoria',
+  memorizza: 'Memorizzazione',
   simulazione: 'Simulazione',
   correzione: 'Correzione',
   ripasso: 'Ripasso',
@@ -24,10 +28,24 @@ export const KINDS = {
   finale: 'Ripasso finale',
 }
 
+// A che punto è un argomento del Programma (step): 0 non iniziato, 1 in corso (appunti riscritti),
+// 2 studiato (primi esercizi), 3 da consolidare (teoria ripassata e altri esercizi), 4 padroneggiato
+export const MASTERED = 4
+// Fasi della teoria dopo averla riscritta, con gli argomenti che ne hanno ancora bisogno.
+// re: teoria già ripassata, in attesa degli altri esercizi.
+const PHASES = {
+  rivedi: (t) => t.step <= 2 && !t.re,
+  memorizza: (t) => t.step < MASTERED,
+}
+export const isPhase = (kind) => kind in PHASES
+// Parte degli esercizi di un capitolo da fare prima di ripassare la teoria
+const FIRST_PART = 0.5
+const DRILLS = new Set(['esercizi', 'codice'])
+
 // Quanto manca a ogni livello, da Da iniziare a Pronto
 export const MISSING = [1, 0.5, 0.2, 0]
 const DIFFICULTY_FACTOR = { 1: 0.75, 2: 1, 3: 1.35 }
-const MINUTES_PER_1000 = { teoria: 120, esercizi: 45, codice: 60, quesiti: 30, domande: 30 }
+const MINUTES_PER_1000 = { teoria: 120, esercizi: 45, codice: 60, quesiti: 30, domande: 30, rivedi: 18, memorizza: 18 }
 const SIMULATION_MINUTES = 180
 const CORRECTION_MINUTES = 45
 const STUDY_STRETCH = 90 // si studia al massimo un'ora e mezza di fila
@@ -81,6 +99,8 @@ const FAR_SHARE = 0.3
 const FAR_MIN = 30
 const SHARE_STEP = 5
 const NEXT_EXAM_WEIGHT = 1.3
+// Un minuto di ripasso della teoria o di memorizzazione vale più di uno di esercizi
+const PHASE_WEIGHT = 2
 const RETAKE_SIMULATIONS = 2
 // Extra per arrivare al 100%: un pezzo dura al massimo un tratto di studio; le simulazioni che non
 // trovano posto nel piano si propongono solo negli ultimi giorni utili
@@ -106,6 +126,57 @@ const sum = (list, fn) => list.reduce((tot, x, i) => tot + fn(x, i), 0)
 
 // Sotto-argomenti di una nota: quelli del Programma (vedi followProgram) o, senza, i suoi paragrafi
 export const topicsOf = (note) => note.program || note.sections || []
+
+// Le fasi dopo la riscrittura, nella forma di una nota: stesso id, argomenti con quanto manca a ciascuna.
+// Così durata, argomenti e voci si calcolano come per le altre. Ogni volta si ricavano dagli argomenti.
+export function withPhases(note) {
+  note.phases = note.program
+    ? Object.entries(PHASES).map(([kind, isOpen]) => {
+        const program = note.program.map((t) => ({ ...t, missing: isOpen(t) ? 1 : 0 }))
+        // Quello che non si è memorizzato bene torna il giorno dopo
+        const last = kind === 'memorizza' ? note.program.reduce((max, t) => (t.memo > max && t.step < MASTERED ? t.memo : max), '') : ''
+        const next = last && shiftISO(last, 1)
+        return {
+          ...note,
+          phases: undefined,
+          kind,
+          program,
+          pace: 1,
+          minutes_done: 0,
+          finished_on: null,
+          plan_from: next > (note.plan_from || '') ? next : note.plan_from,
+        }
+      })
+    : []
+  return note
+}
+
+// La nota di cui parla una voce del piano, o la sua fase
+export function noteFor(notes, item, id = item.note_ids[0]) {
+  const note = notes.find((n) => n.id === id)
+  return (isPhase(item.type) && note?.phases?.find((p) => p.kind === item.type)) || note
+}
+
+// Minuti che mancano a una nota, con tutte le sue fasi
+export const allMinutesLeft = (note) => minutesLeft(note) + sum(note.phases || [], minutesLeft)
+
+export const chapterOf = (note) => `${note.subject_id} ${note.chapter}`
+
+// Esercizi di un capitolo da fare prima di ripassare la teoria: Map id → minuti, dall'inizio di ogni nota.
+// list: [{ id, kind, minutes }]. Senza esercizi né codice valgono quesiti e domande.
+export function firstPractice(list) {
+  const drills = list.filter((n) => DRILLS.has(n.kind))
+  const used = drills.length ? drills : list
+  let left = sum(used, (n) => n.minutes) * FIRST_PART
+  return new Map(
+    used.map((n) => {
+      const minutes = Math.min(n.minutes, left)
+      left -= minutes
+      // Un avanzo sotto il quarto d'ora si fa insieme al resto
+      return [n.id, !minutes ? 0 : n.minutes - minutes < MIN_PIECE ? n.minutes : Math.max(MIN_PIECE, round5(minutes))]
+    })
+  )
+}
 
 // Minuti che servono in tutto per una nota, al livello e alla difficoltà impostati
 export function noteMinutes(note) {
@@ -174,7 +245,7 @@ function focusOf(notes, minutes) {
   const totals = new Map()
   for (const n of practice) {
     const t = totals.get(n.subject_id) || { minutes: 0, points: 0 }
-    totals.set(n.subject_id, { minutes: t.minutes + minutes.get(n.id), points: t.points + minutes.get(n.id) * n.exam_weight })
+    totals.set(n.subject_id, { minutes: t.minutes + minutes.get(n), points: t.points + minutes.get(n) * n.exam_weight })
   }
   return new Map(
     practice.map((n) => {
@@ -196,11 +267,9 @@ export function sectionSpans(sections, minutes) {
   })
 }
 
-// Un argomento già studiato si ripassa soltanto
-export const isReview = (section) => section.missing > 0 && section.missing <= MISSING[2]
 
-// Sotto-argomenti che cadono fra due momenti dello studio di una nota: [{ title, again, review }].
-// again segna quelli cominciati nella voce precedente, review quelli solo da ripassare. Una parte minima non conta,
+// Sotto-argomenti che cadono fra due momenti dello studio di una nota: [{ title, again }].
+// again segna quelli cominciati nella voce precedente. Una parte minima non conta,
 // e quello a cui mancano meno di ROUNDING minuti è già finito, come in sectionProgress().
 function topicsBetween(spans, from, to) {
   const enough = (s) => Math.min(5, (s.end - s.start) / 2)
@@ -211,7 +280,6 @@ function topicsBetween(spans, from, to) {
   return found.map((s) => ({
     title: s.section.title,
     again: from - s.start >= enough(s),
-    ...(isReview(s.section) ? { review: true } : {}),
   }))
 }
 
@@ -266,13 +334,13 @@ export function sectionPatch(note, index, known) {
 export function withParts(note, sections, parts, finishedOn) {
   const total = noteMinutes({ ...note, ...(note.program ? { program: sections } : { sections }) })
   const spans = sectionSpans(sections, total)
-  const complete = spans.length > 0 && spans.every((s) => parts.get(s.section) >= 1)
+  const complete = spans.length ? spans.every((s) => parts.get(s.section) >= 1) : Boolean(finishedOn)
   const studied = sum(spans, (s) => (s.end - s.start) * parts.get(s.section))
   return {
     // Le spunte sugli argomenti del Programma stanno a parte: sections segue la nota nel vault
     [note.program ? 'topics' : 'sections']: sections,
     // Quello che manca può essere poco: togliere altri minuti farebbe tornare da fare gli ultimi argomenti studiati
-    minutes_done: complete ? total : Math.min(Math.floor(studied + 0.01), Math.max(0, total - ROUNDING)),
+    minutes_done: complete ? Math.max(total, note.finished_on ? note.minutes_done : 0) : Math.min(Math.floor(studied + 0.01), Math.max(0, total - ROUNDING)),
     finished_on: complete ? finishedOn : null,
     ...(complete && note.finished_on ? {} : NO_REVIEWS),
   }
@@ -308,7 +376,7 @@ export function pinTopics(note, keys) {
 // Modifica da salvare quando si segna fatta (o si annulla) una voce del piano
 export function progressPatch(note, item, day, done) {
   // Di una simulazione reviews_done dice se è già stata corretta
-  if (item.type === 'finale' || item.type === 'mescolate') return {}
+  if (item.type === 'finale' || item.type === 'mescolate' || isPhase(item.type)) return {}
   if (item.type === 'correzione') return { reviews_done: Math.max(0, note.reviews_done + (done ? 1 : -1)) }
   if (item.type === 'ripasso' || item.type === 'rifai') {
     if (done) return reviewPatch(note, day, item.ratings?.[note.id])
@@ -365,21 +433,21 @@ const allReviewMinutes = ({ cards }) => sum(REVIEW_TIMES, (_, i) => (cards || i 
 
 const RESET = { minutes_done: 0, finished_on: null, review_on: null }
 const isPractice = (n) => !['teoria', 'simulazione'].includes(n.kind)
-const studied = (n) => n.finished_on || n.level === 3 || n.minutes_done * 2 >= noteMinutes(n)
+const studied = (n) => (n.program ? n.level >= 2 : n.finished_on || n.level === 3 || n.minutes_done * 2 >= noteMinutes(n))
 const ids = (list) => list.map((n) => n.id)
 
 // Modifiche alle note di una materia dopo un appello non superato: [{ ids, patch }].
 // Il lavoro torna in forma ridotta, perché di solito nel frattempo c'è un altro esame: la teoria
-// si ripassa una volta (Quasi pronto), gli esercizi si rifanno a metà (Visto) e delle simulazioni
-// si ripetono le ultime. Quello che non era ancora studiato e i sotto-argomenti già saputi restano.
+// si ripassa una volta (Quasi pronto), gli esercizi si rifanno a metà (Visto, oppure la seconda metà se il
+// capitolo segue le fasi: staged) e delle simulazioni si ripetono le ultime. Quello che non era ancora studiato e i sotto-argomenti già saputi restano.
 export function retakePatches(notes) {
   const theory = notes.filter((n) => n.kind === 'teoria' && studied(n))
   const practice = notes.filter((n) => isPractice(n) && n.level < 3 && studied(n))
   const simulations = notes.filter((n) => n.kind === 'simulazione' && n.finished_on).slice(-RETAKE_SIMULATIONS)
   return [
     { ids: ids(theory), patch: { ...RESET, level: 2, reviews_done: REVIEW_AFTER_DAYS.length } },
-    { ids: ids(practice.filter((n) => n.level === 0)), patch: { ...RESET, level: 1, reviews_done: 0 } },
-    { ids: ids(practice.filter((n) => n.level > 0)), patch: { ...RESET, reviews_done: 0 } },
+    { ids: ids(practice.filter((n) => n.level === 0 && !n.staged)), patch: { ...RESET, level: 1, reviews_done: 0 } },
+    { ids: ids(practice.filter((n) => n.level > 0 || n.staged)), patch: { ...RESET, reviews_done: 0 } },
     { ids: ids(simulations), patch: { ...RESET, reviews_done: 0 } },
   ].filter((p) => p.ids.length)
 }
@@ -399,7 +467,8 @@ export function weakPatches(notes, weak) {
   const open = [...theory, ...practice].filter((n) => !studied(n))
   return [
     { ids: ids(theory.filter(studied)), patch: { ...RESET, level: 2, reviews_done: REVIEW_AFTER_DAYS.length } },
-    { ids: ids(practice.filter(studied)), patch: { ...RESET, level: 1, reviews_done: 0 } },
+    { ids: ids(practice.filter((n) => studied(n) && !n.staged)), patch: { ...RESET, level: 1, reviews_done: 0 } },
+    { ids: ids(practice.filter((n) => studied(n) && n.staged)), patch: { ...RESET, reviews_done: 0 } },
     { ids: ids(open.filter((n) => n.difficulty === 1)), patch: { difficulty: 2 } },
     { ids: ids(open.filter((n) => n.difficulty === 2)), patch: { difficulty: 3 } },
   ].filter((p) => p.ids.length)
@@ -473,7 +542,7 @@ function placeCorrection(day, sim) {
 function finalReview(notes, subjectId, slots) {
   const own = notes.filter((n) => n.subject_id === subjectId)
   const weak = new Set(own.flatMap((n) => n.result?.weak || []))
-  const isKnown = (n) => n.outside || n.level === 3 || (n.program?.length && n.program.every((t) => t.known || !t.missing))
+  const isKnown = (n) => n.outside || n.level === 3 || (n.program?.length && n.program.every((t) => t.known || t.step === MASTERED))
   const urgency = (n) => (weak.has(n.id) ? 10 : 0) + n.difficulty + (n.exam_weight || 0) / 100
   const theory = own.filter((n) => n.kind === 'teoria' && !isKnown(n)).sort((a, b) => urgency(b) - urgency(a))
   const total = sum(slots, (s) => s.end - s.start)
@@ -600,31 +669,40 @@ function moveBreak(slots, i, minutes) {
 function attempt({ frame, notes, exams, simulationDays }, { shares, othersShare }, withTopics = false) {
   const works = notes
     .filter((n) => n.kind !== 'simulazione')
+    .flatMap((n) => [n, ...(n.phases || [])])
     .map((n) => {
       const theory = n.kind === 'teoria'
+      const phase = isPhase(n.kind)
       // Un avanzo di esercizi sotto il quarto d'ora non merita una voce del piano
-      const full = frame.minutes.get(n.id)
-      // I capitoli che escono di più all'esame perdono meno esercizi degli altri
-      const focus = frame.focus.get(n.id) || 1
+      const full = frame.minutes.get(n)
+      // I capitoli che escono di più all'esame perdono meno esercizi degli altri: di quelli che escono di
+      // rado saltano prima quesiti e domande
+      const own = frame.focus.get(n.id) || 1
+      const focus = SECOND_ROUND.has(n.kind) && own < 1 ? own / 2 : own
       const share = shares.get(n.subject_id) / 100
       // Un capitolo che esce all'esame non resta mai del tutto senza esercizi, se ce n'è per qualcuno
-      const least = n.exam_weight && share ? Math.min(full, LEAST_PRACTICE) : 0
+      // e qualche primo esercizio c'è sempre, perché apre le altre fasi
+      const isDrill = share > 0 && !SECOND_ROUND.has(n.kind)
+      const least = !isDrill ? 0 : Math.min(full, n.exam_weight ? LEAST_PRACTICE : n.staged ? MIN_PIECE : 0)
       // Una pratica scelta a mano si fa anche se la quota l'avrebbe lasciata fuori
       const wanted = n.plan_pin ? Math.min(full, n.minutes_done + pinMinutes(n)) : 0
-      const target = theory ? full : Math.max(least, wanted, round5(full * share ** (1 / focus)))
+      const target = theory || phase ? full : Math.max(least, wanted, round5(full * share ** (1 / focus)))
       const left = n.finished_on ? 0 : Math.max(0, target - n.minutes_done)
       return {
         id: n.id,
         subject_id: n.subject_id,
         kind: n.kind,
         theory,
+        phase,
         focus,
         chapter: n.chapter,
-        left: left >= MIN_PIECE ? left : theory && left ? MIN_PIECE : 0,
+        left: left >= MIN_PIECE ? left : (theory || phase) && left ? MIN_PIECE : 0,
+        // Esercizi da fare prima di ripassare la teoria
+        first: 0,
         target,
         full,
         // Pratica lasciata fuori dalla quota: riempie il tempo che nessuno usa
-        spare: theory || n.finished_on ? 0 : Math.max(0, full - Math.max(target, n.minutes_done)),
+        spare: theory || phase || n.finished_on ? 0 : Math.max(0, full - Math.max(target, n.minutes_done)),
         note: n,
         finished_on: n.finished_on,
         reviews_done: n.reviews_done,
@@ -645,6 +723,29 @@ function attempt({ frame, notes, exams, simulationDays }, { shares, othersShare 
       return [subjectId, list.sort((a, b) => SECOND_ROUND.has(a.kind) - SECOND_ROUND.has(b.kind))]
     })
   )
+  // Le fasi valgono per capitolo: esercizi e ripassi aspettano tutte le sue lezioni
+  const chapters = new Map()
+  for (const w of works) {
+    const key = chapterOf(w)
+    const c = chapters.get(key) || chapters.set(key, { theory: [], rivedi: [], memorizza: [], practice: [] }).get(key)
+    c[w.theory ? 'theory' : w.phase ? w.kind : 'practice'].push(w)
+    w.stage = c
+  }
+  for (const c of chapters.values()) {
+    c.staged = c.rivedi.length > 0
+    // Un tratto scelto a mano per la nota vale per la prima fase ancora aperta
+    const seen = new Set()
+    for (const w of [...c.theory, ...c.rivedi, ...c.memorizza]) {
+      if (seen.has(w.id)) w.pin = 0
+      else if (w.left) seen.add(w.id)
+    }
+    if (!c.theory.some((w) => (w.note.program || []).some((t) => !t.known && t.step <= 1))) continue
+    const first = firstPractice(c.practice.map((w) => ({ id: w.id, kind: w.kind, minutes: w.target })))
+    for (const w of c.practice) {
+      const minutes = Math.min(w.left, (first.get(w.id) || 0) - w.note.minutes_done)
+      w.first = minutes >= MIN_PIECE ? (w.left - minutes < MIN_PIECE ? w.left : minutes) : 0
+    }
+  }
 
   // Quanto lavoro di ogni esame non entra dopo l'esame precedente e va anticipato
   const early = new Map()
@@ -745,19 +846,33 @@ function attempt({ frame, notes, exams, simulationDays }, { shares, othersShare 
     const isToday = (w) => w.left > 0 && w.from <= d.day
     const pinned = () => upcoming.flatMap((e) => bySubject.get(e.subjectId)).find((w) => w.pin >= MIN_PIECE && isToday(w))
     const sameChapter = (a, b) => a.chapter === b.chapter && a.subject_id === b.subject_id
-    // La pratica di un capitolo comincia almeno il giorno dopo la fine della sua teoria
-    const isReady = (w, list) => !w.theory && isToday(w) && !list.some((t) => t.theory && sameChapter(t, w) && isOpen(t))
+    const hasLeft = (w) => w.left > 0
+    // La pratica di un capitolo comincia almeno il giorno dopo la fine della sua teoria. Poi le fasi in
+    // ordine: primi esercizi, ripasso della teoria, altri esercizi e, da un altro giorno, la memorizzazione
+    const isReady = (w) => {
+      if (w.theory || !isToday(w)) return false
+      const { stage } = w
+      if (stage.theory.some(isOpen)) return false
+      if (!stage.staged || w.first) return true
+      if (stage.practice.some((p) => p.first)) return false
+      if (w.kind === 'rivedi') return true
+      if (stage.rivedi.some(hasLeft)) return false
+      if (w.kind === 'memorizza') return !stage.rivedi.some(isOpen) && !stage.practice.some(hasLeft)
+      return !SECOND_ROUND.has(w.kind) || !stage.practice.some((p) => DRILLS.has(p.kind) && hasLeft(p))
+    }
+    // Seconda parte del lavoro di un capitolo, che fa anche da ripasso
+    const isLate = (w) => (w.stage.staged ? !w.first && w.kind !== 'rivedi' : SECOND_ROUND.has(w.kind))
     const next = (list, theoryFirst) => {
       const theory = list.find((w) => w.theory && isToday(w))
-      let practice = list.find((w) => isReady(w, list))
-      if (practice && !SECOND_ROUND.has(practice.kind) && drills >= DRILLS_IN_ROW) {
-        const isDrill = (w) => !w.theory && !SECOND_ROUND.has(w.kind)
-        const second = list.find(
+      const ready = list.filter(isReady)
+      let practice = ready.find((w) => !isLate(w)) || ready[0]
+      if (practice && !isLate(practice) && drills >= DRILLS_IN_ROW) {
+        const isDrill = (w) => DRILLS.has(w.kind)
+        const second = ready.find(
           (w) =>
-            SECOND_ROUND.has(w.kind) &&
+            isLate(w) &&
             w.subject_id === practice.subject_id &&
-            isReady(w, list) &&
-            !list.some((x) => isDrill(x) && sameChapter(x, w) && isOpen(x))
+            (w.stage.staged || !list.some((x) => isDrill(x) && sameChapter(x, w) && isOpen(x)))
         )
         practice = second || practice
       }
@@ -812,17 +927,19 @@ function attempt({ frame, notes, exams, simulationDays }, { shares, othersShare 
         // Finito il tempo degli altri esami, quello che avanza torna al primo
         if (!work) work = next(main, false) || fill()
         if (!work) break
-        if (!work.theory) drills = SECOND_ROUND.has(work.kind) ? 0 : drills + 1
-        const over = work.left - (slot.end - slot.start)
+        if (!work.theory) drills = isLate(work) ? 0 : drills + 1
+        // Dei primi esercizi si fa solo la loro parte
+        const part = work.first || work.left
+        const over = part - (slot.end - slot.start)
         if (over > 0 && over <= BREAK_SHIFT) moveBreak(slots, i, Math.ceil(over / 5) * 5)
-        let minutes = Math.min(work.left, slot.end - slot.start)
+        let minutes = Math.min(part, slot.end - slot.start)
         if (chosen) minutes = Math.min(minutes, chosen.pin)
         else if (!secondary && forOthers >= MIN_PIECE && forMain >= MIN_PIECE) minutes = Math.min(minutes, round5(forMain))
         const reserved = secondary ? forOther.get(work.subject_id) || 0 : 0
         if (reserved >= MIN_PIECE && !chosen) minutes = Math.min(minutes, reserved)
         else if (othersTurn && !chosen) minutes = Math.min(minutes, round5(forOthers))
         // Niente avanzi più corti di un quarto d'ora: si accorcia questa voce o si allunga l'avanzo
-        const rest = work.left - minutes
+        const rest = part - minutes
         const short = rest > 0 && rest < MIN_PIECE ? MIN_PIECE - rest : 0
         if (short && minutes - short >= MIN_PIECE) minutes -= short
         const from = work.target - work.left
@@ -832,10 +949,14 @@ function attempt({ frame, notes, exams, simulationDays }, { shares, othersShare 
           note_ids: [work.id],
           start: slot.start,
           end: slot.start + minutes,
+          ...(work.first ? { first: true } : {}),
           ...(withTopics ? { pieces: piecesBetween(sectionSpans(topicsOf(work.note), work.target), from, from + minutes) } : {}),
         })
         slot.start += minutes
         work.left -= minutes
+        if (work.first) work.first = work.first - minutes >= MIN_PIECE ? work.first - minutes : 0
+        const reached = reachedBy(work, items.at(-1))
+        if (reached) items.at(-1).next = reached
         // Fatto il suo tratto, il resto di una nota scelta a mano torna nell'ordine del piano
         if (chosen) work.pin = Math.max(0, work.pin - minutes)
         if (REDO_KINDS.has(work.kind) && !work.reviews_done) work.review_on = shiftISO(d.day, REDO_AFTER_DAYS)
@@ -853,6 +974,10 @@ function attempt({ frame, notes, exams, simulationDays }, { shares, othersShare 
             work.finished_on = d.day
             if (work.cards && !work.reviews_done) justFinished.push(work)
             placeCards(slot)
+          } else if (work.kind === 'memorizza') {
+            // Le carte appena memorizzate cominciano i loro ripassi, se non l'avevano già fatto
+            const theory = work.stage.theory.find((t) => t.id === work.id)
+            if (theory.cards && !theory.finished_on) Object.assign(theory, { finished_on: d.day, reviews_done: 1, review_on: null })
           }
           // Finito un argomento a ridosso della pausa, la pausa si anticipa
           const left = slot.end - slot.start
@@ -874,12 +999,14 @@ function attempt({ frame, notes, exams, simulationDays }, { shares, othersShare 
   }
   // Gli avanzi di un quarto d'ora non contano come lavoro che non entra
   const missedTheory = (list) => sum(list, (w) => (w.theory && w.missed > MIN_PIECE ? w.missed : 0))
-  const practice = works.filter((w) => !w.theory && !w.note.finished_on)
+  const missedPhases = (list) => sum(list, (w) => (w.phase ? w.missed || 0 : 0))
+  const practice = works.filter((w) => !w.theory && !w.phase && !w.note.finished_on)
   const out = (w) => Math.min(w.full, w.spare + (w.missed || 0))
   return {
     days: result,
     missing: missedTheory(works),
     missingTheory: new Map([...bySubject].map(([id, list]) => [id, missedTheory(list)])),
+    missingPhases: new Map([...bySubject].map(([id, list]) => [id, missedPhases(list)])),
     // Pratica che resta fuori, per materia
     cuts: new Map(exams.map((e) => [e.subjectId, sum(practice.filter((w) => w.subject_id === e.subjectId), out)])),
     // Quanto si perde a lasciarla fuori: i primi esercizi di un capitolo valgono più degli ultimi,
@@ -893,6 +1020,13 @@ function attempt({ frame, notes, exams, simulationDays }, { shares, othersShare 
   }
 }
 
+// Stato a cui arrivano nel Programma gli argomenti di un capitolo quando si fa questa voce, l'ultima della sua fase
+function reachedBy({ stage, first, theory, kind }, item) {
+  if (!stage.staged || theory || kind === 'memorizza') return null
+  if (item.first) return first || stage.practice.some((p) => p.first) ? null : 'studied'
+  return [...stage.rivedi, ...stage.practice].some((w) => w.left > 0) ? null : 'to_consolidate'
+}
+
 // Piano migliore con una certa disposizione delle simulazioni: senza un'indicazione valgono i giorni
 // di SIMULATION_DAYS.
 // Prova tutte le quote di esercizi uguali per tutti gli esami, poi alza o abbassa quelle delle singole
@@ -900,7 +1034,7 @@ function attempt({ frame, notes, exams, simulationDays }, { shares, othersShare 
 function bestPlan(options, simulationDays) {
   const { notes, exams } = options
   const { days, unplaced } = buildDays(options, simulationDays)
-  const minutes = new Map(notes.map((n) => [n.id, noteMinutes(n)]))
+  const minutes = new Map(notes.flatMap((n) => [n, ...(n.phases || [])]).map((n) => [n, noteMinutes(n)]))
   const frame = { days, minutes, focus: focusOf(notes, minutes) }
   const setup = { frame, notes, exams, simulationDays }
   const tryShares = (shares, othersShare) => {
@@ -930,11 +1064,11 @@ function bestPlan(options, simulationDays) {
   return best
 }
 
-// Quanto perde un piano, in minuti: teoria che non entra, simulazioni senza posto o su argomenti non
-// ancora studiati, esercizi lasciati fuori
-function planCost({ missing, tooEarly, unplaced, loss }) {
+// Quanto perde un piano, in minuti: teoria che non entra, ripassi e memorizzazione saltati, simulazioni
+// senza posto o su argomenti non ancora studiati, esercizi lasciati fuori
+function planCost({ missing, missingPhases, tooEarly, unplaced, loss }) {
   const early = sum([...tooEarly.values()], (n) => n)
-  return missing * 10 + (unplaced.length + early) * SIMULATION_MINUTES + loss
+  return missing * 10 + sum([...missingPhases.values()], (n) => n) * PHASE_WEIGHT + (unplaced.length + early) * SIMULATION_MINUTES + loss
 }
 
 // Piano da `from` all'ultimo esame. blocksOn(iso) dà i blocchi dell'Orario di un giorno,
@@ -942,12 +1076,13 @@ function planCost({ missing, tooEarly, unplaced, loss }) {
 // - days: [{ day, items }]; le voci di una nota hanno pieces, da togliere con byLesson() o withCover()
 // - share: parte degli esercizi rimasti che entra (0-100); cut: i minuti di esercizi che restano fuori
 // - shares: la stessa quota materia per materia (Map id → 0-100)
-// - missing e missingTheory (Map per materia): minuti di teoria che non entrano nemmeno senza esercizi
+// - missing e missingTheory (Map per materia): minuti di teoria che non entrano nemmeno senza esercizi;
+//   missingPhases: lo stesso per ripasso della teoria e memorizzazione
 // - unplaced: simulazioni senza un posto
 export function buildPlan({ notes, exams, blocksOn, from, fromMinutes = 0 }) {
   const active = exams.filter((e) => e.date > from)
   if (!active.length) {
-    return { days: [], share: 100, shares: new Map(), missing: 0, missingTheory: new Map(), cut: 0, unplaced: [] }
+    return { days: [], share: 100, shares: new Map(), missing: 0, missingTheory: new Map(), missingPhases: new Map(), cut: 0, unplaced: [] }
   }
   const subjects = new Set(active.map((e) => e.subjectId))
   const used = notes.filter((n) => subjects.has(n.subject_id))
@@ -965,7 +1100,7 @@ export function buildPlan({ notes, exams, blocksOn, from, fromMinutes = 0 }) {
       if (next.cost < best.cost) [best, simulationDays] = [next, trial]
     }
   }
-  const { missing, missingTheory, cuts, unplaced } = best
+  const { missing, missingTheory, missingPhases, cuts, unplaced } = best
   const { days } = attempt(best.setup, best, true)
   const practice = used.filter((n) => isPractice(n) && !n.finished_on)
   const shareOf = (list, cut) => (cut >= EXTRA_MIN ? Math.floor((1 - cut / sum(list, minutesLeft)) * 100) : 100)
@@ -976,6 +1111,7 @@ export function buildPlan({ notes, exams, blocksOn, from, fromMinutes = 0 }) {
     shares: new Map([...cuts].map(([id, m]) => [id, shareOf(practice.filter((n) => n.subject_id === id), m)])),
     missing,
     missingTheory,
+    missingPhases,
     cut,
     unplaced,
   }
@@ -1001,6 +1137,19 @@ export function afterItems(notes, items, day) {
       const note = byId.get(id)
       if (note) byId.set(id, { ...note, ...progressPatch(note, item, day, true) })
     }
+    if (isPhase(item.type)) {
+      const note = byId.get(item.note_ids[0])
+      const seen = new Set((item.cover || []).filter(([, upto]) => upto >= 1).map(([key]) => key))
+      const mark = item.type === 'rivedi' ? { re: true } : { step: MASTERED }
+      if (note?.program) byId.set(note.id, withPhases({ ...note, program: note.program.map((t) => (seen.has(t.id) ? { ...t, ...mark } : t)) }))
+    }
+    // Finiti i primi esercizi il capitolo passa alla fase dopo, qualunque sia la loro quota domani
+    if (item.next === 'studied') {
+      const chapter = chapterOf(byId.get(item.note_ids[0]) || {})
+      for (const note of [...byId.values()].filter((n) => n.program && chapterOf(n) === chapter)) {
+        byId.set(note.id, withPhases({ ...note, program: note.program.map((t) => ({ ...t, step: Math.max(2, t.step) })) }))
+      }
+    }
   }
   return [...byId.values()]
 }
@@ -1015,7 +1164,8 @@ export function extraPlan({ notes, exams, days, blocksOn }) {
   for (const { day, items } of days) {
     for (const item of items.filter((i) => !['ripasso', 'mescolate', 'rifai', 'correzione', 'finale'].includes(i.type))) {
       for (const id of item.note_ids) {
-        planned.set(id, { minutes: (planned.get(id)?.minutes || 0) + item.end - item.start, last: day })
+        const key = `${id} ${item.type}`
+        planned.set(key, { minutes: (planned.get(key)?.minutes || 0) + item.end - item.start, last: day })
       }
     }
   }
@@ -1025,12 +1175,13 @@ export function extraPlan({ notes, exams, days, blocksOn }) {
     const window = days.filter(
       (d) => d.day < shiftISO(date, -1) && !examDays.has(d.day) && blocksOn(d.day).some((b) => b.is_study)
     )
-    const own = notes.filter((n) => n.subject_id === subjectId)
+    const own = notes.filter((n) => n.subject_id === subjectId).flatMap((n) => [n, ...(n.phases || [])])
+    const plannedFor = (n) => planned.get(`${n.id} ${n.kind}`)
     const tasks = own
       .map((note) => ({
         note,
-        left: minutesLeft(note) - (planned.get(note.id)?.minutes || 0),
-        last: planned.get(note.id)?.last || '',
+        left: minutesLeft(note) - (plannedFor(note)?.minutes || 0),
+        last: plannedFor(note)?.last || '',
       }))
       .filter((t) => t.left >= EXTRA_MIN)
       // Prima i capitoli finiti da più tempo, e fra questi la teoria e gli esercizi
@@ -1038,7 +1189,7 @@ export function extraPlan({ notes, exams, days, blocksOn }) {
     const theoryDone = new Map(
       own
         .filter((n) => n.kind === 'teoria')
-        .map((n) => [n, tasks.some((t) => t.note === n) ? '9999' : planned.get(n.id)?.last || ''])
+        .map((n) => [n, tasks.some((t) => t.note === n) ? '9999' : plannedFor(n)?.last || ''])
     )
     window.forEach(({ day }, i) => {
       const isReady = ({ note, left, last }) => {
