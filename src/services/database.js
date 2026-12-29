@@ -142,7 +142,7 @@ export async function listExams() {
     await supabase
       .from('exams')
       .select(
-        'id,subject_id,title,cfu,status,grade,passed_on,notes,plan_excluded,plan_appointment_id,plan_redo,created_at,subjects(id,name,color,cfu),exam_appointments(id,exam_id,label,exam_date,exam_time,location,outcome,notes,created_at)'
+        'id,subject_id,title,cfu,status,grade,passed_on,notes,plan_excluded,plan_appointment_id,plan_redo,plan_goals,created_at,subjects(id,name,color,cfu),exam_appointments(id,exam_id,label,exam_date,exam_time,location,outcome,notes,created_at)'
       )
       .order('created_at')
   )

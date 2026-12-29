@@ -96,3 +96,7 @@ alter table public.plan_notes add column if not exists plan_pin boolean not null
 -- Flashcard di ogni argomento del Programma di una nota di teoria, scritte dal plugin Obsidian:
 -- { id dell'argomento: [codici delle carte] }. null = nessuna.
 alter table public.plan_notes add column if not exists topic_cards jsonb;
+
+-- Quanto si vuole preparare per ogni esame, dalle barre in cima al Piano:
+-- { teoria, esercizi, ripassi }, da 0 a 100. null = tutto al 100%.
+alter table public.exams add column if not exists plan_goals jsonb;

@@ -31,16 +31,18 @@ import {
   topicsOf,
 } from '../../utils/plan.js'
 import { blocksOf, isBlock, rowsOf, spanOf } from '../../utils/plan-done.js'
+import { isFull } from '../../utils/plan-goals.js'
 import { buildSchedule, mondayOf, mondaysUntil } from '../../utils/timetable.js'
 import { bindOutcomes, outcomeHTML, pendingOutcomes } from '../exams/outcome.js'
 import { formatHours, formatWeekRange } from '../timetable/format.js'
 import { bindDid, didHTML, didOtherHTML, droppedHTML, memoHTML, pastHTML } from './did.js'
 import { clock, isOnManyNotes, itemsMinutes, kindOf } from './format.js'
+import { bindGoals, goalsHTML, toPercent } from './goals.js'
 import { bindMoves, movedHTML, moveHTML } from './move.js'
 import { byPlaceHTML, isTheory, titleHTML, placesHTML } from './program-links.js'
 import { bindRatings, reviewHTML } from './review.js'
 import { bindResults, resultsHTML, resultsLine, resultText } from './results.js'
-import { computeRest, nowMinutes, openPlan, recomputeToday, reloadNotes, saveNote, studiedFor, studiedOn, tickItem } from './state.js'
+import { computeRest, goalLeft, nowMinutes, openPlan, recomputeToday, reloadNotes, saveNote, studiedFor, studiedOn, tickItem } from './state.js'
 
 const TABS = [
   ['today', 'Oggi'],
@@ -121,13 +123,13 @@ export async function renderPlan(root) {
   }
 }
 
-// «Studiando di più ogni giorno: con 1h entra il 20% degli esercizi, con 2h entra il 35% degli esercizi.»
+// «Studiando di più ogni giorno: con 1h arrivi al 50% degli esercizi, con 2h entra tutto.»
 function moreTimeText({ share, missing }, moreTime) {
   const better = moreTime.filter((m) => !m.missing && (missing || m.share > share))
   const useful = better.filter((m, i) => m.share > (better[i - 1]?.share ?? -1))
   if (!useful.length) return ''
-  const result = (m) => (m.share === 100 ? 'tutto' : m.share ? `${percent(m.share)} degli esercizi` : 'solo la teoria')
-  return ` Studiando di più ogni giorno: con ${useful.map((m) => `${formatHours(m.minutes)} entra ${result(m)}`).join(', con ')}.`
+  const result = (m) => (m.share === 100 ? 'entra tutto' : m.practice ? `arrivi ${toPercent(m.practice)} degli esercizi` : 'entra solo la teoria')
+  return ` Studiando di più ogni giorno: con ${useful.map((m) => `${formatHours(m.minutes)} ${result(m)}`).join(', con ')}.`
 }
 
 // Dice perché i prossimi giorni sono più corti dell'Orario
@@ -143,7 +145,7 @@ function summary(state) {
   const exams = planExams(state.exams, state.today)
   if (!state.notes.length) return 'Non ci sono ancora note da studiare nel piano.'
   if (!exams.length) return 'Nessun esame nel piano: scegli qui sotto quali programmare.'
-  const { share, missing, cut, unplaced } = state.rest
+  const { share, practice, missing, cut, unplaced } = state.rest
   // Un Orario ancora da compilare spiega le ore mancanti meglio di ogni altro avviso
   const empty = mondaysUntil(mondayOf(state.today), shiftISO(exams.at(-1).date, -1)).find(
     (m) => m > state.today && !state.schedule.weekIdOn(m)
@@ -155,14 +157,18 @@ function summary(state) {
       : ''
   const more = `${empty ? '' : moreTimeText(state.rest, state.moreTime)}${hoursText(state)}`
   if (missing) return `Le ore non bastano per tutto: il piano fa stare il possibile, prima la teoria.${more}${sims}`
-  if (share < 100) return `Entra tutta la teoria e ${percent(share)} degli esercizi: ne restano fuori ${formatHours(cut)}.${more}${sims}`
-  return `Entra tutto, esercizi compresi.${hoursText(state)}${sims}`
+  if (share < 100) {
+    const theory = exams.every((e) => e.goals.teoria === 100) ? 'tutta la teoria' : 'la teoria che hai scelto'
+    return `Entra ${theory} e arrivi ${toPercent(practice)} degli esercizi: per il tuo obiettivo ne restano fuori ${formatHours(cut)}.${more}${sims}`
+  }
+  return `${exams.every((e) => isFull(e.goals)) ? 'Entra tutto, esercizi compresi.' : 'Con le tue ore arrivi ai tuoi obiettivi.'}${hoursText(state)}${sims}`
 }
 
 // Cosa entra nel piano di una materia, in poche parole
 function coverage(state, exam) {
   const id = exam.subject_id
-  const { shares, missingTheory, unplaced } = state.rest
+  const { shares, reach, missingTheory, unplaced } = state.rest
+  const { goals } = planExams([exam], state.today)[0]
   if (!state.notes.some((n) => n.subject_id === id)) return 'Nessun argomento caricato: per ora non c’è niente da programmare'
   if (!shares.has(id)) return 'Nel piano'
   const theory = missingTheory.get(id) || 0
@@ -171,10 +177,10 @@ function coverage(state, exam) {
   const text = theory
     ? `Restano fuori ${formatHours(theory)} di teoria e gli esercizi`
     : share === 100
-      ? 'Entra tutto'
-      : share
-        ? `Tutta la teoria e ${percent(share)} degli esercizi`
-        : 'Solo la teoria, senza esercizi'
+      ? isFull(goals)
+        ? 'Entra tutto'
+        : 'Arrivi ai tuoi obiettivi'
+      : `${goals.teoria === 100 ? 'Tutta la teoria' : 'La teoria scelta'}; arrivi ${toPercent(reach.get(id).esercizi)} degli esercizi`
   return sims ? `${text}; ${sims === 1 ? '1 simulazione fuori' : `${sims} simulazioni fuori`}` : text
 }
 
@@ -225,6 +231,7 @@ function draw(status, body, state) {
     ${movedHTML(state)}
     ${droppedHTML(state)}
     ${chooserHTML(state)}
+    ${goalsHTML(state, { nameOf: (id) => subjectOf(state, id).name, colorOf: (id) => colorOf(state, id) })}
     <div class="tt-tabs" role="group" aria-label="Vista del piano">
       ${TABS.map(
         ([id, label]) =>
@@ -369,12 +376,12 @@ function dayHTML(state, items, day, { title, checkable = false, note = '', foot 
     </section>`
 }
 
-// Extra del giorno: si fanno solo se avanza tempo e portano la preparazione verso il 100%
+// Extra del giorno: si fanno solo se avanza tempo e portano la preparazione verso gli obiettivi scelti
 function extrasHTML(state, items, checkable = false) {
   if (!items?.length) return ''
   return `
     <div class="pl-extra">
-      <div class="pl-extra-head"><h3>In più, per arrivare al 100%</h3><span>${formatHours(itemsMinutes(items))}</span></div>
+      <div class="pl-extra-head"><h3>Per arrivare al tuo obiettivo</h3><span>${formatHours(itemsMinutes(items))}</span></div>
       ${checkable ? '<p class="muted">Solo se ti avanza tempo: quello che non fai si divide nei giorni dopo.</p>' : ''}
       <ul>${items
         .map((i) => {
@@ -393,7 +400,7 @@ function extrasHTML(state, items, checkable = false) {
 // Frase sotto il piano di oggi quando gli extra di oggi non ci sono
 function noExtrasText(state) {
   const next = [...state.extras.keys()].filter((d) => d > state.today).sort()[0]
-  return next ? `<p class="muted pl-extra-none">Gli extra per arrivare al 100% cominciano ${longDate(next)}.</p>` : ''
+  return next ? `<p class="muted pl-extra-none">Gli extra per arrivare al tuo obiettivo cominciano ${longDate(next)}.</p>` : ''
 }
 
 function daysTo(state, date) {
@@ -411,7 +418,7 @@ function examsHTML(state) {
       ${exams
         .map((e) => {
           const notes = state.notes.filter((n) => n.subject_id === e.subjectId)
-          const left = notes.reduce((tot, n) => tot + allMinutesLeft(n), 0)
+          const left = notes.reduce((tot, n) => tot + goalLeft(state, n), 0)
           const { total, today } = studiedFor(state, e.subjectId)
           const studied = total ? `${formatHours(total)} studiate in tutto${today ? `, ${formatHours(today)} oggi` : ''} · ` : ''
           const part = total + left ? Math.round((total / (total + left)) * 100) : 100
@@ -570,9 +577,10 @@ function sectionsHTML(state, note) {
 const THEORY_LEVELS = ['Non iniziato', 'In corso', 'Studiato', 'Padroneggiato']
 
 function noteRowHTML(state, note) {
-  const left = allMinutesLeft(note)
+  const left = goalLeft(state, note)
   const sim = note.kind === 'simulazione'
-  const time = note.outside ? 'Non è nel Programma' : note.finished_on && !left ? `Fatto il ${shortDate(note.finished_on)}` : left ? formatHours(left) : 'Niente da fare'
+  const isOut = !left && !note.outside && allMinutesLeft(note) > 0
+  const time = isOut ? 'Fuori dall’obiettivo' : note.outside ? 'Non è nel Programma' : note.finished_on && !left ? `Fatto il ${shortDate(note.finished_on)}` : left ? formatHours(left) : 'Niente da fare'
   return `
     <li class="pl-note">
       <span class="pl-note-title">${noteLink(note)}${note.exam_weight ? ` <span class="muted">· ${note.exam_weight}% dell’esame</span>` : ''}</span>
@@ -599,7 +607,7 @@ function notesHTML(state) {
   return hint + exams
     .map((exam) => {
       const notes = state.notes.filter((n) => n.subject_id === exam.subject_id)
-      const left = notes.reduce((tot, n) => tot + allMinutesLeft(n), 0)
+      const left = notes.reduce((tot, n) => tot + goalLeft(state, n), 0)
       return `
         <section class="card pl-exam" style="${colorOf(state, exam.subject_id)}">
           <div class="pl-exam-head">
@@ -614,7 +622,7 @@ function notesHTML(state) {
                    ${Object.keys(KINDS)
                      .map((kind) => [kind, notes.filter((n) => n.kind === kind)])
                      .filter(([, list]) => list.length)
-                     .map(([kind, list]) => `<div class="pl-group"><h3>${kind === 'teoria' ? 'Teoria' : KINDS[kind]}</h3><span class="muted">${formatHours(list.reduce((tot, n) => tot + allMinutesLeft(n), 0))} da fare${paceText(paceOf(state.paces, exam.subject_id, kind))}</span></div><ul class="pl-notes">${list.map((n) => noteRowHTML(state, n)).join('')}</ul>`)
+                     .map(([kind, list]) => `<div class="pl-group"><h3>${kind === 'teoria' ? 'Teoria' : KINDS[kind]}</h3><span class="muted">${formatHours(list.reduce((tot, n) => tot + goalLeft(state, n), 0))} da fare${paceText(paceOf(state.paces, exam.subject_id, kind))}</span></div><ul class="pl-notes">${list.map((n) => noteRowHTML(state, n)).join('')}</ul>`)
                      .join('')}
                  </details>`
               : '<p class="muted">Nessuna nota nel piano per questa materia.</p>'
@@ -628,8 +636,8 @@ function bind(status, body, state) {
   const redraw = () => body.isConnected && draw(status, body, state)
   const on = (sel, type, fn) => body.querySelectorAll(sel).forEach((el) => el.addEventListener(type, () => fn(el)))
   // Un salvataggio alla volta, così due modifiche veloci non si sovrascrivono
-  const save = (action) => {
-    state.queue = state.queue.then(async () => {
+  const save = (action) =>
+    (state.queue = state.queue.then(async () => {
       state.error = ''
       try {
         await action()
@@ -638,8 +646,7 @@ function bind(status, body, state) {
         state.error = `Errore: ${err.message}. Ricarica la pagina per vedere i dati salvati.`
       }
       redraw()
-    })
-  }
+    }))
   const patchNote = async (id, patch) => {
     const note = state.notes.find((n) => n.id === id)
     if (note) await saveNote(state, note, patch)
@@ -691,6 +698,15 @@ function bind(status, body, state) {
       Object.assign(state.exams.find((e) => e.id === id), patch)
       await recomputeToday(state)
     })
+  bindGoals(body, state, (changes, after) =>
+    save(async () => {
+      for (const [id, plan_goals] of changes) {
+        await updateExam(id, { plan_goals })
+        Object.assign(state.exams.find((e) => e.id === id), { plan_goals })
+      }
+      await recomputeToday(state)
+    }).then(after)
+  )
   on('[data-include]', 'change', (box) => saveExam(box.dataset.include, { plan_excluded: !box.checked }))
   on('[data-redo]', 'change', (box) => saveExam(box.dataset.redo, { plan_redo: box.checked }))
   on('[data-exam]', 'change', (sel) => saveExam(sel.dataset.exam, { plan_excluded: false, plan_appointment_id: sel.value }))
