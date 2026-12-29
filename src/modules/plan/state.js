@@ -19,6 +19,7 @@ import {
   afterItems,
   buildPlan,
   extraPlan,
+  goalLimits,
   isPhase,
   minutesLeft,
   noteFor,
@@ -278,6 +279,10 @@ function extrasByDay(state, today) {
   return new Map([...extras].map(([day, items]) => [day, items.map(withCover)]))
 }
 
+// Minuti che mancano a una nota, con le sue fasi, per arrivare all'obiettivo scelto per la materia
+export const goalLeft = (state, note) =>
+  [note, ...(note.phases || [])].reduce((tot, n) => tot + (state.limits.get(n) ?? minutesLeft(n)), 0)
+
 export function computeRest(state) {
   // Le note possono essere state rilette o spuntate: gli argomenti si ricavano di nuovo
   followProgram(state.notes, state.links)
@@ -293,6 +298,7 @@ export function computeRest(state) {
   // Se non entra tutto, dice quanto servirebbe studiare in più
   state.moreTime = state.rest.share < 100 ? EXTRA_MINUTES.map((m) => planWithMoreTime(options, m)) : []
   state.extras = extrasByDay(state, state.planDay?.extras || [])
+  state.limits = goalLimits(state.notes, options.exams).limits
   saveDrafts(state)
 }
 

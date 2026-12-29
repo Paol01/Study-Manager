@@ -2889,6 +2889,27 @@ main.pl-page { max-width: 1296px; }
 .pl-redo { display: flex; align-items: center; gap: 8px; margin: 0; min-height: 36px; color: var(--text); font-size: 0.88rem; white-space: nowrap; cursor: pointer; }
 .pl-redo input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--subj); }
 .pl-choose .is-off strong { opacity: 0.6; }
+/* Barre degli obiettivi: pieno fin dove si arriva, chiaro fino all'obiettivo */
+.pl-page .pl-goals { margin-bottom: 14px; }
+.pl-goals summary { cursor: pointer; }
+.pl-goals summary h2 { display: inline; font-size: 1.05rem; }
+.pl-page .pl-goals > p { margin: 8px 0 4px; font-size: 0.88rem; }
+.pl-goal-exam { padding: 10px 0; }
+.pl-goal-exam + .pl-goal-exam { border-top: 1px solid var(--border); }
+.pl-page .pl-goal-exam h3 { font-size: 0.95rem; margin-bottom: 2px; }
+.pl-goal-bar { display: grid; grid-template-columns: 80px minmax(0, 1fr) 210px; align-items: center; gap: 4px 16px; margin: 0; min-height: 40px; color: var(--text); font-size: 0.9rem; }
+.pl-goal-text { font-variant-numeric: tabular-nums; }
+.pl-goal-bar input[type='range'] {
+  --at-reach: calc(11px + min(var(--reach), var(--goal)) * (100% - 22px));
+  --at-goal: calc(11px + var(--goal) * (100% - 22px));
+  appearance: none; width: 100%; height: 36px; margin: 0; padding: 0; border: 0; box-shadow: none; cursor: pointer; touch-action: pan-y;
+  background: linear-gradient(to right, var(--subj) var(--at-reach), color-mix(in srgb, var(--subj) 40%, transparent) var(--at-reach) var(--at-goal), color-mix(in srgb, var(--text) 14%, transparent) var(--at-goal)) center / 100% 8px no-repeat;
+}
+.pl-goal-bar input[type='range']::-webkit-slider-runnable-track { background: none; border: 0; }
+.pl-goal-bar input[type='range']::-moz-range-track { background: none; border: 0; }
+.pl-goal-bar input[type='range']::-webkit-slider-thumb { appearance: none; width: 22px; height: 22px; border: 3px solid var(--subj); border-radius: 50%; background: var(--text); }
+.pl-goal-bar input[type='range']::-moz-range-thumb { box-sizing: border-box; width: 22px; height: 22px; border: 3px solid var(--subj); border-radius: 50%; background: var(--text); }
+.pl-goal-bar input[type='range']:focus-visible { outline: 2px solid var(--home-accent); outline-offset: 2px; }
 .pl-page .pl-week { margin-bottom: 14px; }
 .pl-page summary { cursor: pointer; }
 .pl-week summary h2 { display: inline; font-size: 1.15rem; margin-right: 12px; }
@@ -2927,6 +2948,9 @@ main.pl-page { max-width: 1296px; }
   .pl-choose li { grid-template-columns: minmax(0, 1fr) 156px; }
   .pl-choose li .muted,
   .pl-choose .pl-redo { grid-column: 1 / -1; padding-left: 32px; }
+  .pl-goal-bar { grid-template-columns: auto minmax(0, 1fr); gap: 0 12px; }
+  .pl-goal-bar input[type='range'] { grid-row: 2; grid-column: 1 / -1; }
+  .pl-goal-text { text-align: right; }
   .pl-date { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .pl-date-head { display: flex; justify-content: space-between; align-items: baseline; }
   .pl-note { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }

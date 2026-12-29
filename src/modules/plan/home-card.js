@@ -59,7 +59,7 @@ function draw(el, state, onDone) {
         ? `<ul class="home-plan-list">${blocksOf(items).flatMap(rowsOf).sort((a, b) => a[0].start - b[0].start).map((b) => rowHTML(state, b)).join('')}</ul>`
         : `<p class="muted home-ov-empty">${state.schedule.isHoliday(state.today) ? 'Oggi è vacanza: lo studio passa agli altri giorni.' : 'Oggi non c’è niente nel piano.'} ${nextText(state, next)}</p>`
     }
-    ${extras.length ? `<a class="home-plan-extra" href="#piano">In più per arrivare al 100%: ${formatHours(itemsMinutes(extras))}, se ti avanza tempo ›</a>` : ''}
+    ${extras.length ? `<a class="home-plan-extra" href="#piano">Per arrivare al tuo obiettivo: ${formatHours(itemsMinutes(extras))}, se ti avanza tempo ›</a>` : ''}
   `
   el.querySelectorAll('[data-plan-done]').forEach((box) =>
     box.addEventListener('change', async () => {
