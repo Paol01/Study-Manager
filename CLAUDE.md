@@ -4,7 +4,17 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Progetto
 
-Study Manager: web app per organizzare lo studio universitario (orario, programma delle materie, sessioni di studio, cose da fare, ripassi, esami, annotazioni, statistiche, attività giornaliere). JavaScript vanilla (ES modules, nessun framework, niente TypeScript) + Vite + Supabase. Interfaccia, testi, commenti e nomi delle rotte sono in **italiano**: mantieni la stessa lingua.
+Study Manager: web app per organizzare lo studio universitario (orario, programma delle materie, sessioni di studio, cose da fare, ripassi, esami, annotazioni, statistiche, attività giornaliere). JavaScript vanilla (ES modules, nessun framework, niente TypeScript) + Vite + `supabase-js`, con i dati sul mini PC di casa (vedi «Dove gira»). Interfaccia, testi, commenti e nomi delle rotte sono in **italiano**: mantieni la stessa lingua.
+
+## Dove gira
+
+Dal 2 gennaio 2027 sito, dati, accesso e funzione `widget` stanno sul mini PC di Paolo, non più su Supabase e GitHub Pages.
+
+- **Sito**: https://fujitsu-server.tail0b1286.ts.net/Study-Manager/, raggiungibile solo con Tailscale. Quello su github.io è vecchio.
+- **Dati**: Postgres, PostgREST e GoTrue sul mini PC. Il codice usa sempre `supabase-js`, cambia solo l'indirizzo. Il vecchio progetto Supabase non va più usato, né per leggere né per scrivere: i suoi dati sono fermi al 2 gennaio 2027.
+- **Pubblicare**: basta caricare su `main`. Il mini PC controlla ogni 5 minuti, costruisce il sito e lo mette online; se la build fallisce resta la versione di prima. Anche la funzione `widget` si aggiorna così.
+- **Accesso**: solo email e password. Il link via mail non funziona, non c'è un server di posta.
+- **Plugin Obsidian**: indirizzo e chiave pubblica sono in cima a `obsidian-plugin/main.js`.
 
 ## Comandi
 
@@ -13,17 +23,17 @@ npm run dev       # server di sviluppo Vite (http://localhost:5173/Study-Manager
 npm run build     # build in dist/
 npm run lint      # ESLint, stampa solo gli errori
 npm run preview   # anteprima della build
-npm run deploy    # build + pubblicazione su GitHub Pages (gh-pages -d dist)
+npm run deploy    # NON usare: pubblica sul vecchio sito di GitHub Pages
 ```
 
 Non ci sono test né formatter. Per verificare una modifica usa la skill `verifica` (lint, build, browser); per aggiungere una sezione o una tabella usa la skill `nuova-sezione`.
 
-`npm run deploy` pubblica il sito: eseguilo solo se richiesto esplicitamente.
+Non eseguire `npm run deploy`. Il sito si pubblica da `main` (vedi «Dove gira»): quello che arriva su `main` va online da solo.
 
 ## Configurazione
 
-- Variabili d'ambiente richieste da `src/config/supabase.js`: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`. Stanno in `.env.local`, che esiste in locale ed è ignorato da git: non leggerlo né stamparne il contenuto.
-- `vite.config.js` imposta `base: '/Study-Manager/'` per GitHub Pages. Il redirect del magic link usa `import.meta.env.BASE_URL`.
+- Variabili d'ambiente richieste da `src/config/supabase.js`: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`. Stanno in `.env.local`, che esiste in locale ed è ignorato da git: non leggerlo né stamparne il contenuto. Se contiene ancora l'indirizzo di Supabase, le prove in locale usano i dati vecchi: chiedi a Paolo di controllarlo.
+- `vite.config.js` imposta `base: '/Study-Manager/'`: vale anche sul mini PC, non cambiarlo. Il redirect del magic link usa `import.meta.env.BASE_URL`.
 
 ## Architettura
 
@@ -66,11 +76,11 @@ Non c'è uno stato globale né un virtual DOM: ogni navigazione rifà il render 
 
 **Minuti studiati** — Il timer (`study_sessions`) e le voci fatte del Piano possono parlare delle stesse ore: per i totali usa sempre `withPlanTime()` di `utils/study-time.js` (Home, Statistiche, Sessioni, Esami) o `studyMinutes()` (Piano, `realHours()`, Orario), mai la sola somma di `duration_minutes`. `offTimer()` toglie dalle voci del Piano il tempo già contato dal timer: per orario se la voce ha il suo (`manual` senza `guess`), altrimenti per materia nello stesso giorno, ma non se la sessione ha degli argomenti e nessuno è della voce (`canCover()`): sono ore diverse. Le righe aggiunte hanno `from_plan`: contano nei minuti, non nel numero di sessioni. Nel riquadro Esami del Piano le ore studiate vengono da `studiedFor()` (tempo vero degli ultimi 120 giorni), non da `minutes_done`, che è il lavoro coperto secondo la stima: un argomento segnato «Studiato» vale pochi minuti. Le voci scritte a mano salvano anche la stima (`base`, `expectedMinutes()`), così `studyPaces()` impara pure da quelle; non quelle con i minuti previsti (`planned`). I widget contano solo le sessioni: anche quelle create dal Piano, non le voci solo spuntate.
 
-**Schema SQL** — `supabase/*.sql` sono script da eseguire a mano nell'SQL editor di Supabase (non migrazioni automatiche). Tutte le tabelle hanno `user_id uuid default auth.uid()`, RLS attiva e una policy `user_id = auth.uid()`: le insert non passano `user_id`. Le tabelle base (`academic_years`, `semesters`, `subjects`, `program_items`, `profiles`) non hanno uno script nel repo. Per vederne la struttura, usa il loro uso in `database.js` o il database reale.
+**Schema SQL** — `supabase/*.sql` sono script da eseguire a mano sul database del mini PC (non migrazioni automatiche, e non nell'editor di Supabase). Dal PC OMEN, in Git Bash: `ssh minipc 'podman exec -i sm-db psql -U postgres -v ON_ERROR_STOP=1 -1' < supabase/<nome>.sql`. Da altri posti non si può: scrivi lo script e di' a Paolo che va eseguito prima di caricare su `main` il codice che lo usa. Le tabelle nuove vogliono `grant select, insert, update, delete on <tabella> to authenticated;` e ogni script finisce con `notify pgrst, 'reload schema';`. Tutte le tabelle hanno `user_id uuid default auth.uid()`, RLS attiva e una policy `user_id = auth.uid()`: le insert non passano `user_id`. Le tabelle base (`academic_years`, `semesters`, `subjects`, `program_items`, `profiles`) non hanno uno script nel repo. Per vederne la struttura, usa il loro uso in `database.js` o il database reale.
 
 **Stato nel browser** — `localStorage` contiene solo preferenze UI: colore (`sm-theme`, `data-theme` su `<html>`), stile (`sm-stile`, `data-stile`), figure delle materie nel Terminale (`sm-figure`), nodi aperti del programma (`sm-open-<materia>`) e il timer della sessione in corso (`sessions.js`).
 
-**Widget** — I widget (telefono e bacheca di Windows) leggono i dati dalla funzione Supabase `widget` (`supabase/functions/widget/index.ts`), che chiama `widget_payload()` con un token segreto di `widget_feed` (`supabase/widget_feed.sql`). Il token non va mai scritto nel repo, che è pubblico. `src/services/widget.js` registra `public/sw.js` (solo Edge su Windows, solo per il widget: nessuna cache delle pagine) e tiene allineato il timer in corso con `widget_feed.timer` nei due sensi (`pushTimer` / `pullTimer`), perché i widget del telefono possono avviarlo, metterlo in pausa e salvarlo (`widget_action()`, solo con `write_token`). I widget di Windows sono tre (esami, studio, oggi): Adaptive Card in `public/widgets/`, disegni creati in `sw.js`. `widget_feed` è fuori dal backup di proposito.
+**Widget** — I widget (telefono e bacheca di Windows) leggono i dati dalla funzione `widget` sul mini PC (`supabase/functions/widget/index.ts`), che chiama `widget_payload()` con un token segreto di `widget_feed` (`supabase/widget_feed.sql`). Il token non va mai scritto nel repo, che è pubblico. `src/services/widget.js` registra `public/sw.js` (solo Edge su Windows, solo per il widget: nessuna cache delle pagine) e tiene allineato il timer in corso con `widget_feed.timer` nei due sensi (`pushTimer` / `pullTimer`), perché i widget del telefono possono avviarlo, metterlo in pausa e salvarlo (`widget_action()`, solo con `write_token`). I widget di Windows sono tre (esami, studio, oggi): Adaptive Card in `public/widgets/`, disegni creati in `sw.js`. `widget_feed` è fuori dal backup di proposito.
 
 **Stili** — `src/styles/main.css` ha tutte le regole di base, le variabili CSS per i sei colori (`[data-theme=...]`) e le classi "bento" (`bento-*`). `src/styles/sobrio.css` è lo stile predefinito (`html[data-stile='sobrio']`): ridefinisce colori, riquadri, carattere (IBM Plex Sans in `src/assets/fonts/`) e menu (barra in basso fino a 1060 px, colonna a sinistra sul PC; le voci senza `tab` in `NAV_SECTIONS` stanno nella pagina `#altro`). In Impostazioni si scelgono anche gli stili 3D o il classico (`sm-stile`), quindi ogni modifica di layout va provata nel sobrio, in uno stile 3D e nel classico; `liquid-glass.css` vale solo nel classico. Per i colori usa le variabili, non valori fissi. `src/styles/stili-3d.css` contiene gli stili «Città» e «Terminale» (`STYLES_3D` in `utils/theme.js`): `data-stile` resta `sobrio` (menu e disposizione sono quelli) e su `<html>` ci sono la classe comune `tre-d` e quella dello stile, che dà colori, carattere e angoli. Il Terminale ha un colore suo (`sm-theme-terminale`, verde se non si cambia). `--navbar-h` viene aggiornata da `main.js` con un `ResizeObserver`.
 
