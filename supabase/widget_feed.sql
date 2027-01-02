@@ -99,13 +99,35 @@ returns json language sql stable security definer set search_path = '' as $$
     -- piano di studio di oggi e di domani (study_plan.sql): fissato dal sito o ancora in bozza
     'plan', coalesce((
       select json_agg(json_build_object('d', d.day, 's', (x.v->>'start')::int, 'e', (x.v->>'end')::int, 'k', x.v->>'type',
-        't', case x.v->>'type' when 'ripasso' then case when x.v->>'fresh' = 'true' then 'Flashcard' else 'Ripasso' end when 'finale' then 'Ripasso finale' when 'mescolate' then 'Carte mescolate'
-          else left(case x.v->>'type' when 'correzione' then 'Correzione: ' when 'rifai' then 'Da rifare: ' else '' end || coalesce(n.title, 'Studio'), 120) end,
+        -- «Lezione 20: argomento, argomento…». label (le lezioni) lo scrive il sito, le note restano solo dove non c'è;
+        -- simulazioni e simili hanno il loro nome
+        't', case when length(w.t) > 120 then rtrim(left(w.t, 119), ' ,:·') || '…' else w.t end,
         'n', s.name, 'c', s.color, 'ok', coalesce((x.v->>'done')::boolean, false)) order by d.day, (x.v->>'start')::int)
       from public.plan_days d
       cross join lateral jsonb_array_elements(d.items) x(v)
       left join public.plan_notes n on n.user_id = me.user_id and n.id::text = x.v->'note_ids'->>0
       left join public.subjects s on s.user_id = me.user_id and s.id::text = x.v->>'subject_id'
+      -- argomenti di tutta la lezione (o nota) ancora da fare, uguali in ogni suo tratto: così i widget lo mostrano una volta
+      left join lateral (
+        select string_agg(q.title, ', ' order by q.o) as t
+        from (
+          select p.v->>'title' as title, min((y.v->>'start')::int * 1000 + p.o) as o
+          from jsonb_array_elements(d.items) y(v)
+          cross join lateral jsonb_array_elements(case when jsonb_typeof(y.v->'topics') = 'array' then y.v->'topics' else '[]'::jsonb end) with ordinality p(v, o)
+          where coalesce(y.v->>'group', (y.v->>'type') || (y.v->>'note_ids')) = coalesce(x.v->>'group', (x.v->>'type') || (x.v->>'note_ids'))
+            and coalesce(y.v->>'done', 'false') = coalesce(x.v->>'done', 'false')
+          group by 1) q
+        where q.title <> '') a on true
+      cross join lateral (select case
+          when x.v->>'type' = 'finale' then 'Ripasso finale'
+          when x.v->>'type' = 'mescolate' then 'Carte mescolate'
+          when x.v->>'type' = 'simulazione' then coalesce(n.title, 'Simulazione')
+          when x.v->>'type' = 'correzione' then 'Correzione: ' || coalesce(n.title, 'Studio')
+          when x.v->>'type' = 'ripasso' then coalesce(nullif(x.v->>'label', ''), case when x.v->>'fresh' = 'true' then 'Flashcard' else 'Ripasso' end)
+          else case x.v->>'type' when 'esercizi' then 'Esercizi, ' when 'codice' then 'Codice, ' when 'quesiti' then 'Quesiti, '
+              when 'domande' then 'Domande, ' when 'rifai' then 'Da rifare, ' else '' end
+            || coalesce(nullif(x.v->>'label', ''), n.title, 'Studio') || coalesce(': ' || a.t, '')
+        end as t) w
       where d.user_id = me.user_id and d.day between me.today and me.today + 1), '[]'::json),
     'goal', coalesce((select g.daily_goal_minutes from public.settings g where g.user_id = me.user_id), 180),
     'timer', me.timer)
