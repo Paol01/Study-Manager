@@ -12,10 +12,11 @@ import { newSubjectFolders } from './subject-folders.js'
 import { readDeck, topicCardChanges } from './topic-cards.js'
 import { programLinks } from '../src/utils/plan-program.js'
 
-const SUPABASE_URL = 'https://brqlquwxasnpxfpwvjeu.supabase.co'
+// Mini PC di casa, raggiungibile solo con Tailscale
+const SUPABASE_URL = 'https://fujitsu-server.tail0b1286.ts.net'
 // Chiave pubblica (la stessa del sito): i dati sono protetti dalle policy RLS e dal login.
-const SUPABASE_KEY = 'sb_publishable_NMmQcpgmOSO-mcxF57d7PA_70ROi_Vj'
-const SITE_URL = 'https://paol01.github.io/Study-Manager/'
+const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJvbGUiOiJhbm9uIiwiaWF0IjoxNzk4OTAwMDY5LCJleHAiOjIxMTQzODA4MDB9.lmGdQw6bCuZKt0h0-hNnns6J7nu7Y4j19HiEcWF8AX0'
+const SITE_URL = 'https://fujitsu-server.tail0b1286.ts.net/Study-Manager/'
 
 const SUPPORTED_EXTENSIONS = new Set(['md', 'pdf'])
 const FOLDER_RENAME_TTL_MS = 5000
