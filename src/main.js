@@ -22,6 +22,7 @@ const PAGES = {
   ripassi: () => import('./modules/reviews/reviews.js').then((m) => m.renderReviews),
   esami: () => import('./modules/exams/exams.js').then((m) => m.renderExams),
   annotazioni: () => import('./modules/annotations/annotations.js').then((m) => m.renderAnnotations),
+  mail: () => import('./modules/mail/mail.js').then((m) => m.renderMail),
   statistiche: () => import('./modules/statistics/statistics.js').then((m) => m.renderStatistics),
   'attivita-giornaliere': () => import('./modules/daily/daily.js').then((m) => m.renderDailyActivities),
   impostazioni: () => import('./modules/settings/settings.js').then((m) => m.renderSettings),
@@ -40,6 +41,7 @@ const PAGE_TITLES = {
   ripassi: 'Ripassi',
   esami: 'Esami',
   annotazioni: 'Annotazioni',
+  mail: 'Mail',
   statistiche: 'Statistiche',
   'attivita-giornaliere': 'Attività giornaliere',
   impostazioni: 'Impostazioni',
@@ -58,6 +60,7 @@ const NAV_SECTIONS = [
   { id: 'ripassi', label: 'Ripassi', color: '#f7a6a6' },
   { id: 'esami', label: 'Esami', color: '#f4c6aa' },
   { id: 'annotazioni', label: 'Annotazioni', color: '#b8d8f8' },
+  { id: 'mail', label: 'Mail', color: '#c9b8f0' },
   { id: 'statistiche', label: 'Statistiche', color: '#fbfb9c', tab: true },
 ]
 
@@ -79,6 +82,7 @@ const NAV_ICONS = {
   ripassi: icon('M4 12a8 8 0 0114-5l2 2M20 4v5h-5M20 12a8 8 0 01-14 5l-2-2M4 20v-5h5'),
   esami: icon('M3 9l9-5 9 5-9 5zM7 12v5c3 2 7 2 10 0v-5'),
   annotazioni: icon('M4 20l1-5L16 4l4 4L9 19z'),
+  mail: icon('M3 6h18v12H3zM3 7l9 7 9-7'),
   statistiche: icon('M5 20V11M12 20V4M19 20v-6'),
   altro: icon('M5 12h.01M12 12h.01M19 12h.01'),
 }

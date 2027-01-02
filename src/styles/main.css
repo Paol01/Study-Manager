@@ -409,7 +409,7 @@ button:disabled { opacity: 0.6; cursor: default; }
 @media (max-width: 820px) {
   .app-navbar { padding: 12px 16px 4px; }
   /* "main" davanti: così vince sul margine largo scritto più sotto per ogni pagina */
-  main:is(.home, .prog-page, .tt-page, .st-page, .rev-page, .td-page, .ex-page, .ann-page, .da-page, .gym-page, .set-page, .ses-page, .pl-page) { padding: 12px 16px 20px; }
+  main:is(.home, .prog-page, .tt-page, .st-page, .rev-page, .td-page, .ex-page, .ann-page, .da-page, .gym-page, .set-page, .ses-page, .pl-page, .ml-page) { padding: 12px 16px 20px; }
   .bento-daily-list,
   .bento-day-detail .day-sections {
     grid-template-columns: 1fr;
@@ -2992,4 +2992,38 @@ main.pl-page { max-width: 1296px; }
   /* Simulatore della media: nome della materia intero, sopra al cursore */
   .ex-sim-row { grid-template-columns: minmax(0, 1fr) 26px; gap: 6px 12px; }
   .ex-sim-row span { grid-column: 1 / -1; white-space: normal; }
+}
+
+/* --- Mail --- */
+.ml-page { max-width: 1560px; width: 100%; padding: 12px 28px 28px; }
+.ml-page h2 { margin: 0 0 4px; }
+.ml-page .badge { flex: none; white-space: nowrap; }
+.ml-page .ml-desc { margin: 0 0 8px; font-size: 0.82rem; }
+.ml-row { display: flex; align-items: flex-start; gap: 12px; padding: 12px 0; }
+.ml-row + .ml-row { border-top: 1px solid var(--border); }
+.ml-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; overflow-wrap: anywhere; }
+.ml-sum a { color: inherit; }
+.ml-text a { color: inherit; font-weight: 600; text-decoration: none; }
+.ml-text a:hover { text-decoration: underline; }
+.ml-text small { font-size: 0.8rem; }
+.ml-snippet { color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ml-page .ml-warn { color: #ff8084; }
+.ml-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.ml-acts { flex: none; display: flex; flex-wrap: wrap; gap: 6px; }
+.ml-acts button { min-height: 36px; padding: 6px 12px; font-size: 0.8rem; }
+/* In una colonna sola: prima le importanti, poi il riassunto */
+#ml-important { order: -2; }
+#ml-summary { order: -1; }
+.ml-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.ml-sum + .ml-sum { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
+.ml-sum h3 { margin: 0 0 4px; font-size: 0.95rem; }
+.ml-sum p { margin: 0; }
+.ml-sum ul { margin: 6px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 0.88rem; overflow-wrap: anywhere; }
+.ml-page summary { cursor: pointer; font-weight: 700; }
+.ml-page details .ml-desc { margin-top: 6px; }
+@media (max-width: 700px) {
+  .ml-row { flex-wrap: wrap; }
+  .ml-text,
+  .ml-acts { flex: 1 1 100%; }
+  .ml-acts button { min-height: 44px; }
 }

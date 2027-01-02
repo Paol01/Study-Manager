@@ -1,0 +1,17 @@
+[Unit]
+Description=Study Manager: mail
+After=sm-web.service
+[Service]
+EnvironmentFile=%h/study-manager/secrets/widget.env
+EnvironmentFile=%h/study-manager/secrets/mail.env
+# In widget.env l'indirizzo vale solo fra i container
+ExecStart=/usr/bin/env SUPABASE_URL=http://127.0.0.1:8085 /usr/bin/python3 -I %h/study-manager/mail/mail.py
+Restart=always
+RestartSec=30
+MemoryMax=200M
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=true
+[Install]
+WantedBy=default.target

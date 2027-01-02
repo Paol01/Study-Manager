@@ -1010,3 +1010,51 @@ export async function updateGymSet(id, patch) {
 export async function deleteGymSet(id) {
   check(await supabase.from('gym_sets').delete().eq('id', id))
 }
+
+/* --- Mail: le scrive il mini PC (server/mail/mail.py), fuori dal backup di proposito --- */
+
+export async function listMail() {
+  const rows = []
+  for (let from = 0; ; from += 1000) {
+    const page = check(
+      await supabase
+        .from('mail_messages')
+        .select('id,gm_id,sender_name,sender_email,subject,snippet,received_at,section,reason,due_on,warn,handled,kept,action,trashed_at')
+        .order('received_at', { ascending: false })
+        .order('id')
+        .range(from, from + 999)
+    )
+    rows.push(...page)
+    if (page.length < 1000) return rows
+  }
+}
+
+export async function updateMail(ids, patch) {
+  check(await supabase.from('mail_messages').update(patch).in('id', ids))
+}
+
+export async function getMailState() {
+  return check(await supabase.from('mail_state').select('connected,checked_at,error,refresh').maybeSingle())
+}
+
+export async function refreshMail() {
+  const { data } = await supabase.auth.getSession()
+  check(await supabase.from('mail_state').update({ refresh: true }).eq('user_id', data.session.user.id))
+}
+
+export async function listMailRules() {
+  return check(await supabase.from('mail_rules').select('id,sender,subject,action').order('sender'))
+}
+
+// Una sola regola generale per mittente: la nuova prende il posto di quella di prima
+export async function setMailRule(sender, action) {
+  check(
+    await supabase
+      .from('mail_rules')
+      .upsert({ sender: sender.toLowerCase(), subject: '', action }, { onConflict: 'user_id,sender,subject' })
+  )
+}
+
+export async function deleteMailRule(id) {
+  check(await supabase.from('mail_rules').delete().eq('id', id))
+}
